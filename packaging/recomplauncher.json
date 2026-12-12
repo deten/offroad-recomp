@@ -388,6 +388,29 @@
       }
     },
     {
+      "id": "control_hints",
+      "label": "Control Hints",
+      "group": "Gameplay",
+      "help": "A bar naming the keys or buttons for the screen you are on.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "ui.hints": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "ui.hints": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "ui.hints": "1"
+      }
+    },
+    {
       "id": "pause_unfocused",
       "label": "Pause in Background",
       "group": "Gameplay",

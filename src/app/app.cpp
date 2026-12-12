@@ -421,6 +421,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         const bool have = std::filesystem::exists(slot_path(slot_));
         v.push_back({Item::LoadState, {"Load State", slot_label(slot_), true, have}});
         v.push_back({Item::Options, {"Options"}});
+        v.push_back({Item::ToHowTo, {"How to Play"}});
         v.push_back({Item::ControllerTest, {"Controller Test"}});
         v.push_back({Item::Exit, {"Exit Game"}});
     } else if (page_ == Page::Options) {
@@ -429,6 +430,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::ToControls, {"Controls"}});
         v.push_back({Item::ToPlayers, {"Players"}});
         v.push_back({Item::ToGameplay, {"Gameplay"}});
+        v.push_back({Item::ToHowTo, {"How to Play"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Display) {
         const auto& e = settings_.enhanced;
@@ -478,9 +480,40 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         static const char* ahead[] = {"Off", "1 Frame", "2 Frames"};
         v.push_back({Item::RunAhead, {"Run-Ahead", ahead[std::clamp(settings_.run_ahead, 0, 2)], true}});
         v.push_back({Item::PauseUnfocused, {"Pause in Background", on_off(settings_.pause_unfocused), true}});
+        v.push_back({Item::Hints, {"Control Hints", on_off(settings_.control_hints), true}});
         if (report_ && report_->available.size() > 1)
             v.push_back({Item::GameVersion, {"Game Version (restarts)", game_set(romset_.version).title, true}});
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::HowTo) {
+        // The controls for the device used last: the keyboard, or that controller's buttons.
+        const auto b = input_.button_names();
+        auto info = [&](const char* what, const std::string& how) {
+            MenuLine l{what, how};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        };
+        if (b.keyboard) {
+            info("Insert a coin and join", "5");
+            info("Steer", "Left / Right");
+            info("Gas", "Up or Z");
+            info("Nitro", "Space, X or Ctrl");
+            info("Pick (initials, Speed Shop)", "Steer, then Space");
+            info("Rewind (hold)", "R");
+            info("Original / Enhanced view", "F1");
+            info("Menu", "Esc");
+            info("Fullscreen", "F11 or Alt+Enter");
+        } else {
+            info("Insert a coin and join", b.coin);
+            info("Steer", "Left stick or D-pad");
+            info("Gas", b.gas);
+            info("Nitro", b.confirm);
+            info("Pick (initials, Speed Shop)", "Steer, then " + b.confirm);
+            info("Rewind (hold)", b.rewind);
+            info("Original / Enhanced view", b.gas == "R2" ? "L1" : "LB");
+            info("Steering: stick, gyro, pad", b.gas == "R2" ? "R1" : "RB");
+            info("Menu", b.menu);
+        }
         v.push_back({Item::Back, {"Back"}});
     }
     return v;
@@ -498,11 +531,18 @@ void App::menu_move(int dir) {
 
 void App::menu_back() {
     input_.claim_seat(-1);
-    if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
-        page_ == Page::Gameplay) {
+    if (page_ == Page::HowTo && howto_from_ != Page::Options) {
+        if (howto_from_ == Page::Pause) {
+            page_ = Page::Pause;
+            menu_sel_ = 4;  // back on "How to Play"
+        } else {
+            close_menu();  // opened from the title screen
+        }
+    } else if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
+               page_ == Page::Gameplay || page_ == Page::HowTo) {
         // Back on the Options page, with the page just left selected.
         menu_sel_ = page_ == Page::Display ? 0 : page_ == Page::Sound ? 1 : page_ == Page::Controls ? 2
-                  : page_ == Page::Players ? 3 : 4;
+                  : page_ == Page::Players ? 3 : page_ == Page::Gameplay ? 4 : 5;
         page_ = Page::Options;
     } else if (page_ == Page::Options && !options_from_title_) {
         page_ = Page::Pause;
@@ -536,6 +576,15 @@ void App::menu_activate(int dir) {
         case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
         case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
         case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; } return;
+        case Item::ToHowTo:
+            if (dir == 0) {
+                howto_from_ = page_;
+                page_ = Page::HowTo;
+                menu_sel_ = int(menu_items().size()) - 1;  // on Back: the rest is to read
+            }
+            return;
+        case Item::Info: return;
+        case Item::Hints: settings_.control_hints = !settings_.control_hints; break;
         case Item::Seat1:
         case Item::Seat2:
         case Item::Seat3: {
@@ -654,6 +703,7 @@ void App::on_game_event(const leland::GameEvent& e) {
     switch (e.kind) {
         case K::RaceStart:
             race_track_ = e.value;
+            race_start_ns_ = SDL_GetTicksNS();
             SDL_Log("Race start: %s", leland::track_name(e.value) ? leland::track_name(e.value) : "unknown track");
             break;
         case K::Lap:
@@ -786,6 +836,7 @@ void App::run_ui_script(std::vector<Action>& actions) {
             if (w == n) actions.push_back(a);
         if (w == "quit") running_ = false;
         if (w == "coin") coin_frames_ = 10;
+        if (w == "nitro") nitro_frames_ = 6;
         if (w.rfind("rewind=", 0) == 0) rewind_ticks_ = std::atoi(w.c_str() + 7);
         if (w.rfind("shot=", 0) == 0) ui_shot_ = w.substr(5);
         if (w.rfind("click=", 0) == 0) {
@@ -814,6 +865,20 @@ bool App::title_buttons_visible() const {
     return offroad_ && page_ == Page::Closed && !show_pads_ && offroad_->attract_mode();
 }
 
+std::string App::control_hint() const {
+    if (!offroad_) return {};
+    const auto b = input_.button_names();
+    const std::string steer = b.keyboard ? "Left/Right" : "Stick";
+    const std::string nitro = b.keyboard ? "Space" : b.confirm;
+    if (offroad_->attract_mode())
+        return b.coin + "  Insert coin and play   " + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
+    const bool rev4 = romset_.version == GameVersion::Rev4;
+    if (rev4 && !watcher_.view().racing)  // initials, birthdate, Speed Shop, results
+        return steer + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
+    return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
+           b.menu + "  Menu";
+}
+
 void App::handle_mouse(const SDL_Event& e) {
     float x = 0, y = 0;
     if (e.type == SDL_EVENT_MOUSE_MOTION) { x = e.motion.x; y = e.motion.y; }
@@ -836,8 +901,13 @@ void App::handle_mouse(const SDL_Event& e) {
         if (click) menu_activate(0);
     } else if (title_buttons_visible()) {
         title_hover_ = hit(title_rects_);
-        if (click && title_hover_ == 0) open_menu(Page::Options, true);
-        if (click && title_hover_ == 1) running_ = false;
+        if (click && title_hover_ == 0) {
+            open_menu(Page::HowTo, true);
+            howto_from_ = Page::Closed;
+            menu_sel_ = int(menu_items().size()) - 1;
+        }
+        if (click && title_hover_ == 1) open_menu(Page::Options, true);
+        if (click && title_hover_ == 2) running_ = false;
     }
 }
 
@@ -889,6 +959,7 @@ void App::tick() {
     for (int i = 0; i < steps && !rewinding; ++i) {
         MachineInputs in = input_.sample_frame();
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
+        if (nitro_frames_ > 0) { in.player[0].nitro = true; --nitro_frames_; }
         machine_->run_frame(in);
         watch_game();
         if (settings_.rewind && (machine_->frame_number() & 1) == 0) {
@@ -987,15 +1058,34 @@ void App::render() {
 
     // Options and Exit on the title screen (attract mode), for the mouse and touch screens;
     // controllers and the keyboard reach the same through the pause menu.
-    if (title_buttons_visible()) title_rects_ = overlay_->bottom_buttons({"Options", "Exit"}, title_hover_);
+    // Control hints along the bottom, for the screen the game is on.
+    float hint_h = 0;
+    if (page_ == Page::Closed && !show_pads_ && settings_.control_hints) {
+        const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
+        const bool racing = offroad_ && !offroad_->attract_mode() && romset_.version == GameVersion::Rev4 &&
+                            watcher_.view().racing;
+        // In a race the hints show for its first 12 seconds, then fade.
+        const float alpha = racing ? float(std::clamp(13.0 - race_s, 0.0, 1.0)) : 1.0f;
+        // On the title screen the bar sits at the bottom, under the Options and Exit buttons;
+        // elsewhere at the top, clear of the Speed Shop's initials and the race's start line.
+        const bool title = offroad_ && offroad_->attract_mode();
+        const float h = overlay_->hint_bar(control_hint(), alpha, !title);
+        if (title) hint_h = h;
+    }
+    if (title_buttons_visible())
+        title_rects_ = overlay_->bottom_buttons({"How to Play", "Options", "Exit"}, title_hover_, hint_h);
     else { title_rects_.clear(); title_hover_ = -1; }
 
     if (page_ != Page::Closed) {
         std::vector<MenuLine> lines;
         for (auto& it : menu_items()) lines.push_back(it.second);
-        static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY"};
+        static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
+                                       "HOW TO PLAY"};
         const auto b = input_.button_names();
         std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
+        if (page_ == Page::HowTo)
+            hint = "Insert a coin to join   Pick your initials, birthdate and country (SKIP skips)   "
+                   "Buy upgrades in the Speed Shop, then race   " + b.back + " back";
         if (page_ == Page::Players) hint = b.confirm + " then press any button on that player's controller   Left/Right swap   " + b.back + " back";
         menu_rects_ = overlay_->menu(titles[int(page_)], lines, menu_sel_, hint);
     } else {

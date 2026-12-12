@@ -80,7 +80,8 @@ public:
 
     // Names for the confirm, back and menu buttons, for the device used last: keys after
     // the keyboard, or the face-button labels of the controller (A/B, Cross/Circle...).
-    struct ButtonNames { std::string confirm, back, menu; };
+    // Also the names of the coin button and the gas and rewind triggers.
+    struct ButtonNames { bool keyboard = true; std::string confirm, back, menu, coin, gas, rewind; };
     ButtonNames button_names() const;
 
 private:

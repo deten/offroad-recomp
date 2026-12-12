@@ -164,6 +164,7 @@ static void test_settings_roundtrip() {
     a.enhanced.saturation = 0;
     a.ui_scale = 150;
     a.pause_unfocused = false;
+    a.control_hints = false;
     a.game_version = "offroad3";
     CHECK(save_settings(file, a));
     Settings b;
@@ -180,7 +181,7 @@ static void test_settings_roundtrip() {
     CHECK(b.rumble == 40);
     CHECK(b.enhanced.filter == FilterMode::Sharp && b.enhanced.crt);
     CHECK(b.enhanced.brightness == -15 && b.enhanced.contrast == 120 && b.enhanced.saturation == 0);
-    CHECK(b.ui_scale == 150 && !b.pause_unfocused && b.game_version == "offroad3");
+    CHECK(b.ui_scale == 150 && !b.pause_unfocused && !b.control_hints && b.game_version == "offroad3");
     // An older file with the on/off smooth filter.
     {
         std::ofstream f(file, std::ios::trunc);

@@ -18,6 +18,8 @@ Notable changes, newest first.
 - Menu hints name the buttons of the controller in use (A/B, Cross/Circle) or the keys
 - Pause in Background: the pause menu opens when the game loses focus (Steam overlay, Quick Access menu, alt-tab, sleep)
 - Steam Deck and Steam Machine guide: docs/steam-deck.md
+- Control hints: a bar names the keys (or the controller's buttons) for the screen you are on: how to insert a coin on the title screen, how to pick initials and upgrades in the Speed Shop, and the driving controls for the first seconds of each race. Turn it off with Control Hints in Gameplay
+- How to Play page, in the pause menu, in Options and as a button on the title screen
 
 ## [0.2.0-beta.1] - 2026-12-12
 

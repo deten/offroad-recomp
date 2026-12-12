@@ -42,6 +42,7 @@ struct Settings {
 
     PresentSettings enhanced{ScaleMode::Fit, FilterMode::Sharp, 35, false};
     int ui_scale = 100;                 // menus and text, 75..200 percent
+    bool control_hints = true;          // a bar naming the keys or buttons for the screen you are on
     bool pause_unfocused = true;        // open the pause menu when the window loses focus (Steam overlay, alt-tab)
 
     SteerMode steer_mode = SteerMode::Stick;

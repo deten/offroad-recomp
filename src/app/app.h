@@ -58,9 +58,9 @@ private:
     void on_game_event(const leland::GameEvent& e);
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
-                      ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay,
+                      ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
@@ -81,7 +81,7 @@ private:
     void handle_mouse(const SDL_Event& e);
 
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
-    // Steps: menu back up down left right confirm quit, coin (held 10 game frames),
+    // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),
     // rewind=N (held for N displayed frames), click=X/Y
     // (render pixels), shot=FILE.bmp. Frames count displayed frames.
     void run_ui_script(std::vector<Action>& actions);
@@ -92,6 +92,7 @@ private:
     long ui_frame_ = 0;
     std::string ui_shot_;
     int coin_frames_ = 0;
+    int nitro_frames_ = 0;
     int rewind_ticks_ = 0;
 
     leland::GameWatcher watcher_;
@@ -137,6 +138,9 @@ private:
 
     Page page_ = Page::Closed;
     bool options_from_title_ = false;
+    Page howto_from_ = Page::Options;  // where Back on How to Play returns (Closed: the title screen)
+    Uint64 race_start_ns_ = 0;         // when the current race began, for the race hints
+    std::string control_hint() const;
     int menu_sel_ = 0;
     int slot_ = 1;
     std::vector<SDL_FRect> menu_rects_, title_rects_;

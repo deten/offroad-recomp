@@ -26,6 +26,8 @@ offroad-recomp --game path/to/offroad.zip
 
 Or drop `offroad.zip` onto the window. The romset path is remembered.
 
+**First time?** Press **5** to insert a coin. Pick your initials, birthdate and country with Left/Right and Space (or choose SKIP), then race: Left/Right steer, Up is gas, Space is nitro. A bar at the edge of the screen shows the keys for wherever you are, and **How to Play** on the title screen or in the pause menu lists them all.
+
 | Key / button | Action |
 |---|---|
 | F1 / L1 (left shoulder) | Switch between Original View and Enhanced |
@@ -40,7 +42,7 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 | F9 | Game speed: 100% / 60 Hz-locked / 50% |
 | F10 | Volume: 25 / 50 / 75 / 100% / mute |
 | F11, Alt+Enter | Fullscreen |
-| Arrows, Up, Space | Steer, gas, nitro (player 1) |
+| Left / Right, Up or Z, Space or X | Steer, gas, nitro (player 1; players 2 and 3 use controllers) |
 | 5 / 6 / 7 | Coin for players 1-3 |
 | 9 | Service (test mode) |
 

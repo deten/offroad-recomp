@@ -116,6 +116,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("enhanced.contrast")) s->enhanced.contrast = parse_int(*v, s->enhanced.contrast, 50, 150);
     if (auto v = get("enhanced.saturation")) s->enhanced.saturation = parse_int(*v, s->enhanced.saturation, 0, 200);
     if (auto v = get("ui.scale")) s->ui_scale = parse_int(*v, s->ui_scale, 75, 200);
+    if (auto v = get("ui.hints")) s->control_hints = parse_bool(*v, s->control_hints);
     if (auto v = get("play.pause_unfocused")) s->pause_unfocused = parse_bool(*v, s->pause_unfocused);
     if (auto v = get("enhanced.scanlines")) s->enhanced.scanlines = parse_int(*v, s->enhanced.scanlines, 0, 100);
     if (auto v = get("enhanced.frame_blend")) s->enhanced.frame_blend = parse_bool(*v, s->enhanced.frame_blend);
@@ -151,6 +152,7 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "enhanced.contrast = " << s.enhanced.contrast << "\n"
           << "enhanced.saturation = " << s.enhanced.saturation << "\n"
           << "ui.scale = " << s.ui_scale << "\n"
+          << "ui.hints = " << (s.control_hints ? 1 : 0) << "\n"
           << "play.pause_unfocused = " << (s.pause_unfocused ? 1 : 0) << "\n"
           << "enhanced.scanlines = " << s.enhanced.scanlines << "\n"
           << "enhanced.frame_blend = " << (s.enhanced.frame_blend ? 1 : 0) << "\n"

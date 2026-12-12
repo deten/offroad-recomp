@@ -28,6 +28,7 @@ struct MenuLine {
     std::string value;     // shown as "< value >" when the line can be changed with left/right
     bool adjustable = false;
     bool enabled = true;
+    bool info = false;     // a line to read, not to select: drawn normally, skipped by the cursor
 };
 
 // Text overlays drawn on top of the game, at window resolution.
@@ -46,7 +47,10 @@ public:
     std::vector<SDL_FRect> menu(const std::string& title, const std::vector<MenuLine>& lines, int selected,
                                 const std::string& footer);
     // Buttons along the bottom of the screen; returns their rectangles.
-    std::vector<SDL_FRect> bottom_buttons(const std::vector<std::string>& labels, int hovered);
+    // `raise`: how far above the bottom edge they sit (room for the hint bar).
+    std::vector<SDL_FRect> bottom_buttons(const std::vector<std::string>& labels, int hovered, float raise = 0);
+    // A one-line bar of control hints along the bottom (or top) edge; returns its height.
+    float hint_bar(const std::string& hints, float alpha, bool top = false);
     // A short message near the bottom that fades out.
     void toast(const std::string& msg, double seconds_since);
     void set_ui_scale(float k) { ui_scale_ = k; }

@@ -160,8 +160,8 @@ std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector
             SDL_SetRenderDrawColor(r_, 77, 93, 255, 200);
             SDL_RenderFillRect(r_, &row);
         }
-        const SDL_Color c = !l.enabled ? SDL_Color{120, 120, 140, 255} : sel ? SDL_Color{255, 255, 255, 255}
-                                                                            : SDL_Color{200, 205, 230, 255};
+        const SDL_Color c = l.info ? SDL_Color{230, 232, 245, 255} : !l.enabled ? SDL_Color{120, 120, 140, 255}
+                          : sel ? SDL_Color{255, 255, 255, 255} : SDL_Color{200, 205, 230, 255};
         text(x + g * 2, ly, l.label, c);
         if (!l.value.empty()) {
             const std::string v = l.adjustable ? "< " + l.value + " >" : l.value;
@@ -177,7 +177,24 @@ std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector
     return rects;
 }
 
-std::vector<SDL_FRect> Overlay::bottom_buttons(const std::vector<std::string>& labels, int hovered) {
+float Overlay::hint_bar(const std::string& hints, float alpha, bool top) {
+    if (hints.empty() || alpha <= 0) return 0;
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
+    float k = text_scale() * 0.85f;
+    const float need = float(hints.size() + 4) * kGlyph * k;
+    if (need > float(ow)) k *= float(ow) / need;  // one line, shrunk to fit a narrow window
+    fit_scale_ = k;
+    const float g = kGlyph * k, h = g * 2.6f;
+    const float y = top ? 0.0f : float(oh) - h;
+    panel(0, y, float(ow), h, Uint8(200 * alpha));
+    const float w = float(hints.size()) * g;
+    text((float(ow) - w) / 2, y + g * 0.8f, hints, {255, 236, 160, Uint8(255 * alpha)});
+    fit_scale_ = 0;
+    return h;
+}
+
+std::vector<SDL_FRect> Overlay::bottom_buttons(const std::vector<std::string>& labels, int hovered, float raise) {
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
     const float k = text_scale(), g = kGlyph * k;
@@ -188,7 +205,7 @@ std::vector<SDL_FRect> Overlay::bottom_buttons(const std::vector<std::string>& l
     std::vector<SDL_FRect> rects;
     for (std::size_t i = 0; i < labels.size(); ++i) {
         const float w = float(labels[i].size() + 4) * g, h = g * 3;
-        const SDL_FRect rc{x, float(oh) - h - g * 2, w, h};
+        const SDL_FRect rc{x, float(oh) - raise - h - g * 2, w, h};
         panel(rc.x, rc.y, rc.w, rc.h, int(i) == hovered ? 235 : 170);
         if (int(i) == hovered) {
             SDL_SetRenderDrawColor(r_, 255, 210, 31, 255);

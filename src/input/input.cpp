@@ -166,6 +166,11 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
             }
             break;
 
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            // A stick pushed or a trigger pressed well in counts as using that controller.
+            if (e.gaxis.value > 16000 || e.gaxis.value < -16000) last_pad_ = e.gaxis.which;
+            break;
+
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
             last_pad_ = 0;
@@ -208,7 +213,7 @@ Input::ButtonNames Input::button_names() const {
     const PadInfo* p = nullptr;
     for (const auto& pi : pads_)
         if (pi.id == last_pad_) p = &pi;
-    if (!p) return {"Enter", "Backspace", "Esc"};
+    if (!p) return {true, "Enter", "Backspace", "Esc", "5", "Up", "R"};
     auto label = [&](SDL_GamepadButton b) -> std::string {
         switch (SDL_GetGamepadButtonLabel(p->pad, b)) {
             case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
@@ -224,7 +229,10 @@ Input::ButtonNames Input::button_names() const {
     };
     const SDL_GamepadType t = SDL_GetGamepadType(p->pad);
     const bool ps = t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5;
-    return {label(SDL_GAMEPAD_BUTTON_SOUTH), label(SDL_GAMEPAD_BUTTON_EAST), ps ? "Options" : "Start"};
+    const char* coin = t == SDL_GAMEPAD_TYPE_PS5 ? "Create" : t == SDL_GAMEPAD_TYPE_PS4 ? "Share"
+                     : ps ? "Select" : t == SDL_GAMEPAD_TYPE_XBOXONE ? "View" : "Back";
+    return {false, label(SDL_GAMEPAD_BUTTON_SOUTH), label(SDL_GAMEPAD_BUTTON_EAST), ps ? "Options" : "Start",
+            coin, ps ? "R2" : "RT", ps ? "L2" : "LT"};
 }
 
 void Input::begin_frames(int n) {
