@@ -410,8 +410,8 @@
   }
 
   function drawTruck(o) {
-    var tr = TRUCKS[o.n], sc = 1 + 0.55 * o.h, gw = cw * 0.92, gh = ch * 0.56;
-    ctx.font = "bold " + Math.round(fs * 0.95) + "px " + FONT;
+    var tr = TRUCKS[o.n], sc = 1 + 0.55 * o.h, gw = cw * 0.6, gh = ch * 0.36;
+    ctx.font = "bold " + Math.round(fs * 0.66) + "px " + FONT;
     for (var pass = 0; pass < 2; pass++) {
       ctx.save();
       if (pass === 0) {
@@ -436,8 +436,8 @@
       }
       ctx.restore();
     }
-    ctx.font = Math.round(fs * 0.72) + "px " + FONT;
-    glyph(ctx, tr.tag, o.x, o.y - o.h * ch * 1.1 - ch * 1.25, tr.col, tr.glow, 6);
+    ctx.font = Math.round(fs * 0.62) + "px " + FONT;
+    glyph(ctx, tr.tag, o.x, o.y - o.h * ch * 1.1 - ch * 0.95, tr.col, tr.glow, 6);
     ctx.font = fs + "px " + FONT;
   }
 
