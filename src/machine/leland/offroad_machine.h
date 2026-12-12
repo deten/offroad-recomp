@@ -36,6 +36,8 @@ public:
 
     void reset();
     void drain_audio(std::vector<float>& out) override { mixer_.drain(out); }
+    bool save_state(std::vector<std::uint8_t>& out) override;
+    bool load_state(const std::uint8_t* data, std::size_t size) override;
     void load_nvram(const std::filesystem::path& dir) override;
     void save_nvram(const std::filesystem::path& dir) override;
 
@@ -73,6 +75,8 @@ private:
     void update_master_bank();
     void update_palette_view();
     void set_slave_bank(std::uint8_t data);
+    void serialize(StateIO& s);
+    void rebuild_maps();
 
     // bus handlers
     static std::uint8_t master_read(void* ctx, std::uint16_t a);
@@ -123,6 +127,7 @@ private:
 
     // board state
     std::uint8_t alt_bank_ = 0;
+    std::uint8_t slave_bank_ = 0;
     std::uint8_t top_board_bank_ = 0;
     std::uint8_t sound_port_bank_ = 0;
     std::uint8_t gfx_control_ = 0;

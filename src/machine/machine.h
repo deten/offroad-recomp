@@ -49,6 +49,11 @@ public:
     // Audio produced so far, mono float at kAudioRate; appended to `out`.
     static constexpr int kAudioRate = 48000;
     virtual void drain_audio(std::vector<float>& /*out*/) {}
+
+    // Save states: the whole machine at a frame boundary. load_state returns false, and
+    // changes nothing, when the data isn't a state of this machine and build.
+    virtual bool save_state(std::vector<std::uint8_t>& /*out*/) { return false; }
+    virtual bool load_state(const std::uint8_t* /*data*/, std::size_t /*size*/) { return false; }
 };
 
 } // namespace offroad

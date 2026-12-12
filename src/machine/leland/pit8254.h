@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "core/state_io.h"
+
 namespace offroad::leland {
 
 // Intel 8254 programmable interval timer, three counters with a common clock.
@@ -29,6 +31,14 @@ public:
     std::uint64_t next_event() const;
 
     int output(int counter) const { return c_[counter].output_pin; }
+
+    void serialize(StateIO& s) {
+        for (auto& c : c_) {
+            s.io(c.index, c.control, c.status, c.lowcount, c.latch, c.count, c.value, c.wmsb, c.rmsb, c.output,
+                 c.output_pin, c.gate, c.latched_count, c.latched_status, c.null_count, c.phase, c.last_updated,
+                 c.next_update);
+        }
+    }
 
 private:
     struct Counter {

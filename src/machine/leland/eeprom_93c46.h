@@ -2,6 +2,8 @@
 #include <array>
 #include <cstdint>
 
+#include "core/state_io.h"
+
 namespace offroad::leland {
 
 // 93C46 serial EEPROM, 64 x 16-bit, as wired on the Leland board
@@ -20,6 +22,11 @@ public:
     bool take_dirty() { const bool d = dirty_; dirty_ = false; return d; }
 
     void reset();
+    // The cells and the serial state. dirty_ isn't state: after a load the cells count as changed.
+    void serialize(StateIO& s) {
+        s.io(cells_, state_, cmd_, cs_, clk_, di_, locked_, bits_, accum_, address_, shift_, cs_rise_time_, completion_);
+        if (s.loading()) dirty_ = true;
+    }
     void write_lines(bool di, bool clk, bool cs, std::uint64_t now);
     int read_do(std::uint64_t now) const;
 

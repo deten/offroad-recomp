@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "core/state_io.h"
+
 namespace offroad::leland {
 
 // AY-3-8910 register file and I/O port A, as used by the Leland master board.
@@ -21,6 +23,7 @@ public:
     void data_w(std::uint8_t v);
     std::uint8_t data_r();
     const std::uint8_t* regs() const { return regs_; }
+    void serialize(StateIO& s) { s.io(regs_, latch_, active_, last_enable_); }
 
 private:
     void write_reg(int r, std::uint8_t v);

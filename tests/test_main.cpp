@@ -1,4 +1,5 @@
 // Unit tests. They never need game files; pass --romset <path> to also verify a real romset.
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -434,6 +435,64 @@ static void test_leland_blank_romset() {
     CHECK(double(m.slave().cycles) > expected - 400 && double(m.slave().cycles) < expected + 400);
 }
 
+// Scripted inputs for state tests: a coin, start, then gas with steering that changes.
+static MachineInputs scripted_input(int f) {
+    MachineInputs in;
+    if (f >= 600 && f < 606) in.coin[0] = true;
+    if (f >= 700 && f < 706) in.player[0].nitro = true;
+    in.player[0].pedal = f > 760 ? 255 : 0;
+    in.player[0].dial_counts = float((f / 40) % 3) - 1.0f;
+    return in;
+}
+
+// Digest of everything the player sees and hears over `frames` frames.
+static std::array<std::uint8_t, 20> run_digest(Machine& m, int first, int frames) {
+    Sha1 h;
+    std::vector<float> audio;
+    for (int f = first; f < first + frames; ++f) {
+        m.run_frame(scripted_input(f));
+        const auto& fb = m.frame();
+        h.update(fb.pens.data(), sizeof fb.pens);
+        h.update(fb.palette.data(), sizeof fb.palette);
+        audio.clear();
+        m.drain_audio(audio);
+        h.update(audio.data(), audio.size() * sizeof(float));
+    }
+    return h.finish();
+}
+
+// Save, run on, load, run again: the two runs must be identical, and a state saved right
+// after loading must equal the one loaded.
+static bool save_state_check(Machine& m, int warmup, int frames) {
+    std::vector<float> discard;
+    for (int f = 0; f < warmup; ++f) { m.run_frame(scripted_input(f)); m.drain_audio(discard); }
+    std::vector<std::uint8_t> state, again;
+    if (!m.save_state(state)) return false;
+    const auto first = run_digest(m, warmup, frames);
+    if (!m.load_state(state.data(), state.size())) return false;
+    m.save_state(again);
+    if (again != state) return false;
+    const auto second = run_digest(m, warmup, frames);
+    // A damaged state is refused and leaves the machine alone.
+    std::vector<std::uint8_t> bad = state;
+    bad.resize(bad.size() / 2);
+    if (m.load_state(bad.data(), bad.size())) return false;
+    bad = state;
+    bad[0] ^= 0xff;
+    if (m.load_state(bad.data(), bad.size())) return false;
+    return first == second;
+}
+
+static void test_leland_save_state() {
+    leland::OffroadMachine m(Romset::blank());
+    CHECK(save_state_check(m, 30, 30));
+    // A state from another machine's romset size is refused.
+    std::vector<std::uint8_t> st;
+    m.save_state(st);
+    TestMachine other(Romset::blank());
+    CHECK(!other.load_state(st.data(), st.size()));
+}
+
 // With a real romset: the game must boot to its title screen.
 static int boot_check(const Romset& r) {
     leland::OffroadMachine m(r);
@@ -451,7 +510,11 @@ int main(int argc, char** argv) {
         auto rep = load_romset(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), &r);
         std::printf("%s", rep.details().c_str());
         if (!rep.ok()) return 1;
-        return boot_check(r);
+        if (boot_check(r) != 0) return 1;
+        leland::OffroadMachine m(r);
+        const bool ok = save_state_check(m, 900, 1200);
+        std::printf("Save state check (coin, start, 20 s of racing): %s\n", ok ? "identical" : "DIFFERENT");
+        return ok ? 0 : 1;
     }
     test_sha1();
     test_crc32();
@@ -472,6 +535,7 @@ int main(int argc, char** argv) {
     test_pit8254();
     test_mixer();
     test_leland_blank_romset();
+    test_leland_save_state();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }

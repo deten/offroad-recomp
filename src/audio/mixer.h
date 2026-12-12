@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/state_io.h"
+
 namespace offroad::audio {
 
 // Mixes piecewise-constant sources (DAC outputs) into a 48 kHz mono stream.
@@ -34,6 +36,13 @@ public:
     void drain(std::vector<float>& out);
     std::uint64_t now() const { return now_; }
     void set_master_volume(float v) { master_ = v; }
+
+    // Source levels, filter memory and position. Gains and the master volume are settings,
+    // and samples already produced stay in the output buffer.
+    void serialize(StateIO& s) {
+        for (auto& src : src_) s.io(src.level);
+        s.io(sum_, acc_, now_, next_sample_, dc_x_, dc_y_);
+    }
 
 private:
     struct Source { float gain = 0, level = 0; };

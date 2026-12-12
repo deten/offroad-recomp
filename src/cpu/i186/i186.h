@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "core/state_io.h"
+
 // Intel 80186 CPU core with its integrated peripherals (interrupt controller, three timers,
 // two DMA channels, chip-select unit, relocatable peripheral control block).
 //
@@ -71,6 +73,19 @@ public:
 
     Cpu();
     void reset();
+    // Everything but the bus. Saved between steps, so the per-step budget fields are
+    // idle then; they are kept anyway so a state is a complete copy.
+    void serialize(StateIO& s) {
+        s.io(cycles, w_, sregs_, ip_, prev_ip_, sign_val_, aux_val_, over_val_, zero_val_, carry_val_, parity_val_,
+             tf_, if_, df_, iopl_, nt_, mf_, pending_irq_, nmi_state_, no_interrupt_, fire_trap_, test_state_, halt_,
+             reset_line_, prefix_seg_, seg_prefix_, seg_prefix_next_, ea_, eo_, modrm_, dst_, src_, icount_, budget_,
+             in_run_, break_step_, run_target_, step_limit_, next_event_, in_timer_cb_, timer_cb_time_);
+        for (auto& t : timer_) s.io(t.control, t.maxA, t.maxB, t.count, t.active, t.expire);
+        for (auto& d : dma_) s.io(d.drq_state, d.source, d.dest, d.count, d.control);
+        s.io(intr_.vector, intr_.pending, intr_.ack_mask, intr_.priority_mask, intr_.in_service, intr_.request,
+             intr_.status, intr_.poll_status, intr_.timer, intr_.dma, intr_.ext, intr_.ext_state);
+        s.io(mem_.lower, mem_.upper, mem_.middle, mem_.middle_size, mem_.peripheral, last_dma_, dma_latency_, reloc_);
+    }
     // One instruction (or DMA transfer, or interrupt entry plus the first handler instruction as
     // MAME does, or idle while halted/waiting/held in reset). Returns clocks.
     int step();

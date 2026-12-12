@@ -30,6 +30,7 @@ public:
     void command_hi_w(std::uint8_t v) override;
     std::uint8_t response_r() override { return response_; }
     void run_until(std::uint64_t master_cycles) override;
+    void serialize(StateIO& s) override;
 
     const i186::Cpu& cpu() const { return cpu_; }
 

@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "core/state_io.h"
+
 // Z80 CPU core.
 //
 // Two layers:
@@ -56,6 +58,11 @@ struct Cpu {
     Bus* bus = nullptr;
 
     void reset();
+    // Registers, lines and the cycle count; not the bus, which belongs to the machine.
+    void serialize(StateIO& s) {
+        s.io(a, f, b, c, d, e, h, l, ixh, ixl, iyh, iyl, sp, pc, wz, af_, bc_, de_, hl_, i, r, iff1, iff2, im,
+             halted, ei_shadow, irq_level, irq_hold, nmi_line, nmi_pending, reset_line, irq_vector, cycles);
+    }
     void set_irq(bool asserted) { irq_level = asserted; }
     void hold_irq() { irq_hold = true; }
     void set_nmi(bool asserted) {

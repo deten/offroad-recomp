@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "core/state_io.h"
+
 namespace offroad::leland {
 
 // The 80186 sound board as the master Z80 sees it: a control byte (reset/INT/TEST
@@ -16,6 +18,7 @@ public:
     virtual std::uint8_t response_r() = 0;
     // Bring the board up to `master_cycles` (6 MHz master Z80 time).
     virtual void run_until(std::uint64_t master_cycles) = 0;
+    virtual void serialize(StateIO& s) = 0;
 };
 
 // Latches only; no CPU. Lets the main board run while the 80186 is brought up.
@@ -27,6 +30,7 @@ public:
     void command_hi_w(std::uint8_t v) override { command_ = std::uint16_t((command_ & 0x00ff) | (v << 8)); }
     std::uint8_t response_r() override { return response_; }
     void run_until(std::uint64_t) override {}
+    void serialize(StateIO& s) override { s.io(last_control_, command_, response_); }
 
     std::uint16_t command() const { return command_; }
 

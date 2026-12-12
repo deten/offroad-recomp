@@ -59,6 +59,16 @@ void LelandSoundBoard::map_memory() {
     }
 }
 
+void LelandSoundBoard::serialize(StateIO& s) {
+    s.mark(state_tag("SND "));
+    s.io(ram_, dac_value_, dac_volume_, dac9_value_, peripheral_, peripheral_base_, peripheral_active_,
+         peripheral_in_memory_, last_control_, clock_active_, command_, response_);
+    cpu_.serialize(s);
+    pit_[0].serialize(s);
+    pit_[1].serialize(s);
+    if (s.loading()) map_memory();
+}
+
 void LelandSoundBoard::device_reset() {
     // Resetting the board resets everything on it: CPU, PITs (latch contents and DAC
     // levels are kept, as in MAME, whose memory-map changes also persist).

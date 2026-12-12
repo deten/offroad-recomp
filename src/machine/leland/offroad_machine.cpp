@@ -223,6 +223,7 @@ void OffroadMachine::update_palette_view() {
 }
 
 void OffroadMachine::set_slave_bank(std::uint8_t data) {
+    slave_bank_ = data;
     std::uint32_t base = 0x10000 + 0x8000u * (data & 0x0f);
     if (base + 0x8000 > slave_rom_.size()) base = 0x10000;
     slave_bus_.map_read(0x4000, 0x8000, slave_rom_.data() + base);
@@ -575,6 +576,79 @@ void OffroadMachine::render_line(int line) {
 
 void OffroadMachine::snapshot_palette() {
     for (int i = 0; i < 1024; ++i) fb_.palette[std::size_t(i)] = bgr233_to_xrgb(palette_ram_[std::size_t(i)]);
+}
+
+} // namespace offroad::leland
+
+// --- save states ----------------------------------------------------------------------------
+
+namespace offroad::leland {
+
+namespace {
+// Bump whenever any serialize() list changes.
+constexpr std::uint32_t kStateVersion = 1;
+}
+
+void OffroadMachine::serialize(StateIO& s) {
+    s.mark(state_tag("MAIN"));
+    s.io(master_ram_, slave_ram_, palette_ram_, battery_, vram_);
+    s.io(alt_bank_, slave_bank_, top_board_bank_, sound_port_bank_, gfx_control_, gfxbank_, dac_control_,
+         analog_result_, palette_view_, xscroll_, yscroll_);
+    for (auto& p : vram_port_) s.io(p.addr, p.latch, p.buffer);
+    s.io(dial_last_input_, dial_last_result_, in0_, in1_, in3_base_, pedal_, dial_pos_, dial_frac_);
+    s.io(line_, cycle_frac_, line_start_cycle_, frame_, fb_);
+    s.mark(state_tag("CPUS"));
+    master_.serialize(s);
+    slave_.serialize(s);
+    s.mark(state_tag("DEVS"));
+    eeprom_.serialize(s);
+    ay_.serialize(s);
+    mixer_.serialize(s);
+    sound_->serialize(s);
+    s.mark(state_tag("END "));
+}
+
+bool OffroadMachine::save_state(std::vector<std::uint8_t>& out) {
+    StateIO s = StateIO::saver();
+    std::uint32_t magic = state_tag("ORST"), version = kStateVersion;
+    std::uint32_t rom_size = std::uint32_t(master_rom_.size() + slave_rom_.size());
+    s.io(magic, version, rom_size);
+    serialize(s);
+    out = std::move(s.buffer());
+    return true;
+}
+
+bool OffroadMachine::load_state(const std::uint8_t* data, std::size_t size) {
+    // Check the header, then load into a scratch copy of the header fields first: a
+    // state is only applied when the whole stream reads back in step.
+    StateIO check = StateIO::loader(data, size);
+    std::uint32_t magic = 0, version = 0, rom_size = 0;
+    check.io(magic, version, rom_size);
+    if (!check.ok() || magic != state_tag("ORST") || version != kStateVersion ||
+        rom_size != master_rom_.size() + slave_rom_.size())
+        return false;
+
+    std::vector<std::uint8_t> undo;
+    save_state(undo);
+    StateIO s = StateIO::loader(data, size);
+    s.io(magic, version, rom_size);
+    serialize(s);
+    if (!s.ok() || s.position() != size) {
+        StateIO back = StateIO::loader(undo.data(), undo.size());
+        back.io(magic, version, rom_size);
+        serialize(back);
+        rebuild_maps();
+        return false;
+    }
+    rebuild_maps();
+    return true;
+}
+
+void OffroadMachine::rebuild_maps() {
+    update_master_bank();
+    update_palette_view();
+    set_slave_bank(slave_bank_);
+    battery_dirty_ = true;
 }
 
 } // namespace offroad::leland
