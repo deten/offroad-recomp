@@ -15,6 +15,7 @@
 #include "core/sha1.h"
 #include "core/sim_clock.h"
 #include "audio/mixer.h"
+#include "core/args.h"
 #include "machine/leland/eeprom_93c46.h"
 #include "machine/leland/pit8254.h"
 #include "machine/leland/offroad_machine.h"
@@ -194,6 +195,28 @@ static void test_z80_timing() {
         if (t != k.t) std::printf("  opcode %02x: %d T-states, expected %d\n", *k.code.begin(), t, k.t);
         CHECK(t == k.t);
     }
+}
+
+static void test_args() {
+    auto parse = [](std::initializer_list<const char*> list) {
+        std::vector<char*> argv{const_cast<char*>("offroad-recomp")};
+        for (const char* a : list) argv.push_back(const_cast<char*>(a));
+        return parse_args(int(argv.size()), argv.data());
+    };
+    {
+        const Args a = parse({"--game", "x.zip", "--data", "d"});
+        CHECK(a.errors.empty() && a.romset == "x.zip" && a.data_dir == "d");
+    }
+    {
+        const Args a = parse({"--game=C:\\My Games\\offroad.zip", "--data=/tmp/a=b"});
+        CHECK(a.errors.empty() && a.romset == "C:\\My Games\\offroad.zip" && a.data_dir == "/tmp/a=b");
+    }
+    {
+        const Args a = parse({"--romset", "old.zip", "--windowed"});
+        CHECK(a.errors.empty() && a.romset == "old.zip" && a.fullscreen == false);
+    }
+    CHECK(!parse({"--game"}).errors.empty());
+    CHECK(!parse({"--bogus"}).errors.empty());
 }
 
 static void test_z80_next_is_io() {
@@ -442,6 +465,7 @@ int main(int argc, char** argv) {
     test_machine_runs();
     test_settings_roundtrip();
     test_z80_timing();
+    test_args();
     test_z80_next_is_io();
     test_z80_interrupts();
     test_eeprom();

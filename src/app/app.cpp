@@ -26,6 +26,20 @@ bool env_set(const char* name) {
     return v && *v && std::string(v) != "0";
 }
 
+// Logs go to <data>/logs/offroad-recomp.log; the previous four runs are kept as
+// offroad-recomp-1.log (newest) to offroad-recomp-4.log.
+void open_log(const std::filesystem::path& data_dir) {
+    constexpr int kKeep = 4;
+    const auto dir = data_dir / "logs";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    auto name = [&](int n) { return dir / (n ? "offroad-recomp-" + std::to_string(n) + ".log" : std::string("offroad-recomp.log")); };
+    std::filesystem::remove(name(kKeep), ec);
+    for (int n = kKeep - 1; n >= 0; --n)
+        if (std::filesystem::exists(name(n), ec)) std::filesystem::rename(name(n), name(n + 1), ec);
+    g_log.open(name(0), std::ios::trunc);
+}
+
 constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 
 } // namespace
@@ -56,7 +70,7 @@ int App::run(int argc, char** argv) {
 
     data_dir_ = resolve_data_dir(args_.data_dir);
     config_file_ = data_dir_ / "config.ini";
-    g_log.open(data_dir_ / "log.txt", std::ios::trunc);
+    open_log(data_dir_);
     SDL_GetLogOutputFunction(&g_default_log, &g_default_log_userdata);
     SDL_SetLogOutputFunction(log_to_file, nullptr);
     SDL_Log("Offroad Recomp %s", OFFROAD_VERSION);
@@ -98,8 +112,11 @@ int App::run(int argc, char** argv) {
 }
 
 bool App::init_video() {
-    // Gaming Mode / Big Picture sets SteamTenfoot: start fullscreen there.
-    const bool fullscreen = args_.fullscreen.value_or(env_set("SteamTenfoot") || settings_.fullscreen);
+    // Steam's Gaming Mode / Big Picture sets SteamTenfoot, and RecompLauncher's Big
+    // Picture mode sets RECOMPLAUNCHER_MODE=bigpicture: start fullscreen there.
+    const char* rl_mode = std::getenv("RECOMPLAUNCHER_MODE");
+    const bool big_picture = env_set("SteamTenfoot") || (rl_mode && std::string(rl_mode) == "bigpicture");
+    const bool fullscreen = args_.fullscreen.value_or(big_picture || settings_.fullscreen);
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
     window_ = SDL_CreateWindow("Offroad Recomp", 1280, 960, flags);

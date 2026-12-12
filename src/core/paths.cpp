@@ -44,6 +44,12 @@ std::filesystem::path resolve_data_dir(const std::optional<std::string>& cli_dat
         if (writable_dir(p)) return p;
         SDL_Log("Data folder from --data is not writable: %s", cli_data_dir->c_str());
     }
+    // RecompLauncher's data folder, when it started us. Wins over the portable folder.
+    if (const char* env = SDL_getenv("RECOMPLAUNCHER_DATA"); env && *env) {
+        auto p = path_from_utf8(env);
+        if (writable_dir(p)) return p;
+        SDL_Log("RECOMPLAUNCHER_DATA is not writable: %s", env);
+    }
     auto portable = exe_dir() / "recompdata";
     if (writable_dir(portable)) return portable;
 
