@@ -16,6 +16,8 @@
 #include "recomp/codemap.h"
 #include "recomp/z80_decode.h"
 #include "recomp/translate.h"
+#include "recomp/runtime.h"
+#include <memory>
 #include <random>
 #include "core/config.h"
 #include "core/romset.h"
@@ -775,6 +777,25 @@ static void test_leland_save_state() {
     CHECK(!other.load_state(st.data(), st.size()));
 }
 
+// The runtime path with no game files: a blank romset (all NOPs, with the scanline
+// interrupts going through RST 38h) must run identically recompiled and interpreted.
+static void test_leland_recompiled_blank() {
+    recomp::Compiler cc;
+    if (!cc.load()) { std::printf("FAIL embedded compiler: %s\n", cc.error().c_str()); ++g_failures; return; }
+    leland::OffroadMachine a(Romset::blank()), b(Romset::blank());
+    recomp::Runtime rt0(b.code_layout(0)), rt1(b.code_layout(1));
+    std::string err;
+    CHECK(rt0.build(cc, "", &err) && rt1.build(cc, "", &err));
+    b.set_runtime(0, &rt0);
+    b.set_runtime(1, &rt1);
+    CHECK(run_digest(a, 0, 120) == run_digest(b, 0, 120));
+    std::vector<std::uint8_t> sa, sb;
+    a.save_state(sa);
+    b.save_state(sb);
+    CHECK(sa == sb);
+    CHECK(rt0.stats().compiled_calls > 0 && rt1.stats().compiled_calls > 0);
+}
+
 // With a real romset: the game must boot to its title screen.
 static int boot_check(const Romset& r) {
     leland::OffroadMachine m(r);
@@ -784,6 +805,69 @@ static int boot_check(const Romset& r) {
     for (auto pen : m.frame().pens) colours.insert(m.frame().palette[pen & 0x3ff]);
     std::printf("Boot check: %zu colours on screen after 300 frames\n", colours.size());
     return colours.size() >= 8 ? 0 : 1;
+}
+
+// Recompiled against interpreted, with the scripted inputs: coin, start, then racing.
+// Everything seen and heard, and the machine state at the end, must be identical:
+// recompiled from the vectors alone, again with the entries that run recorded, and
+// from a save state the interpreter made halfway.
+static bool recomp_check(const Romset& r, int frames) {
+    recomp::Compiler cc;
+    if (!cc.load()) { std::printf("Recompiler: %s\n", cc.error().c_str()); return false; }
+    struct Run {
+        std::unique_ptr<leland::OffroadMachine> m;
+        std::unique_ptr<recomp::Runtime> rt[2];
+    };
+    auto make = [&](bool recompiled, const std::string* entries) {
+        Run run;
+        run.m = std::make_unique<leland::OffroadMachine>(r);
+        if (recompiled) {
+            for (int n = 0; n < 2; ++n) {
+                run.rt[n] = std::make_unique<recomp::Runtime>(run.m->code_layout(n));
+                std::string err;
+                if (!run.rt[n]->build(cc, entries ? entries[n] : std::string(), &err))
+                    std::printf("Recompiler: %.300s\n", err.c_str());
+                run.m->set_runtime(n, run.rt[n].get());
+            }
+        }
+        return run;
+    };
+    const int half = frames / 2;
+    std::vector<std::uint8_t> mid_state, end_ref, end;
+
+    Run ref = make(false, nullptr);
+    const auto ref_first = run_digest(*ref.m, 0, half);
+    ref.m->save_state(mid_state);
+    const auto ref_second = run_digest(*ref.m, half, frames - half);
+    ref.m->save_state(end_ref);
+
+    bool ok = true;
+    std::string entries[2];
+    for (int pass = 0; pass < 2; ++pass) {
+        Run rc = make(true, pass ? entries : nullptr);
+        const auto d1 = run_digest(*rc.m, 0, half);
+        const auto d2 = run_digest(*rc.m, half, frames - half);
+        rc.m->save_state(end);
+        const bool same = d1 == ref_first && d2 == ref_second && end == end_ref;
+        std::uint64_t calls = 0, steps = 0;
+        for (int n = 0; n < 2; ++n) {
+            calls += rc.rt[n]->stats().compiled_calls;
+            steps += rc.rt[n]->stats().interpreted_steps;
+            entries[n] = rc.rt[n]->entries_text();
+        }
+        std::printf("Recompiled run %d (%zu + %zu instructions, %llu calls, %llu interpreted steps): %s\n", pass + 1,
+                    rc.rt[0]->instruction_count(), rc.rt[1]->instruction_count(),
+                    static_cast<unsigned long long>(calls), static_cast<unsigned long long>(steps),
+                    same ? "identical" : "DIFFERENT");
+        ok = ok && same && rc.rt[0]->built() && rc.rt[1]->built();
+    }
+    Run resumed = make(true, entries);
+    const bool loaded = resumed.m->load_state(mid_state.data(), mid_state.size());
+    const auto d2 = run_digest(*resumed.m, half, frames - half);
+    resumed.m->save_state(end);
+    const bool same = loaded && d2 == ref_second && end == end_ref;
+    std::printf("Recompiled from the interpreter's save state: %s\n", same ? "identical" : "DIFFERENT");
+    return ok && same;
 }
 
 int main(int argc, char** argv) {
@@ -796,7 +880,8 @@ int main(int argc, char** argv) {
         leland::OffroadMachine m(r);
         const bool ok = save_state_check(m, 900, 1200);
         std::printf("Save state check (coin, start, 20 s of racing): %s\n", ok ? "identical" : "DIFFERENT");
-        return ok ? 0 : 1;
+        const bool rc_ok = recomp_check(r, 7200);
+        return ok && rc_ok ? 0 : 1;
     }
     test_sha1();
     test_crc32();
@@ -822,6 +907,7 @@ int main(int argc, char** argv) {
     test_mixer();
     test_leland_blank_romset();
     test_leland_save_state();
+    test_leland_recompiled_blank();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }
