@@ -1,0 +1,217 @@
+#include "input/input.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace offroad {
+
+namespace {
+
+// Provisional steering scales (dial counts). The real wheel's counts-per-turn is
+// still unknown; these get tuned against the game in phase 4/5.
+constexpr float kStickCountsPerFrame = 8.0f;     // full stick deflection
+constexpr float kDigitalCountsPerFrame = 6.0f;   // arrow keys / d-pad
+constexpr float kGyroCountsPerRadian = 40.0f;    // ~250 counts per full turn of the controller
+constexpr float kTouchCountsPerWidth = 96.0f;    // one full swipe across the trackpad
+constexpr float kDialMaxPerFrame = 31.0f;        // hardware reports at most 0x1f per read
+constexpr float kStickDeadzone = 0.12f;
+
+float shape_stick(Sint16 raw) {
+    float v = float(raw) / 32767.0f;
+    const float a = std::fabs(v);
+    if (a < kStickDeadzone) return 0.0f;
+    const float n = std::min(1.0f, (a - kStickDeadzone) / (1.0f - kStickDeadzone));
+    return std::copysign(std::pow(n, 1.5f), v);
+}
+
+std::uint8_t trigger_to_pedal(Sint16 raw) {
+    return std::uint8_t(std::clamp(int(raw), 0, 32767) * 255 / 32767);
+}
+
+} // namespace
+
+Input::Input() = default;
+
+Input::~Input() {
+    for (auto& p : pads_)
+        if (p.pad) SDL_CloseGamepad(p.pad);
+}
+
+void Input::configure(const Settings& s) {
+    steer_mode_ = s.steer_mode;
+    sensitivity_ = float(s.steer_sensitivity) / 100.0f;
+    invert_gyro_ = s.steer_invert;
+}
+
+PadInfo* Input::find(SDL_JoystickID id) {
+    for (auto& p : pads_)
+        if (p.id == id) return &p;
+    return nullptr;
+}
+
+void Input::add_pad(SDL_JoystickID id) {
+    if (find(id)) return;
+    SDL_Gamepad* g = SDL_OpenGamepad(id);
+    if (!g) {
+        SDL_Log("Could not open gamepad %u: %s", unsigned(id), SDL_GetError());
+        return;
+    }
+    PadInfo p;
+    p.pad = g;
+    p.id = id;
+    const char* name = SDL_GetGamepadName(g);
+    p.name = name ? name : "Gamepad";
+    const char* type = SDL_GetGamepadStringForType(SDL_GetGamepadType(g));
+    p.type = type ? type : "unknown";
+    p.via_steam_input = SDL_GetGamepadSteamHandle(g) != 0;
+    p.has_gyro = SDL_GamepadHasSensor(g, SDL_SENSOR_GYRO);
+    p.has_accel = SDL_GamepadHasSensor(g, SDL_SENSOR_ACCEL);
+    if (p.has_gyro) SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_GYRO, true);
+    if (p.has_accel) SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_ACCEL, true);
+    p.touchpads = SDL_GetNumGamepadTouchpads(g);
+    SDL_Log("Gamepad connected: %s (type %s, gyro %d, accel %d, touchpads %d, steam input %d) -> player %d",
+            p.name.c_str(), p.type.c_str(), p.has_gyro, p.has_accel, p.touchpads, p.via_steam_input,
+            int(pads_.size()) + 1);
+    pads_.push_back(std::move(p));
+}
+
+void Input::remove_pad(SDL_JoystickID id) {
+    auto it = std::find_if(pads_.begin(), pads_.end(), [&](const PadInfo& p) { return p.id == id; });
+    if (it == pads_.end()) return;
+    SDL_Log("Gamepad disconnected: %s", it->name.c_str());
+    SDL_CloseGamepad(it->pad);
+    pads_.erase(it);
+}
+
+void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
+    switch (e.type) {
+        case SDL_EVENT_GAMEPAD_ADDED: add_pad(e.gdevice.which); break;
+        case SDL_EVENT_GAMEPAD_REMOVED: remove_pad(e.gdevice.which); break;
+
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            switch (e.gbutton.button) {
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: actions->push_back(Action::ToggleView); break;
+                case SDL_GAMEPAD_BUTTON_START: actions->push_back(Action::ToggleControllerTest); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: actions->push_back(Action::CycleSteerMode); break;
+                case SDL_GAMEPAD_BUTTON_SOUTH: actions->push_back(Action::Confirm); break;
+                default: break;
+            }
+            break;
+
+        case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+            if (PadInfo* p = find(e.gsensor.which)) {
+                if (e.gsensor.sensor == SDL_SENSOR_GYRO) {
+                    std::copy(e.gsensor.data, e.gsensor.data + 3, p->gyro);
+                    const Uint64 ts = e.gsensor.sensor_timestamp;
+                    if (p->last_gyro_ts != 0 && ts > p->last_gyro_ts) {
+                        const double dt = std::min(0.1, double(ts - p->last_gyro_ts) / 1e9);
+                        p->pending_roll += double(e.gsensor.data[2]) * dt;  // roll: turning it like a wheel
+                    }
+                    p->last_gyro_ts = ts;
+                } else if (e.gsensor.sensor == SDL_SENSOR_ACCEL) {
+                    std::copy(e.gsensor.data, e.gsensor.data + 3, p->accel);
+                }
+            }
+            break;
+
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+            if (PadInfo* p = find(e.gtouchpad.which)) {
+                const int tp = e.gtouchpad.touchpad, fi = e.gtouchpad.finger;
+                if (tp >= 0 && tp < 2 && fi >= 0 && fi < 2) {
+                    auto& f = p->fingers[tp][fi];
+                    f.down = e.type != SDL_EVENT_GAMEPAD_TOUCHPAD_UP;
+                    f.x = e.gtouchpad.x;
+                    f.y = e.gtouchpad.y;
+                    f.pressure = e.gtouchpad.pressure;
+                }
+                // Steering uses touchpad 0 (the left pad on a Steam Controller, the only
+                // pad on PlayStation controllers), first finger, as a relative spinner.
+                if (tp == 0 && fi == 0) {
+                    if (e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) {
+                        p->touch_tracking = true;
+                    } else if (e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION && p->touch_tracking) {
+                        p->pending_touch_dx += double(e.gtouchpad.x - p->touch_last_x);
+                    } else if (e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) {
+                        p->touch_tracking = false;
+                    }
+                    p->touch_last_x = e.gtouchpad.x;
+                }
+            }
+            break;
+
+        case SDL_EVENT_KEY_DOWN:
+            if (e.key.repeat) break;
+            switch (e.key.key) {
+                case SDLK_F1: actions->push_back(Action::ToggleView); break;
+                case SDLK_F2: actions->push_back(Action::ToggleHud); break;
+                case SDLK_F3: actions->push_back(Action::ToggleControllerTest); break;
+                case SDLK_F4: actions->push_back(Action::CycleSteerMode); break;
+                case SDLK_F5: actions->push_back(Action::CycleScale); break;
+                case SDLK_F6: actions->push_back(Action::CycleScanlines); break;
+                case SDLK_F7: actions->push_back(Action::ToggleBlend); break;
+                case SDLK_F8: actions->push_back(Action::ToggleVsync); break;
+                case SDLK_F9: actions->push_back(Action::CycleSpeed); break;
+                case SDLK_F11: actions->push_back(Action::ToggleFullscreen); break;
+                case SDLK_ESCAPE: actions->push_back(Action::Quit); break;
+                case SDLK_RETURN:
+                    actions->push_back((e.key.mod & SDL_KMOD_ALT) ? Action::ToggleFullscreen : Action::Confirm);
+                    break;
+                default: break;
+            }
+            break;
+        default: break;
+    }
+}
+
+void Input::begin_frames(int n) {
+    if (n <= 0) return;  // keep accumulating until frames actually run
+    for (auto& p : pads_) {
+        p.share_roll = p.pending_roll / n;
+        p.share_touch = p.pending_touch_dx / n;
+        p.pending_roll = 0.0;
+        p.pending_touch_dx = 0.0;
+    }
+}
+
+MachineInputs Input::sample_frame() {
+    MachineInputs in;
+
+    // Keyboard drives player 1.
+    const bool* k = SDL_GetKeyboardState(nullptr);
+    auto& p1 = in.player[0];
+    if (k[SDL_SCANCODE_LEFT]) p1.dial_counts -= kDigitalCountsPerFrame * sensitivity_;
+    if (k[SDL_SCANCODE_RIGHT]) p1.dial_counts += kDigitalCountsPerFrame * sensitivity_;
+    if (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_Z]) p1.pedal = 255;
+    if (k[SDL_SCANCODE_SPACE] || k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_X]) p1.nitro = true;
+    in.coin[0] = k[SDL_SCANCODE_5];
+    in.coin[1] = k[SDL_SCANCODE_6];
+    in.coin[2] = k[SDL_SCANCODE_7];
+    in.service = k[SDL_SCANCODE_9];
+
+    // Pads: first three are players 1-3.
+    for (size_t i = 0; i < pads_.size() && i < 3; ++i) {
+        auto& pad = pads_[i];
+        auto& pl = in.player[i];
+        SDL_Gamepad* g = pad.pad;
+
+        float dial = shape_stick(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX)) * kStickCountsPerFrame;
+        if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) dial -= kDigitalCountsPerFrame;
+        if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) dial += kDigitalCountsPerFrame;
+        if (steer_mode_ == SteerMode::Gyro)
+            dial += float(pad.share_roll) * kGyroCountsPerRadian * (invert_gyro_ ? 1.0f : -1.0f);
+        if (steer_mode_ == SteerMode::Trackpad)
+            dial += float(pad.share_touch) * kTouchCountsPerWidth;
+        pl.dial_counts += dial * sensitivity_;
+
+        pl.pedal = std::max(pl.pedal, trigger_to_pedal(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
+        pl.nitro = pl.nitro || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_SOUTH);
+        in.coin[i] = in.coin[i] || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK);
+    }
+
+    for (auto& pl : in.player) pl.dial_counts = std::clamp(pl.dial_counts, -kDialMaxPerFrame, kDialMaxPerFrame);
+    return in;
+}
+
+} // namespace offroad

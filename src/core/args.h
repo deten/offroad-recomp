@@ -1,0 +1,20 @@
+#pragma once
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace offroad {
+
+struct Args {
+    std::optional<std::string> romset;   // --romset <zip or folder>
+    std::optional<std::string> data_dir; // --data <dir>
+    std::optional<bool> fullscreen;      // --fullscreen / --windowed
+    bool verify_only = false;            // --verify: check the romset, write a report, exit
+    bool help = false;
+    std::vector<std::string> errors;
+};
+
+Args parse_args(int argc, char** argv);
+const char* usage_text();
+
+} // namespace offroad

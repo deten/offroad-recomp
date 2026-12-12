@@ -1,0 +1,94 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(OffroadRecomp
+    VERSION 0.1.0
+    DESCRIPTION "Unofficial native runtime for the Super Off-Road arcade romset (bring your own files)"
+    LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(OFFROAD_BUILD_TESTS "Build unit tests" ON)
+
+include(FetchContent)
+
+# --- SDL3 (static, so releases are a single portable executable) -------------
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(SDL3
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG        release-3.4.22
+    GIT_SHALLOW    TRUE
+    EXCLUDE_FROM_ALL
+    SYSTEM)
+
+# --- miniz (zip reading + CRC32) ----------------------------------------------
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BUILD_FUZZERS OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_HEADER_ONLY OFF CACHE BOOL "" FORCE)
+set(BUILD_NO_STDIO OFF CACHE BOOL "" FORCE)
+set(INSTALL_PROJECT OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(miniz
+    GIT_REPOSITORY https://github.com/richgel999/miniz.git
+    GIT_TAG        3.1.2
+    GIT_SHALLOW    TRUE
+    EXCLUDE_FROM_ALL
+    SYSTEM)
+
+FetchContent_MakeAvailable(SDL3 miniz)
+
+# --- Core library: everything except the window/main loop, so tests can link it
+add_library(offroad_core STATIC
+    src/core/args.cpp
+    src/core/config.cpp
+    src/core/paths.cpp
+    src/core/romset.cpp
+    src/core/sha1.cpp
+    src/machine/test_machine.cpp
+)
+target_include_directories(offroad_core PUBLIC src)
+target_link_libraries(offroad_core PUBLIC SDL3::SDL3 miniz)
+target_compile_definitions(offroad_core PUBLIC
+    OFFROAD_VERSION="${PROJECT_VERSION}")
+
+if(MSVC)
+    target_compile_options(offroad_core PUBLIC /W4 /permissive- /utf-8)
+    target_compile_definitions(offroad_core PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX)
+else()
+    target_compile_options(offroad_core PUBLIC -Wall -Wextra -Wpedantic)
+endif()
+
+# --- Executable ------------------------------------------------------------------
+add_executable(offroad-recomp
+    src/main.cpp
+    src/app/app.cpp
+    src/input/input.cpp
+    src/present/presenter.cpp
+    src/ui/overlay.cpp
+)
+target_link_libraries(offroad-recomp PRIVATE offroad_core)
+if(WIN32)
+    set_target_properties(offroad-recomp PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
+
+# Keep the release folder layout flat: exe + recomplauncher.json + notices.
+install(TARGETS offroad-recomp RUNTIME DESTINATION .)
+install(FILES packaging/recomplauncher.json THIRD_PARTY_NOTICES.md README.md DESTINATION .)
+
+# --- Tests -------------------------------------------------------------------------
+if(OFFROAD_BUILD_TESTS)
+    enable_testing()
+    add_executable(offroad_tests tests/test_main.cpp)
+    target_link_libraries(offroad_tests PRIVATE offroad_core)
+    add_test(NAME offroad_tests COMMAND offroad_tests)
+    # Optional: verify a real romset if the developer points at one (never in CI).
+    if(DEFINED ENV{OFFROAD_ROMSET})
+        add_test(NAME romset_verify COMMAND offroad_tests --romset "$ENV{OFFROAD_ROMSET}")
+    endif()
+endif()

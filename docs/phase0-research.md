@@ -1,0 +1,485 @@
+# Super Off Road Recomp — Phase 0 Research
+
+_Compiled 2026-12-11. Hardware facts come from MAME's `leland` driver (master branch, `src/mame/cinematronics/`), read as documentation. Status tags:_
+
+- **[verified]** checked directly against the `offroad.zip` in this folder
+- **[source]** read from MAME source code (verbatim)
+- **[inferred]** derived from source facts; confirm before relying on it
+- **[open]** not yet known; listed in §9
+
+---
+
+## 1. Summary
+
+| Item | Finding |
+|---|---|
+| Romset | MAME `offroad`, *Ironman Ivan Stewart's Super Off-Road (rev 4)*, Leland 1989. All 24 files match. **[verified]** |
+| Game CPUs | 2 × Z80 @ 6 MHz (master + slave) **[source]** |
+| Sound CPU | Intel 80186 board ("LELAND_80186"), 8 MHz effective; plus an AY-3-8910 on the master **[source]** |
+| Video | 320×240 visible, **65.96 Hz** (not 60), 1024-colour BGR233 palette, ROM tilemap + 4-bit VRAM bitmap overlay **[source]** |
+| Steering | Relative **dial** (spinning encoder), not an absolute wheel. Pedals are analog. One "nitro" button per player. 3 players. **[source]** |
+| Saves | 93C46 serial EEPROM (128 bytes; default image in the romset) + 16 KB battery RAM (bookkeeping and high scores) **[source]** |
+| MAME license | Every Leland file is `BSD-3-Clause` (Aaron Giles, Paul Leaman). Code can be ported if the notice is kept. **[source]** |
+| RecompLauncher | Lists ports from your GitHub releases. Needs a `recomplauncher.json` in each release, portable zip/AppImage, no installers. **[source: its docs]** |
+| Steam Controller | SDL 3.4.x has a native HIDAPI driver with gyro + 2 touchpads. Under Steam Input, games see a plain Xbox pad. **[source / inferred]** |
+| Recomp Achievements | RecompLauncher's own achievement system (C99 library `rl_achievements`, launcher-hosted lists, talks to the launcher over a pipe). This port will use an **event-based** list. RetroAchievements is optional and unlikely to apply. **[source]** |
+| Enhancements | Every enhancement lives in a presentation layer on top of an always-produced original 320×240 frame and original audio mix. That is what makes an instant **Original View** toggle possible (§8–9). |
+
+The two findings that most affect the design are the **65.96 Hz refresh** (§3.5) and **dial steering** (§3.7). Dial steering is good news: a trackpad swipe or gyro rotation maps naturally onto a relative encoder.
+
+---
+
+## 2. Romset verification [verified]
+
+Every file's CRC32 and size matches MAME's `ROM_START( offroad )`. SHA-1 was also checked for the master ROMs, slave `u3`/`u4t` and the EEPROM image; all match. The runtime should embed this table and refuse unknown sets with a clear message.
+
+| Region | File | Load offset | Size | CRC32 |
+|---|---|---|---|---|
+| master (0x40000) | 03-22121-04.u58t | 0x00000 | 64K | c5790988 |
+| | 03-22122-03.u59t | 0x10000 | 64K | ae862fdc |
+| | 03-22120-01.u57t | 0x20000 | 64K | e9f0f175 |
+| | 03-22119-02.u56t | 0x30000 | 64K | 38642f22 |
+| slave (0x80000) | 03-22100-02.u3 | 0x00000 | 8K | 08c96a4b |
+| | 03-22108-02.u4t | 0x30000 | 64K | 0d72780a |
+| | 03-22109-02.u5t | 0x40000 | 64K | 5429ce2c |
+| | 03-22110-02.u6t | 0x50000 | 64K | f97bad5c |
+| | 03-22111-01.u7t | 0x60000 | 64K | f79157a1 |
+| | 03-22112-01.u8t | 0x70000 | 64K | 3eef38d3 |
+| audiocpu (0x100000, 16-bit, odd/even byte pairs) | 03-22116-03.u25t | 0x40001 | 64K | 95bb31d3 |
+| | 03-22113-03.u13t | 0x40000 | 64K | 71b28df6 |
+| | 03-22117-03.u26t | 0x60001 | 64K | 703d81ce |
+| | 03-22114-03.u14t | 0x60000 | 64K | f8b31bf8 |
+| | 03-22118-03.u27t | 0xE0001 | 64K | 806ccf8b |
+| | 03-22115-03.u15t | 0xE0000 | 64K | c8439a7a |
+| bg_gfx (0x18000) | 03-22105-02.u93 | 0x00000 | 32K | 4426e367 |
+| | 03-22106-02.u94 | 0x08000 | 32K | 687dc1fc |
+| | 03-22107-02.u95 | 0x10000 | 32K | cee6ee5f |
+| bg_prom (0x20000; U70/U91/U68/U89 empty) | 03-22104-01.u92 | 0x04000 | 16K | 03e0497d |
+| | 03-22102-01.u69 | 0x08000 | 16K | c3f2e443 |
+| | 03-22103-02.u90 | 0x14000 | 16K | 2266757a |
+| | 03-22101-02.u67 | 0x18000 | 16K | ecab0527 |
+| eeprom (0x80, 16-bit BE) | eeprom-offroad.bin | 0x0000 | 128 | 57955248 |
+
+Notes:
+- `init_offroad` calls `rotate_memory()` once on `master` and **twice** on `slave`. That reorders the 32 KB chunks above 0x10000 after loading. Bank offsets in §3.2 refer to the **rotated** layout. **[source; exact transform is open]**
+- Related sets not supported at first: `offroad3` (rev 3), `offroadt` (Track-Pak), `offroadt2p` (Track-Pak, 2-player). These have different code, so they need separate analysis. Recompiling on the user's machine copes with that naturally.
+
+---
+
+## 3. Hardware reference
+
+### 3.1 Machine composition [source]
+MAME's machine config chain for this set is `lelandi → quarterb → redline → leland`, with the `redline_state` class and `init_offroad`.
+
+| Part | Detail |
+|---|---|
+| Master Z80 | 12 MHz XTAL / 2 = 6 MHz |
+| Slave Z80 | 6 MHz. Large slave map (`lelandi` override). |
+| Sound | `LELAND_80186`: Siemens SAB80186, 16 MHz crystal. MAME passes 16 MHz to the core, while the PCB notes say it runs at 8 MHz via the internal /2 divider. **[inferred: MAME's core applies the /2; confirm]** |
+| AY-3-8910 | 10 MHz / 6 ≈ 1.667 MHz, single output. Its port A output also drives the tilemap `gfxbank` (§3.5). |
+| EEPROM | 93C46, 16-bit organisation (64 × 16) |
+| NVRAM | "battery", zero-filled by default; 2 × 8 KB SRAM on the PCB |
+
+### 3.2 Master Z80 memory map [source]
+| Range | Contents |
+|---|---|
+| 0x0000–0x1FFF | Fixed ROM (master region offset 0) |
+| 0x2000–0x9FFF | **Banked ROM** (32 KB window) |
+| 0xA000–0xDFFF | Fixed ROM (region offset 0xA000), **or battery RAM** when bank index == 1 |
+| 0xE000–0xEFFF | Main RAM (4 KB) |
+| 0xF000–0xF3FF | Palette RAM (view enabled by /MCONT bit 1) |
+| 0xF800–0xF801 | Video address latch (low/high) |
+
+**Bank select:** master I/O port **0xF0** (`redline_master_alt_bankswitch_w`), bits 0–2. That handler also drives the 80186 control lines (§3.6).
+
+| F0 & 7 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| ROM offset | 0x02000 | 0x02000 + battery RAM on | 0x10000 | 0x18000 | 0x20000 | 0x28000 | 0x30000 | 0x38000 |
+
+There are 7 distinct code pages in the banked window. Bank 1 = bank 0 plus battery RAM mapped at 0xA000.
+
+### 3.3 Master Z80 I/O map [source]
+`init_master_ports` is called twice, so most ports appear at two bases (MAME notes "yes, this is intentional").
+
+| Port(s) | Read | Write |
+|---|---|---|
+| 0x00–0x1F, 0x40–0x5F | VRAM data ports (master side) | VRAM data ports |
+| 0xC0–0xDF, 0x80–0x9F | Inputs (`leland_master_input_r`) | — |
+| 0xC0–0xCF, 0x80–0x8F | — | Outputs (`leland_master_output_w`) |
+| 0xF0 | — | Master bank + 80186 control |
+| 0xF2 | 80186 response | Sound command low byte |
+| 0xF4 | — | Sound command high byte |
+| 0xF8 / 0xF9 / 0xFB | Wheel P3 / P1 / P2 | — |
+| 0xFD | Analog result (pedal) | — |
+| 0xFE | Analog status (always 0 = ready) | Analog channel select |
+| 0xFF | Keycard serial | Keycard serial |
+
+**Input bytes** (active-low unless noted):
+| Port | Bits |
+|---|---|
+| IN0 @ 0xC0 | b4/b5/b6 = nitro P1/P2/P3. b0–b2 are read by the game but unknown. |
+| IN1 @ 0xC1 | b0 = **slave halted** (read by the master), b1/b2/b3 = coin 3/2/1 |
+| IN2 @ 0xD0 | unused |
+| IN3 @ 0xD1 | b0 = EEPROM DO (active high), b1 = VBLANK, b3 = service |
+
+**Output: /MCONT (base + 0x09, so 0xC9 / 0x89):**
+| Bit | Function |
+|---|---|
+| 0 | Slave RESET (low = held in reset) |
+| 1 | Palette RAM view select |
+| 2 | Slave NMI (low = asserted) |
+| 3 | Slave INT0 (low = asserted) |
+| 4 / 5 / 6 | EEPROM DI / CLK / CS |
+
+Other output offsets: +0x0A/+0x0B = AY-8910; +0x0C–0x0F = tilemap scroll X lo/hi, Y lo/hi. **[source for the generic handler; per-offset mapping for offroad is open]**
+
+### 3.4 Slave Z80 [source]
+| Range | Contents |
+|---|---|
+| 0x0000–0x1FFF | Fixed ROM (`u3`) |
+| 0x4000–0xBFFF | Banked ROM (32 KB window) |
+| 0xC000 (write) | Bank select: offset = 0x10000 + 0x8000 × (data & 0x0F) |
+| 0xE000–0xEFFF | RAM (4 KB) |
+| 0xF800–0xF801 | Video address latch |
+| 0xF802 (read) | Raster (current scanline) |
+| I/O 0x00–0x1F (mirrored ×4) | VRAM data ports (slave side) |
+
+The slave has no interrupt source of its own; the master drives its RESET, NMI and INT0 through /MCONT. The slave polls the raster register. 0x2000–0x3FFF is unmapped.
+
+### 3.5 Video [source]
+- **Timing:** pixel clock 14.31818 MHz / 2; htotal 424, vtotal 256; visible **320 × 240**. That gives **65.96 Hz** (PCB measurement: 65.9459 Hz).
+- **VRAM:** 128 KB (4 × 64K×4 DRAM). A row is 256 bytes = 512 nibble pixels, of which 320 are shown. Only the lower 64 KB is reachable through the ports in MAME (high "buffer" bit is stored but unused; MAME TODO). **[open: does the game use the upper half?]**
+- **Access:** both CPUs write VRAM through an address latch (0xF800/1) and data ports with hi/lo latch modes, optional auto-increment, and (slave only) transparent writes where a zero nibble keeps the old pixel. MAME synchronises the CPUs on every master VRAM write, which signals that ordering matters.
+- **CPU mailbox:** VRAM ≥ 0xF000 is used as master↔slave communication (MAME labels it "comm").
+- **Background:** ROM tilemap of 8×8 tiles, 3 bitplanes (`bg_gfx`), tile map from `bg_prom`, 256×256 map with X/Y scroll. Tile bank comes from `gfxbank`, written through the AY-8910 port A output.
+- **Compositing:** final pen = background pen (6 bits: 3 colour + 3 pixel) | VRAM foreground nibble << 6. That indexes a **1024-entry BGR-233 palette**. The foreground layer is not scrolled.
+
+**Design decision: game speed is decoupled from display FPS.** The emulated machine runs on a fixed timestep at its real rate. Derived from the clocks: 7,159,090.5 Hz ÷ (424 × 256) ≈ **65.956 Hz**; the PCB measurement is 65.9459 Hz. The display runs at whatever the screen does (60, 120, 144 Hz or VRR), and the two never affect each other:
+
+- **Simulation clock.** A real-time accumulator steps the whole machine (both Z80s, the 80186, video and sound) in whole emulated frames at 65.956 Hz. Input is polled just before each step. Game speed is therefore the same on every display, and a catch-up cap stops a stall from turning into a fast-forward burst.
+- **Presentation.** Each display refresh shows the newest completed emulated frame, or a blend of the last two (an option). With VRR the display simply runs at the game's rate (or an exact multiple) and every frame appears exactly once.
+- **Audio** is produced by the simulation, so its pitch and tempo are always correct. A tiny dynamic resampling adjustment (±0.5%) absorbs drift between the audio device clock and the real-time clock.
+- **Game speed** is a separate setting: 100% (original) by default, with 60 Hz-locked and other speeds as options. Anything other than 100% counts as Casual for achievements (§7.4).
+
+On a fixed 60 Hz screen without VRR, about 6 of every 66 game frames are never shown. That causes slight judder but no slowdown; frame blending or a 120 Hz+ / VRR display smooths it out.
+
+### 3.6 Sound [source]
+**80186 board (`LELAND_80186`):**
+- Memory: 16 KB RAM at 0x00000 (mirrored), ROM 0x20000–0xFFFFF (the romset fills 0x40000–0x7FFFF and 0xE0000–0xFFFFF; the reset vector is at 0xFFFF0).
+- Peripheral block (chip-select relocatable): status, sound command latch / response, **2 × 8254 PIT** (4 MHz clocks), 10-bit DAC.
+- **6 × 8-bit DACs** with 8-bit volume each, plus **1 × 10-bit DAC** (AD7533). Fed by CPU writes and 80186 DMA, with DMA requests paced by the PIT outputs.
+- Master link: command via 0xF2/0xF4, response via 0xF2, and control bits through port 0xF0 (bit 7 RESET, bit 5 INT0, bit 4 TEST, bit 3 INT1).
+
+**AY-3-8910** on the master side also produces sound (and drives `gfxbank`).
+
+Output sample rate isn't fixed by the hardware; pick 48 kHz and resample.
+
+### 3.7 Inputs [source]
+| Control | Hardware model | Notes |
+|---|---|---|
+| Steering ×3 | `IPT_DIAL`: relative encoder | Read at 0xF9/0xFB/0xF8. Result: bit 7 = direction, low 5 bits = running counter. Each read moves at most 0x1F. |
+| Gas ×3 | `IPT_PEDAL`: 0–255 analog | Select channel 0–2 via port 0xFE, read from 0xFD |
+| Nitro ×3 | Button | IN0 b4/b5/b6. There are no start buttons; nitro is also used for menus and service mode. |
+| Coins ×3, service | Buttons | Map coin to a "credit" button in the frontend |
+
+### 3.8 Interrupts and timing [source]
+- **Master INT0:** every 16 scanlines starting at line 8 (16 per frame), HOLD_LINE.
+- **Master NMI:** raised on VBLANK when any coin input is active; acknowledged by reading /GIN2.
+- **Slave:** interrupts only from the master via /MCONT. The master polls whether the slave has halted (IN1 b0).
+- **80186:** internal timers and the PITs. The 8254 outputs pace DMA and DAC clocks.
+
+### 3.9 Non-volatile storage [source]
+- **EEPROM:** 93C46. The default contents are loaded from `eeprom-offroad.bin` in the romset. MAME's table marks offroad as `SERIAL_TYPE_ENCRYPT_XOR` (only relevant if we ever generate defaults). On first run, copy it to the data folder and never write back into the user's zip.
+- **Battery RAM:** 16 KB, visible at master 0xA000–0xDFFF in bank 1. It holds bookkeeping and high scores, so save it to the data folder.
+
+---
+
+## 4. Implications for the recompiler
+
+1. **Function identity = (CPU, bank, address).** Master has 7 banked pages plus fixed ROM; slave has up to 16 banks. A call into a banked window must dispatch on the current bank register.
+2. **Two CPUs in lockstep.** They share VRAM, the mailbox and reset/NMI/IRQ lines, and the master polls the slave's HALT. Recompiled code must count cycles and yield to a scheduler at bounded intervals (e.g. per basic block, plus every I/O access) so ordering matches.
+3. **Interpreter fallback is mandatory.** Computed jumps (`JP (HL)`), jump tables and bank-crossing calls will defeat static discovery in places. Unknown targets fall back to the interpreter and are logged so later analysis can include them.
+4. **80186: interpret it.** It runs no gameplay logic, has little modding value, and its timing is DMA/PIT driven.
+5. **Hardware to build by hand:** VRAM latch/port semantics including transparency, tilemap + palette compositor, EEPROM bit-banging, dial encoder, analog mux, AY-8910, 80186 peripherals (2 × 8254, DMA, DACs).
+6. **Test oracle:** compare against MAME frame by frame (RAM, VRAM, palette, framebuffer hash) under recorded inputs. Run interpreter vs MAME first, then recompiled code vs interpreter.
+7. **Nothing from the game ships.** Translation and compilation (embedded TinyCC) run on first launch from the user's verified romset. The output is cached in the launcher's `{data}` folder. A changed romset or runtime version invalidates the cache.
+
+---
+
+## 5. RecompLauncher requirements
+
+Source: recomplauncher.com and github.com/elripalda/RecompLauncher (`docs/DEVELOPERS.md`). The launcher is GPL-3.0 and in beta (v0.95 Beta 1).
+
+**Listing**
+- Create a free developer account (each is approved by hand) and submit the GitHub repo at recomplauncher.com/submit.
+- The catalogue reads `recomplauncher.json` **from the release assets**, not from the repo. A copy only in the repo is ignored.
+
+**Release format**
+- Portable only: no `.msi`, setup `.exe` or installers. Windows gets a `.zip`. Linux gets a `.tar.gz`/`.tar.zst` **and** an `.AppImage` of the same folder (the launcher unpacks AppImages and does not run them).
+- Asset names like `OffroadRecomp-v0.1.0-Windows-x64.zip` and `OffroadRecomp-v0.1.0-Linux-x64.AppImage`. Files named `debug`, `symbols`, `pdb`, `source`, `.sha256` etc. are ignored.
+- `recomplauncher.json` goes at the top level of the zip, next to the executable, and inside the AppImage root.
+- Downloads are checked against GitHub's SHA-256. Updates unpack over the install folder; anything under `{data}` survives.
+
+**Runtime rules**
+- Write **only** to `{install}` and `{data}` (`{data}` = `{install}/recompdata`). That covers translation cache, EEPROM, battery RAM, config and logs.
+- No admin rights, and no self-updater when the env var `RECOMPLAUNCHER=1` is set.
+- The game file is declared as an `input`. The launcher's setup screen collects it, optionally checks it, and passes the path as `{input:<id>}`.
+
+**Draft manifest** (based on the documented example; check every field against the schema at `https://recomplauncher.com/schema/recomplauncher.json` before shipping):
+```json
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "<github-user>/<repo>",
+  "inputs": [
+    {
+      "id": "romset",
+      "label": "Your Super Off-Road arcade romset (MAME 'offroad', rev 4) as offroad.zip",
+      "formats": [{ "type": "file" }]
+    }
+  ],
+  "start": {
+    "program": ["offroad-recomp.exe", "offroad-recomp"],
+    "args": ["--romset", "{input:romset}", "--data", "{data}"]
+  }
+}
+```
+
+**Open:** whether the `dumps` check can verify zip members by CRC/SHA-1 (it would give a Verified badge); the full schema; arcade scope (the catalogue already lists arcade recomps such as a CPS-2 project, so it appears to be allowed); whether Steam Deck/SteamOS is officially supported.
+
+---
+
+## 6. Steam Machine and Steam Controller
+
+**Platform**
+- The Steam Machine is an x86-64 PC running SteamOS (Linux). The Linux build is the Steam Machine build.
+- Valve: Steam Machine dev kits aren't available, and the way to ensure compatibility is to target **Steam Deck compatibility**. A hardware-detection API is "being worked on".
+- Deck/Machine guidance worth following:
+  - Start fullscreen when the `SteamTenfoot` env var is set (Big Picture / Gaming Mode).
+  - Text at least 24 px at 1080p.
+  - Show the on-screen keyboard for any text entry.
+  - The default controller config must reach every function.
+  - Keep all functionality inside the game, not in a separate launcher.
+
+**SDL3 support** (latest 3.4.22, 2026-12-01)
+- `src/joystick/hidapi/SDL_hidapi_steam_triton.c` is a native driver named "Steam Controller". It handles wired, BLE and dongle connections and exposes **gyro + accelerometer**, **two touchpads with pressure**, capacitive sticks/grips, rumble and battery.
+- Related changes: rumble fix for "the new Steam Controller" (3.4.10), `SDL_HINT_ENABLE_STEAM_SCREEN_KEYBOARD` for Steam Deck/Machine (3.4.12), `SDL_GAMEPAD_TYPE_STEAM` (3.4.18).
+- **[inferred]** "Triton" is the 2026 controller. Confirm via the product IDs in `src/joystick/hidapi/steam/controller_constants.h`.
+
+**Steam Input caveat**
+- Valve's docs: when Steam is handling the controller, the game sees a **regular Xbox controller**, with no gyro or touchpad data.
+- Users launching through RecompLauncher on a Steam Machine will probably add it as a non-Steam shortcut, so Steam Input will usually be on.
+
+**Input design that copes with both cases**
+1. **Baseline (always works):** left stick steers, right trigger is gas, A is nitro. Fully playable through Steam Input's virtual pad.
+2. **Native mode (Steam Input disabled for the shortcut, or no Steam):** SDL reads gyro and trackpads directly. Gyro roll or a trackpad swipe drives the dial.
+3. **Steam Input templates:** publish a recommended layout using Steam Input's gyro-to-joystick output, so gyro steering works even through the virtual pad.
+4. Up to 4 controllers pair with a Steam Machine, which covers all 3 players.
+
+**Must test on hardware:** SDL's native driver and Steam competing for the device, and whether disabling Steam Input per shortcut hands the raw HID device to SDL.
+
+---
+
+## 7. Recomp Achievements
+
+Sources: github.com/elripalda/RecompAchievements (README, `docs/SPEC.md`, `docs/retroachievements.md`), recomplauncher.com/pc/achievements, and the RecompLauncher manifest schema. The library is alpha/open beta, and the docs disagree on which.
+
+### 7.1 What it is
+- RecompLauncher's **own** achievement system, delivered as a small C99 library (`<rl_achievements.h>`, prebuilt `include/` + `lib/` in its releases, or built with CMake). It is free for games; rcheevos and cJSON are bundled under MIT.
+- **Achievement lists are hosted by RecompLauncher**, not shipped in the port. Once we claim the recomp in the developer hub we can write the list; the RecompLauncher team reviews every list before it goes live. Lists can be fixed without a port update.
+- The port never talks to accounts or servers. The launcher handles sync, toasts and the Ranked checks.
+- Recomp Achievements needs **no `recomplauncher.json` field**. The only manifest field, `"retroachievements": true`, is for the separate RetroAchievements route.
+
+### 7.2 How the port talks to it
+- The launcher sets `RL_SESSION` to a named pipe on Windows (`\\.\pipe\RecompLauncher-<session>`) or a socket path on Linux. Messages are one JSON object per line. When `RL_SESSION` is unset (launched outside RecompLauncher), every call is a no-op.
+- The launcher draws the unlock toasts. When it sends "quiet", the port hides any popups of its own.
+- Calls we'll use:
+
+| Call | Our use |
+|---|---|
+| `rl_ach_set_info("offroad-recomp", version)` | At startup |
+| `rl_ach_init(...)` | At startup. **[open: required arguments for an events-only list]** |
+| `rl_ach_frame()` | Once per emulated frame (65.96/s) |
+| `rl_ach_event("name")` | When our RAM watcher detects a game event |
+| `rl_ach_lboard(id, value)` | Leaderboards, e.g. best race result per track |
+| `rl_ach_presence("Race 3 – …")` | Rich presence: current track, race, players |
+| `rl_ach_save_loaded()` | After loading a save state |
+| `rl_ach_casual("reason")` | When cheats, rewind, save states or gameplay-altering options are used |
+
+### 7.3 Event-based list
+The library supports three list sources: `memory` (rules over console RAM), `native`, and `events`. `memory` lists need a console id, and arcade isn't on the supported list (n64, snes, gb, gba, psx, ps2, ps3, dc, xbox, x360). So this port uses an **`events`** list:
+
+1. A **RAM watcher** in the runtime reads the master/slave Z80 RAM each frame. It can, because the runtime owns that memory. When a condition is met, it fires a named event such as `race_won`.
+2. The list on RecompLauncher maps events to achievements (title, description, points 5/10/25/50).
+3. The event names and RAM conditions live in our source code. The **RAM map is game research** done in phase 4: race state, positions, laps, money, upgrade levels, nitro count, track index, player count.
+
+Candidate achievements, to confirm against what the RAM actually exposes:
+- First race win.
+- Win a race without using nitro.
+- Max out one upgrade, then all upgrades.
+- Finish every track.
+- Win a 3-player race.
+- Lap the field.
+- Leaderboards: fastest race per track and longest win streak.
+
+All achievement text must be original. Sets may not be copied from RetroAchievements or anywhere else.
+
+### 7.4 Ranked vs Casual
+An unlock is **Ranked** only when it happens live, in a launcher-seen session, on the player's own save, and not in a burst right after a save is loaded. Otherwise it's kept as **Casual**. We call `rl_ach_casual(...)` when any of these are on:
+- save states, rewind or fast-forward;
+- cheats (infinite nitro, max upgrades, etc.);
+- gameplay-altering options: any game speed other than 100%, assists, CPU-opponent changes. Display FPS never matters, since game speed is independent of it.
+
+Purely visual or audio enhancements (shaders, scaling, mixer) stay Ranked. The **Original View** toggle never affects achievement status.
+
+### 7.5 RetroAchievements (optional, probably not)
+- It works through the same library (build with `-DRL_ACH_RETROACHIEVEMENTS=ON`, manifest `"retroachievements": true`), **casual only**, and needs the player's RA account.
+- It uses RA's existing set as-is. The game draws its own popups and must show "Powered by RetroAchievements (retroachievements.org)".
+- The guide says RA fits console-memory recomps and arcade isn't on its list.
+- **[open]** Check by hand whether retroachievements.org has a set for the arcade game. If it does, and its RAM addresses match our Z80 RAM layout (they should, since we keep the original memory map), it's worth a look later.
+
+---
+
+## 8. Enhancements and options
+
+**Ground rule:** the simulation always produces the original 320×240 indexed frame and the original mixed audio. Every visual and audio enhancement is a separate presentation pass or alternate renderer of the same machine state. Enhancements therefore can't change gameplay or desync anything, and they can be switched off in one frame (§9). Gameplay-affecting features are kept in a separate "Gameplay" group and flag Casual (§7.4).
+
+### 8.1 Graphics
+| Option | Notes |
+|---|---|
+| Renderer | SDL3 GPU API (Vulkan / D3D12 / Metal under the hood) |
+| Scaling | Integer, fit 4:3, stretch, custom. Pixel-aspect correction (320×240 is 4:3 with square pixels). Sharp-bilinear. |
+| Shaders / filters | Built-in CRT (scanlines, shadow mask, curvature, bloom), LCD and smooth pixel-art upscalers (xBRZ / ScaleFX style). **Stretch:** RetroArch `.slangp` presets via librashader. **[open: librashader + SDL_GPU interop]** |
+| Colour | Gamma / CRT colour profile, brightness and contrast, saturation, colour-blind filters |
+| Frame pacing | Game speed is decoupled from display FPS (§3.5). The simulation always steps at 65.956 Hz and presentation follows the display. Options: VRR on/off, frame blending, vsync on/off, FPS cap. **Game speed** setting: 100% (default), 60 Hz-locked, custom; anything other than 100% is Casual. |
+| Input-lag reduction | **Run-ahead** (deterministic save states make this practical), adjustable 0–2 frames |
+| Borders | Solid colour, blurred-edge fill, or **user-supplied** bezel artwork. We ship no original artwork. |
+| HD tile packs (stretch) | Replacement graphics for the ROM tilemap, keyed by tile hash and supplied by modders. The CPU-drawn VRAM layer stays as is. |
+| HUD / UI | Resolution-independent menus, 24 px+ at 1080p (Steam guidance), UI scale setting |
+| Widescreen | Not planned. The game is a single fixed screen, so "widescreen" is borders, not more track. |
+
+### 8.2 Audio
+| Option | Notes |
+|---|---|
+| Output | 48 kHz, high-quality sinc resampling, selectable output device, latency setting |
+| Mixer | Master volume plus per-hardware-channel volume (6 × 8-bit DAC, 10-bit DAC, AY-8910). Once phase 4 research tells us which channels carry music, effects and speech, add friendly "Music / Effects / Voice" sliders. |
+| Sound character | "Original cabinet" (amp low-pass and speaker response) vs "Clean" (unfiltered DAC output) |
+| Stereo | The original is mono. Offer optional pseudo-stereo widening. |
+| Sync | Audio-driven vs video-driven timing, dynamic rate control so crackle-free sound coexists with VRR |
+
+### 8.3 Controls
+- Per-player controller assignment for up to 3 players (4 controllers pair with a Steam Machine).
+- Full remapping; keyboard and mouse supported (mouse X can act as the dial).
+- Steering modes: stick (rate), trackpad swipe (relative, closest to the real spinning wheel), gyro roll, mouse. Sensitivity, deadzone and curve settings, plus gyro calibration.
+- Analog trigger gas with dead-zone and curve.
+- Rumble on collisions, nitro and landings, driven by the RAM watcher. Haptics on the Steam Controller trackpads where SDL exposes them.
+
+### 8.4 Gameplay and quality of life
+- Coin button and an optional **free play** setting. Operator/service settings (difficulty and the rest kept in EEPROM) are reachable from our menu.
+- High scores persisted through battery RAM in `{data}`.
+- Save states, rewind and fast-forward (Casual).
+- Cheats such as infinite nitro, max upgrades and money (Casual).
+- Assists such as auto-gas (Casual).
+- Pause menu that freezes the emulated machine, so pausing works even though the arcade game itself can't pause.
+
+### 8.5 Longer-term (post-1.0)
+- **Mod support:** the recompiled functions give hook points (RecompLauncher's manifest has a `mods` field).
+- **Online multiplayer:** rollback netplay is feasible because the runtime is deterministic and supports save states.
+- Optional RetroAchievements (§7.5).
+
+---
+
+## 9. "Original View" button
+
+**One input, instant, reversible.** Pressing it switches the presentation to exactly what the arcade showed; pressing again returns to the player's enhanced setup. Everything happens on the next frame, with no reload, no pause and no reset.
+
+| Switched to original | Not touched |
+|---|---|
+| Native 320×240, 4:3, integer-scaled, black borders | Game state, inputs, timing of the simulation |
+| No shaders, filters, upscalers, colour adjustments or HD tile packs | Achievement status (stays Ranked/Casual as it was) |
+| Original audio mix: all channels at unity, "original cabinet" sound character, mono | Gameplay options (cheats/assists stay as set, with a small on-screen icon reminding the player they're on) |
+| Original frame presentation (no frame blending; run-ahead stays as set because it's latency, not looks) | Controller mappings |
+
+How it works:
+- Settings are stored as two profiles, **Original** (built in and read-only) and **Enhanced** (the user's). The button swaps which profile the presentation layer reads. Because of the §8 ground rule, the original frame and audio already exist every frame, so the swap is just a pipeline switch.
+- Default bindings (all remappable):
+
+  | Device | Button |
+  |---|---|
+  | Keyboard | **F1** |
+  | Steam Controller | **L1** (left bumper) |
+  | Xbox-style pads | **LB** |
+  | PlayStation pads | **L1** |
+  | Nintendo pads | **L** |
+
+  All controllers use SDL's `SDL_GAMEPAD_BUTTON_LEFT_SHOULDER`, which also works through Steam Input's virtual pad. The default gameplay layout (stick steer, right trigger gas, south button nitro) leaves the left shoulder free. An accidental press only changes the view, never the game.
+- An optional **hold-to-compare** mode shows the original only while held, and a short on-screen tag reads "Original" / "Enhanced".
+- The setting is per session, so it remembers which view you were in when you quit.
+
+---
+
+## 10. Roadmap (updated)
+
+| Phase | Deliverable | Achievements and enhancement work in this phase |
+|---|---|---|
+| 0 | This research doc | §7–9 defined |
+| 1 | Skeleton: CMake + SDL3, romset verifier, `{data}` handling, Windows/Linux CI, gyro/trackpad prototype | Fixed-timestep simulation clock decoupled from display FPS; presentation-layer architecture (original frame → passes); Original/Enhanced switch on F1 / L1 — all from day one |
+| 2 | Interpreter build reaches attract mode and gameplay; MAME frame-by-frame comparison | Basic integer scaling and the Original View button working |
+| 3 | Static recompiler + interpreter fallback, verified against the interpreter | Save states (also enable run-ahead and rewind) |
+| 4 | Game research: RAM map, events, audio channel roles | RAM watcher, event list, rumble triggers, Recomp Achievements integration + drafting the list for review, leaderboards, rich presence, mixer sliders |
+| 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
+| 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
+| 7+ | Post-1.0 | HD tile packs, slang shaders, mods, netplay, optional RetroAchievements |
+
+---
+
+## 11. Licensing
+
+- MAME's Leland files are **BSD-3-Clause**. Logic can be ported if their copyright notice and license text are kept in `THIRD_PARTY_NOTICES`. Check each file's header before borrowing; some MAME files carry other licenses.
+- Pick a permissive license (BSD-3 or MIT) for this project so borrowed BSD code fits cleanly. RecompLauncher's own GPL-3.0 doesn't constrain listed projects.
+- Never commit or ship ROM data, generated code, extracted graphics or the EEPROM image. CI must not need the romset; tests that do are run locally.
+- Brand the port as an unofficial runtime for the romset. Don't use the original logo or claim affiliation.
+- `rl_achievements` is free for games (launchers need written permission); its bundled rcheevos and cJSON are MIT. Include their notices.
+
+---
+
+## 12. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Static discovery misses code (computed jumps, banking) | Interpreter fallback + logging + trace-driven discovery |
+| Master/slave/80186 timing desync | Cycle counting, bounded-slice scheduler, frame-by-frame MAME comparison |
+| `rotate_memory` / bank layout misread | Port the transform exactly; check bank contents against MAME's debugger memory view |
+| 65.96 Hz on 60 Hz displays | Speed-accurate default, VRR when present, user setting |
+| Steam Input hides gyro/trackpad | Baseline stick controls + Steam Input template + native mode |
+| TinyCC unavailable or blocked (AV heuristics on Windows) | In-memory compile, no temp `.exe`; interpreter-only fallback mode |
+| RecompLauncher schema changes (beta) | Validate the manifest in CI against the live schema |
+| Recomp Achievements is alpha/beta and its API may change | Wrap it behind our own small interface; pin the library version |
+| RAM events hard to detect reliably (false unlocks) | Require conditions to be false for a frame before firing, as the SPEC does for memory rules; test with recorded play sessions |
+| An enhancement leaks into game state | Enforce the §8 ground rule in code: presentation passes get read-only access to machine state |
+
+---
+
+## 13. Open questions, to resolve at the start of phase 1
+
+1. Exact `rotate_memory()` transform and resulting master/slave bank layout (body in `leland_m.cpp`).
+2. Per-offset meaning of master output ports 0xC0–0xCF / 0x80–0x8F for offroad (scroll, AY, sound control) and the NMI-acknowledge read.
+3. Does the game use the upper 64 KB of VRAM (the "buffer" bit MAME ignores)?
+4. Is the keycard port (0xFF) used by offroad at all?
+5. What IN0 bits 0–2 do (the game reads them; MAME marks them unknown).
+6. 80186 effective clock (16 MHz input, /2 internal) and interrupt sources as MAME models them (`leland_a.cpp`).
+7. RecompLauncher: full schema, `dumps` check format for zip members, SteamOS support statement.
+8. Steam Controller product IDs in SDL, and SDL/Steam Input behaviour on real hardware.
+9. Recomp Achievements:
+   - the arguments `rl_ach_init` needs for an events-only list (and which `console` value, if any, an arcade port uses);
+   - read `docs/adding-it.md`, the samples, and the SDK guide at recomplauncher.com/sdk;
+   - whether players need a RecompLauncher account.
+10. Does retroachievements.org have a set for the arcade game? Check by hand.
+11. librashader interop with the SDL3 GPU API (needed only for the stretch slang-shader feature).
+
+## Sources
+- MAME: `leland.cpp`, `leland.h`, `leland_m.cpp`, `leland_v.cpp`, `leland_a.cpp`, `leland_a.h` at https://github.com/mamedev/mame/tree/master/src/mame/cinematronics
+- RecompLauncher: https://recomplauncher.com/ , https://github.com/elripalda/RecompLauncher (`docs/DEVELOPERS.md`)
+- Recomp Achievements: https://github.com/elripalda/RecompAchievements (`README`, `docs/SPEC.md`, `docs/retroachievements.md`), https://recomplauncher.com/pc/achievements , https://recomplauncher.com/schema/recomplauncher.json
+- SDL: https://github.com/libsdl-org/SDL/releases , https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_steam_triton.c
+- Valve: https://partner.steamgames.com/doc/steamhardware/steammachine , https://partner.steamgames.com/doc/steamhardware/recommendations , https://partner.steamgames.com/doc/features/steam_controller/getting_started_for_devs , https://partner.steamgames.com/doc/store/application/platforms/linux

@@ -1,0 +1,14 @@
+# Build output
+/build/
+/out/
+CMakeUserPresets.json
+.vs/
+.vscode/
+
+# NEVER commit game data: romsets, ROM images, EEPROM/NVRAM, runtime data
+*.zip
+*.7z
+*.bin
+*.u[0-9]*
+/roms/
+recompdata/

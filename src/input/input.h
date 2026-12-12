@@ -1,0 +1,77 @@
+#pragma once
+#include <SDL3/SDL.h>
+
+#include <string>
+#include <vector>
+
+#include "core/config.h"
+#include "machine/machine.h"
+
+namespace offroad {
+
+enum class Action {
+    ToggleView,          // F1 / left shoulder (L1, LB, L): Original View <-> Enhanced
+    ToggleHud,           // F2
+    ToggleControllerTest,// F3 / Start
+    CycleSteerMode,      // F4 / right shoulder (only while the controller test is open)
+    CycleScale,          // F5
+    CycleScanlines,      // F6
+    ToggleBlend,         // F7
+    ToggleVsync,         // F8
+    CycleSpeed,          // F9
+    ToggleFullscreen,    // F11 / Alt+Enter
+    Confirm,             // Enter / south button (used on the romset screen)
+    Quit,                // Esc
+};
+
+struct PadInfo {
+    SDL_Gamepad* pad = nullptr;
+    SDL_JoystickID id = 0;
+    std::string name;
+    std::string type;
+    bool via_steam_input = false;   // Steam's virtual pad: no gyro/trackpad data reaches us
+    bool has_gyro = false;
+    bool has_accel = false;
+    int touchpads = 0;
+
+    float gyro[3] = {0, 0, 0};      // rad/s: pitch, yaw, roll
+    float accel[3] = {0, 0, 0};     // m/s^2
+    struct Finger { bool down = false; float x = 0, y = 0, pressure = 0; };
+    Finger fingers[2][2];           // [touchpad][finger]
+
+    // Motion waiting to be turned into dial counts
+    Uint64 last_gyro_ts = 0;
+    double pending_roll = 0.0;      // radians
+    double pending_touch_dx = 0.0;  // fraction of pad width
+    bool touch_tracking = false;
+    float touch_last_x = 0.0f;
+    double share_roll = 0.0, share_touch = 0.0;  // per-emulated-frame portions
+};
+
+class Input {
+public:
+    Input();
+    ~Input();
+
+    void configure(const Settings& s);
+    void handle_event(const SDL_Event& e, std::vector<Action>* actions);
+
+    // Spread motion collected since the last display frame across the `n`
+    // emulated frames about to run, then call sample_frame() n times.
+    void begin_frames(int n);
+    MachineInputs sample_frame();
+
+    const std::vector<PadInfo>& pads() const { return pads_; }
+
+private:
+    PadInfo* find(SDL_JoystickID id);
+    void add_pad(SDL_JoystickID id);
+    void remove_pad(SDL_JoystickID id);
+
+    std::vector<PadInfo> pads_;  // index = player (first 3 pads play)
+    SteerMode steer_mode_ = SteerMode::Stick;
+    float sensitivity_ = 1.0f;
+    bool invert_gyro_ = false;
+};
+
+} // namespace offroad

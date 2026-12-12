@@ -1,0 +1,134 @@
+#include "core/config.h"
+
+#include <algorithm>
+#include <charconv>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+namespace offroad {
+
+const char* scale_mode_name(ScaleMode m) {
+    switch (m) {
+        case ScaleMode::Integer: return "integer";
+        case ScaleMode::Fit: return "fit";
+        case ScaleMode::Stretch: return "stretch";
+    }
+    return "integer";
+}
+
+const char* steer_mode_name(SteerMode m) {
+    switch (m) {
+        case SteerMode::Stick: return "stick";
+        case SteerMode::Gyro: return "gyro";
+        case SteerMode::Trackpad: return "trackpad";
+    }
+    return "stick";
+}
+
+namespace {
+
+std::string trim(const std::string& s) {
+    const auto b = s.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos) return {};
+    const auto e = s.find_last_not_of(" \t\r\n");
+    return s.substr(b, e - b + 1);
+}
+
+bool parse_bool(const std::string& v, bool fallback) {
+    if (v == "1" || v == "true" || v == "on" || v == "yes") return true;
+    if (v == "0" || v == "false" || v == "off" || v == "no") return false;
+    return fallback;
+}
+
+int parse_int(const std::string& v, int fallback, int lo, int hi) {
+    int out = fallback;
+    auto r = std::from_chars(v.data(), v.data() + v.size(), out);
+    if (r.ec != std::errc()) return fallback;
+    return std::clamp(out, lo, hi);
+}
+
+double parse_double(const std::string& v, double fallback, double lo, double hi) {
+    std::istringstream is(v);
+    is.imbue(std::locale::classic());
+    double out = fallback;
+    if (!(is >> out)) return fallback;
+    return std::clamp(out, lo, hi);
+}
+
+ScaleMode parse_scale(const std::string& v, ScaleMode fallback) {
+    if (v == "integer") return ScaleMode::Integer;
+    if (v == "fit") return ScaleMode::Fit;
+    if (v == "stretch") return ScaleMode::Stretch;
+    return fallback;
+}
+
+SteerMode parse_steer(const std::string& v, SteerMode fallback) {
+    if (v == "stick") return SteerMode::Stick;
+    if (v == "gyro") return SteerMode::Gyro;
+    if (v == "trackpad") return SteerMode::Trackpad;
+    return fallback;
+}
+
+} // namespace
+
+bool load_settings(const std::filesystem::path& file, Settings* s) {
+    std::ifstream f(file);
+    if (!f) return false;
+    std::map<std::string, std::string> kv;
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        kv[trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
+    }
+    auto get = [&](const char* k) -> const std::string* {
+        auto it = kv.find(k);
+        return it == kv.end() ? nullptr : &it->second;
+    };
+    if (auto v = get("romset")) s->romset = *v;
+    if (auto v = get("view")) s->original_view = (*v == "original");
+    if (auto v = get("fullscreen")) s->fullscreen = parse_bool(*v, s->fullscreen);
+    if (auto v = get("vsync")) s->vsync = parse_bool(*v, s->vsync);
+    if (auto v = get("speed_percent")) s->speed_percent = parse_double(*v, s->speed_percent, 10.0, 400.0);
+    if (auto v = get("show_hud")) s->show_hud = parse_bool(*v, s->show_hud);
+    if (auto v = get("enhanced.scale")) s->enhanced.scale = parse_scale(*v, s->enhanced.scale);
+    if (auto v = get("enhanced.linear_filter")) s->enhanced.linear_filter = parse_bool(*v, s->enhanced.linear_filter);
+    if (auto v = get("enhanced.scanlines")) s->enhanced.scanlines = parse_int(*v, s->enhanced.scanlines, 0, 100);
+    if (auto v = get("enhanced.frame_blend")) s->enhanced.frame_blend = parse_bool(*v, s->enhanced.frame_blend);
+    if (auto v = get("steer.mode")) s->steer_mode = parse_steer(*v, s->steer_mode);
+    if (auto v = get("steer.sensitivity")) s->steer_sensitivity = parse_int(*v, s->steer_sensitivity, 10, 400);
+    if (auto v = get("steer.invert")) s->steer_invert = parse_bool(*v, s->steer_invert);
+    return true;
+}
+
+bool save_settings(const std::filesystem::path& file, const Settings& s) {
+    const auto tmp = std::filesystem::path(file).concat(".tmp");
+    {
+        std::ofstream f(tmp, std::ios::trunc);
+        if (!f) return false;
+        f.imbue(std::locale::classic());
+        f << "# offroad-recomp settings\n"
+          << "romset = " << s.romset << "\n"
+          << "view = " << (s.original_view ? "original" : "enhanced") << "\n"
+          << "fullscreen = " << (s.fullscreen ? 1 : 0) << "\n"
+          << "vsync = " << (s.vsync ? 1 : 0) << "\n"
+          << "speed_percent = " << s.speed_percent << "\n"
+          << "show_hud = " << (s.show_hud ? 1 : 0) << "\n"
+          << "enhanced.scale = " << scale_mode_name(s.enhanced.scale) << "\n"
+          << "enhanced.linear_filter = " << (s.enhanced.linear_filter ? 1 : 0) << "\n"
+          << "enhanced.scanlines = " << s.enhanced.scanlines << "\n"
+          << "enhanced.frame_blend = " << (s.enhanced.frame_blend ? 1 : 0) << "\n"
+          << "steer.mode = " << steer_mode_name(s.steer_mode) << "\n"
+          << "steer.sensitivity = " << s.steer_sensitivity << "\n"
+          << "steer.invert = " << (s.steer_invert ? 1 : 0) << "\n";
+        if (!f) return false;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, file, ec);
+    return !ec;
+}
+
+} // namespace offroad

@@ -1,0 +1,71 @@
+#include "core/paths.h"
+
+#include <fstream>
+
+#include <SDL3/SDL.h>
+
+namespace offroad {
+
+std::filesystem::path path_from_utf8(const std::string& s) {
+    return std::filesystem::path(std::u8string(s.begin(), s.end()));
+}
+
+std::string path_to_utf8(const std::filesystem::path& p) {
+    const auto u8 = p.u8string();
+    return std::string(u8.begin(), u8.end());
+}
+
+std::filesystem::path exe_dir() {
+    const char* base = SDL_GetBasePath();  // UTF-8, owned by SDL, ends with a separator
+    if (base) return path_from_utf8(base);
+    std::error_code ec;
+    return std::filesystem::current_path(ec);
+}
+
+namespace {
+bool writable_dir(const std::filesystem::path& dir) {
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (!std::filesystem::is_directory(dir, ec)) return false;
+    const auto probe = dir / ".write-test";
+    {
+        std::ofstream f(probe, std::ios::binary);
+        if (!f) return false;
+        f << "ok";
+    }
+    std::filesystem::remove(probe, ec);
+    return true;
+}
+} // namespace
+
+std::filesystem::path resolve_data_dir(const std::optional<std::string>& cli_data_dir) {
+    if (cli_data_dir && !cli_data_dir->empty()) {
+        auto p = path_from_utf8(*cli_data_dir);
+        if (writable_dir(p)) return p;
+        SDL_Log("Data folder from --data is not writable: %s", cli_data_dir->c_str());
+    }
+    auto portable = exe_dir() / "recompdata";
+    if (writable_dir(portable)) return portable;
+
+    if (char* pref = SDL_GetPrefPath("OffroadRecomp", "offroad-recomp")) {
+        auto p = path_from_utf8(pref);
+        SDL_free(pref);
+        if (writable_dir(p)) return p;
+    }
+    std::error_code ec;
+    return std::filesystem::current_path(ec) / "recompdata";
+}
+
+std::optional<std::filesystem::path> find_romset_nearby() {
+    std::error_code ec;
+    const std::filesystem::path bases[] = {exe_dir(), std::filesystem::current_path(ec)};
+    for (const auto& b : bases) {
+        for (const auto& rel : {"offroad.zip", "roms/offroad.zip", "roms/offroad"}) {
+            auto p = b / rel;
+            if (std::filesystem::exists(p, ec)) return p;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace offroad

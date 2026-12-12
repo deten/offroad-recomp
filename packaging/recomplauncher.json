@@ -1,0 +1,16 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "deten/offroad-recomp",
+  "inputs": [
+    {
+      "id": "romset",
+      "label": "Your Super Off-Road arcade romset: MAME 'offroad' (rev 4), as offroad.zip.",
+      "formats": [{ "type": "file" }]
+    }
+  ],
+  "start": {
+    "program": ["offroad-recomp.exe", "offroad-recomp"],
+    "args": ["--romset", "{input:romset}", "--data", "{data}"]
+  }
+}
