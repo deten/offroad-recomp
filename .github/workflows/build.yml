@@ -101,8 +101,8 @@ jobs:
 
           Run `offroad-recomp --game path/to/offroad.zip`, or install through RecompLauncher.
 
-          Pre-release builds are for testing. Achievements, rumble and the full graphics menus
-          are still to come.
+          Pre-release builds are for testing. The changes below say what is new and what has not
+          been tried yet.
 
           ## Changes
           NOTES
