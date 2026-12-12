@@ -1,7 +1,9 @@
 // Headless runner: boots the machine from a romset, runs N frames and writes
 // selected frames as BMP files. Used for bring-up and regression checks.
 //   offroad-headless <romset> <frames> <outdir> [every=60] [coin_at=-1] [start_at=-1]
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -9,6 +11,7 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <vector>
 
 #include "core/romset.h"
 #include "machine/leland/offroad_machine.h"
@@ -36,6 +39,19 @@ static void write_bmp(const std::filesystem::path& path, const FrameBuffer& fb) 
     }
 }
 
+static void write_wav(const std::filesystem::path& path, const std::vector<float>& samples, int rate) {
+    std::ofstream f(path, std::ios::binary);
+    auto u32 = [&](std::uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+    auto u16 = [&](std::uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+    const std::uint32_t bytes = std::uint32_t(samples.size() * 2);
+    f.write("RIFF", 4); u32(36 + bytes); f.write("WAVEfmt ", 8); u32(16); u16(1); u16(1);
+    u32(std::uint32_t(rate)); u32(std::uint32_t(rate * 2)); u16(2); u16(16); f.write("data", 4); u32(bytes);
+    for (float s : samples) {
+        const float c = s > 1.0f ? 1.0f : s < -1.0f ? -1.0f : s;
+        u16(std::uint16_t(std::int16_t(c * 32767.0f)));
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 4) {
         std::printf("usage: offroad-headless <romset> <frames> <outdir> [every=60] [coin_at=-1] [start_at=-1]\n");
@@ -56,6 +72,7 @@ int main(int argc, char** argv) {
     static std::map<std::tuple<int, int, int>, int> hist;
     int trace_first = -1, trace_count = 0;
     if (const char* t = std::getenv("OFFROAD_IOTRACE")) std::sscanf(t, "%d,%d", &trace_first, &trace_count);
+    std::vector<float> audio;
     const auto t0 = std::chrono::steady_clock::now();
     for (int f = 0; f < frames; ++f) {
         MachineInputs in;
@@ -70,6 +87,7 @@ int main(int argc, char** argv) {
             m.io_trace = nullptr;
         }
         m.run_frame(in);
+        m.drain_audio(audio);
         if (tracing && f == trace_first + trace_count - 1) {
             for (const auto& [k, n] : hist)
                 std::printf("  pc=%04x %s port %02x %s n=%d\n", std::get<0>(k), (std::get<1>(k) & 0x100) ? "OUT" : "IN ",
@@ -86,5 +104,10 @@ int main(int argc, char** argv) {
     }
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("%d frames in %.2f s (%.1fx real time)\n", frames, secs, frames / timing::kFrameRateHz / secs);
+    double peak = 0, sum2 = 0;
+    for (float s : audio) { peak = std::max(peak, double(std::abs(s))); sum2 += double(s) * s; }
+    std::printf("audio: %zu samples, peak %.3f, rms %.4f\n", audio.size(), peak,
+                audio.empty() ? 0.0 : std::sqrt(sum2 / double(audio.size())));
+    write_wav(out / "audio.wav", audio, Machine::kAudioRate);
     return 0;
 }

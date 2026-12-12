@@ -101,6 +101,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("steer.mode")) s->steer_mode = parse_steer(*v, s->steer_mode);
     if (auto v = get("steer.sensitivity")) s->steer_sensitivity = parse_int(*v, s->steer_sensitivity, 10, 400);
     if (auto v = get("steer.invert")) s->steer_invert = parse_bool(*v, s->steer_invert);
+    if (auto v = get("audio.volume")) s->volume = parse_int(*v, s->volume, 0, 100);
     return true;
 }
 
@@ -123,7 +124,8 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "enhanced.frame_blend = " << (s.enhanced.frame_blend ? 1 : 0) << "\n"
           << "steer.mode = " << steer_mode_name(s.steer_mode) << "\n"
           << "steer.sensitivity = " << s.steer_sensitivity << "\n"
-          << "steer.invert = " << (s.steer_invert ? 1 : 0) << "\n";
+          << "steer.invert = " << (s.steer_invert ? 1 : 0) << "\n"
+          << "audio.volume = " << s.volume << "\n";
         if (!f) return false;
     }
     std::error_code ec;

@@ -8,7 +8,7 @@ This project is not affiliated with or endorsed by the game's rights holders.
 
 ## Status
 
-Phase 1: foundation. The runtime verifies your romset and runs a test machine that exercises the clock, display, controller and settings systems. The real game does not run yet. See [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap.
+Phase 2: the game runs. Both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board are emulated from your romset; attract mode, the demo race and the coin/start flow work. The static recompiler (phase 3) builds on the same CPU semantics layer. See [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap.
 
 ## Running
 
@@ -27,13 +27,15 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 | F5 / F6 / F7 | Scaling, scanlines, frame blending (Enhanced view) |
 | F8 | Vsync |
 | F9 | Game speed: 100% / 60 Hz-locked / 50% |
+| F10 | Volume: 25 / 50 / 75 / 100% / mute |
 | F11, Alt+Enter | Fullscreen |
 | Arrows, Up, Space | Steer, gas, nitro (player 1) |
 | 5 / 6 / 7 | Coin for players 1-3 |
+| 9 | Service (test mode) |
 
 Game speed is independent of your display: the game always runs at the arcade's 65.956 Hz whether your screen is 60 Hz, 144 Hz or variable refresh.
 
-Settings, saves and logs live in `recompdata/` next to the executable, or in the folder given with `--data`.
+High scores and operator settings (EEPROM and battery RAM), settings and logs live in `recompdata/` next to the executable, or in the folder given with `--data`.
 
 ## Building
 

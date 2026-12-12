@@ -6,6 +6,7 @@
 #include <system_error>
 
 #include "core/machine_timing.h"
+#include "machine/leland/leland_sound.h"
 
 namespace offroad::leland {
 
@@ -38,7 +39,13 @@ OffroadMachine::OffroadMachine(const Romset& roms, std::unique_ptr<SoundBoard> s
       bg_prom_(roms.region(Region::BgProm)),
       battery_(0x4000, 0),
       vram_(0x10000, 0),
-      sound_(sound ? std::move(sound) : std::make_unique<NullSoundBoard>()) {
+      sound_(std::move(sound)) {
+    // Master board DACs (ls374 + binary-weighted resistors), fed from VRAM each scanline.
+    mix_master_dac_[0] = mixer_.add_source(0.0625f);
+    mix_master_dac_[1] = mixer_.add_source(0.0625f);
+    mixer_.set_master_volume(2.0f);  // MAME's mix peaks around 0.4 for this game
+    if (!sound_) sound_ = std::make_unique<LelandSoundBoard>(roms.region(Region::AudioCpu), &mixer_);
+
     rotate_memory(master_rom_);
     rotate_memory(slave_rom_);
     rotate_memory(slave_rom_);
@@ -502,11 +509,19 @@ void OffroadMachine::run_frame(const MachineInputs& in) {
         line_start_cycle_ += budget;
         if (line < kVisibleLines) render_line(line);
     }
+    sound_->run_until(line_start_cycle_);
+    mixer_.advance_to(line_start_cycle_ * 4);
     ++frame_;
 }
 
 void OffroadMachine::begin_line(int line) {
     line_ = line;
+    // Scanline DACs: the bytes at 0xa0/0xa1 of the previous line's VRAM row, unless
+    // disabled through the AY port A latch.
+    const std::size_t row = std::size_t(std::uint8_t(line - 1)) << 8;
+    const std::uint64_t tick = line_start_cycle_ * 4;  // 6 MHz -> 24 MHz mixer ticks
+    if (!(dac_control_ & 1)) mixer_.set_level(mix_master_dac_[0], tick, float(vram_[row | 0xa0]) / 64.0f - 1.0f);
+    if (!(dac_control_ & 2)) mixer_.set_level(mix_master_dac_[1], tick, float(vram_[row | 0xa1]) / 64.0f - 1.0f);
     // INT on VA10: every 16 lines starting at 8, held until acknowledged.
     if ((line & 15) == 8) master_.hold_irq();
     if (line == kVblankStart) {

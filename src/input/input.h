@@ -19,6 +19,7 @@ enum class Action {
     ToggleBlend,         // F7
     ToggleVsync,         // F8
     CycleSpeed,          // F9
+    CycleVolume,         // F10
     ToggleFullscreen,    // F11 / Alt+Enter
     Confirm,             // Enter / south button (used on the romset screen)
     Quit,                // Esc

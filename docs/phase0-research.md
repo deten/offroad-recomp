@@ -170,7 +170,9 @@ On a fixed 60 Hz screen without VRR, about 6 of every 66 game frames are never s
 - **6 × 8-bit DACs** with 8-bit volume each, plus **1 × 10-bit DAC** (AD7533). Fed by CPU writes and 80186 DMA, with DMA requests paced by the PIT outputs.
 - Master link: command via 0xF2/0xF4, response via 0xF2, and control bits through port 0xF0 (bit 7 RESET, bit 5 INT0, bit 4 TEST, bit 3 INT1).
 
-**AY-3-8910** on the master side also produces sound (and drives `gfxbank`).
+**AY-3-8910** on the master side drives `gfxbank` and the master DAC enables through port A. [verified by I/O trace] Super Off-Road leaves its tone channels muted (volumes 0, mixer register 0xFF) and writes port A = 3, which disables both scanline DACs, so all of the game's sound comes from the 80186 board.
+
+**Boot handshake** [verified by I/O trace]: the master writes command 0xFFFF, pulses the 80186 reset through port 0xF0, waits for response 0xFF, sends command 0 and waits for response 0 (each wait is a 50000-iteration loop, retried 10 times). Without a working sound board the game keeps retrying, even during races, which costs most of the master CPU's time.
 
 Output sample rate isn't fixed by the hardware; pick 48 kHz and resample.
 

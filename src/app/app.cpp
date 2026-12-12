@@ -1,5 +1,6 @@
 #include "app/app.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 
@@ -33,6 +34,7 @@ App::App() = default;
 
 App::~App() {
     if (machine_) machine_->save_nvram(data_dir_);
+    if (audio_) SDL_DestroyAudioStream(audio_);
     presenter_.reset();
     overlay_.reset();
     if (renderer_) SDL_DestroyRenderer(renderer_);
@@ -81,6 +83,7 @@ int App::run(int argc, char** argv) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return 1;
     }
+    init_audio();  // optional: the game runs silently if there is no audio device
     if (!init_video()) return 1;
 
     input_.configure(settings_);
@@ -108,6 +111,47 @@ bool App::init_video() {
     presenter_ = std::make_unique<Presenter>(renderer_);
     overlay_ = std::make_unique<Overlay>(renderer_);
     return true;
+}
+
+void App::init_audio() {
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        SDL_Log("Audio unavailable: %s", SDL_GetError());
+        return;
+    }
+    const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, Machine::kAudioRate};
+    audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    if (!audio_) {
+        SDL_Log("Audio unavailable: %s", SDL_GetError());
+        return;
+    }
+    SDL_ResumeAudioStreamDevice(audio_);
+    SDL_Log("Audio: %d Hz mono", Machine::kAudioRate);
+}
+
+// Game audio is produced in emulated time. Keep ~60 ms queued: nudge the playback
+// rate by at most 0.5% to absorb drift between the system clock and the sound card,
+// and follow the game-speed setting.
+void App::pump_audio() {
+    if (!machine_) return;
+    audio_buf_.clear();
+    machine_->drain_audio(audio_buf_);
+    if (!audio_ || audio_buf_.empty()) return;
+
+    const float v = float(settings_.volume) / 100.0f;
+    const float gain = v * v;
+    for (float& s : audio_buf_) s *= gain;
+
+    constexpr int kTarget = Machine::kAudioRate * 60 / 1000;
+    constexpr int kTooMuch = Machine::kAudioRate * 250 / 1000;
+    int queued = SDL_GetAudioStreamQueued(audio_) / int(sizeof(float));
+    if (queued > kTooMuch) {
+        SDL_ClearAudioStream(audio_);  // fell far behind (window drag, breakpoint): resync
+        queued = 0;
+    }
+    SDL_PutAudioStreamData(audio_, audio_buf_.data(), int(audio_buf_.size() * sizeof(float)));
+    double trim = 1.0 + 0.005 * double(queued - kTarget) / double(kTarget);
+    trim = trim < 0.995 ? 0.995 : trim > 1.005 ? 1.005 : trim;
+    SDL_SetAudioStreamFrequencyRatio(audio_, float(clock_.speed_percent() / 100.0 * trim));
 }
 
 void App::load_romset_from(const std::filesystem::path& p) {
@@ -183,6 +227,10 @@ void App::handle(Action a) {
             save();
             break;
         }
+        case Action::CycleVolume:
+            settings_.volume = settings_.volume >= 100 ? 0 : std::min(100, (settings_.volume / 25 + 1) * 25);
+            save();
+            break;
         case Action::ToggleFullscreen: {
             const bool fs = (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0;
             SDL_SetWindowFullscreen(window_, !fs);
@@ -223,6 +271,7 @@ void App::tick() {
         machine_->run_frame(input_.sample_frame());
         presenter_->submit(machine_->frame());
     }
+    pump_audio();
 
     // The game writes high scores and settings at its own pace; flush them every few seconds.
     if (machine_ && now - nvram_saved_ns_ >= 3'000'000'000ull) {

@@ -27,6 +27,8 @@ public:
 
 private:
     bool init_video();
+    void init_audio();
+    void pump_audio();
     void load_romset_from(const std::filesystem::path& p);
     void open_romset_dialog();
     void handle(Action a);
@@ -43,6 +45,8 @@ private:
 
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
+    SDL_AudioStream* audio_ = nullptr;
+    std::vector<float> audio_buf_;
     std::unique_ptr<Presenter> presenter_;
     std::unique_ptr<Overlay> overlay_;
     Input input_;

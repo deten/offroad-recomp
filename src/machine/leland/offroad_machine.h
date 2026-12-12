@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include "audio/mixer.h"
 #include "core/romset.h"
 #include "cpu/z80/z80.h"
 #include "machine/leland/ay8910.h"
@@ -25,6 +26,7 @@ namespace offroad::leland {
 //  - three steering encoders, three analog pedals
 class OffroadMachine final : public Machine {
 public:
+    // Without an explicit sound board, the 80186 board is built from the romset.
     explicit OffroadMachine(const Romset& roms, std::unique_ptr<SoundBoard> sound = nullptr);
 
     const char* name() const override { return "Super Off-Road (rev 4)"; }
@@ -33,6 +35,7 @@ public:
     std::uint64_t frame_number() const override { return frame_; }
 
     void reset();
+    void drain_audio(std::vector<float>& out) override { mixer_.drain(out); }
     void load_nvram(const std::filesystem::path& dir) override;
     void save_nvram(const std::filesystem::path& dir) override;
 
@@ -105,6 +108,8 @@ private:
     z80::Cpu master_, slave_;
     Eeprom93C46 eeprom_;
     Ay8910 ay_;
+    audio::Mixer mixer_;
+    int mix_master_dac_[2] = {};
     std::unique_ptr<SoundBoard> sound_;
 
     // board state

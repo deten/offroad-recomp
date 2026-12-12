@@ -46,6 +46,8 @@ FetchContent_MakeAvailable(SDL3 miniz)
 # --- Core library: everything except the window/main loop, so tests can link it
 add_library(offroad_core STATIC
     src/cpu/z80/z80.cpp
+    src/cpu/i186/i186.cpp
+    src/cpu/i186/i186_periph.cpp
     src/core/args.cpp
     src/core/config.cpp
     src/core/paths.cpp
@@ -55,6 +57,9 @@ add_library(offroad_core STATIC
     src/machine/leland/ay8910.cpp
     src/machine/leland/eeprom_93c46.cpp
     src/machine/leland/offroad_machine.cpp
+    src/machine/leland/pit8254.cpp
+    src/machine/leland/leland_sound.cpp
+    src/audio/mixer.cpp
 )
 target_include_directories(offroad_core PUBLIC src)
 target_link_libraries(offroad_core PUBLIC SDL3::SDL3 miniz)
@@ -91,6 +96,10 @@ if(OFFROAD_BUILD_TESTS)
     add_executable(offroad_tests tests/test_main.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
     add_test(NAME offroad_tests COMMAND offroad_tests)
+
+    add_executable(i186_tests tests/i186_tests.cpp)
+    target_link_libraries(i186_tests PRIVATE offroad_core)
+    add_test(NAME i186_tests COMMAND i186_tests)
 
     add_executable(offroad-headless tools/headless.cpp)
     target_link_libraries(offroad-headless PRIVATE offroad_core)

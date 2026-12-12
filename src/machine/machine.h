@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <vector>
 
 #include "core/machine_timing.h"
 
@@ -44,6 +45,10 @@ public:
     // save_nvram only writes when something changed since the last save.
     virtual void load_nvram(const std::filesystem::path& /*dir*/) {}
     virtual void save_nvram(const std::filesystem::path& /*dir*/) {}
+
+    // Audio produced so far, mono float at kAudioRate; appended to `out`.
+    static constexpr int kAudioRate = 48000;
+    virtual void drain_audio(std::vector<float>& /*out*/) {}
 };
 
 } // namespace offroad

@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <miniz.h>
 
@@ -12,7 +14,9 @@
 #include "core/romset.h"
 #include "core/sha1.h"
 #include "core/sim_clock.h"
+#include "audio/mixer.h"
 #include "machine/leland/eeprom_93c46.h"
+#include "machine/leland/pit8254.h"
 #include "machine/leland/offroad_machine.h"
 #include "machine/test_machine.h"
 
@@ -295,6 +299,80 @@ static void test_eeprom() {
     CHECK(out[10] == 0xbe && out[11] == 0xef);
 }
 
+// --- 8254: output edges at the right counter clocks ----------------------------------------
+namespace {
+struct PitProbe {
+    std::vector<std::pair<int, int>> edges;  // (time, state) for counter 0
+    std::uint64_t now = 0;
+    static void out(void* ctx, int counter, int state) {
+        auto* p = static_cast<PitProbe*>(ctx);
+        if (counter == 0) p->edges.push_back({int(p->now), state});
+    }
+};
+} // namespace
+
+static void test_pit8254() {
+    {   // mode 3 square wave, count 4, period 1 tick: high 2, low 2
+        PitProbe probe;
+        leland::Pit8254 pit;
+        pit.init(1, &probe, PitProbe::out);
+        pit.reset(0);
+        pit.write(3, 0x36, 0);   // counter 0, LSB+MSB, mode 3, binary
+        pit.write(0, 4, 0);
+        pit.write(0, 0, 0);
+        for (probe.now = 1; probe.now <= 20; ++probe.now) pit.update(probe.now);
+        int rises = 0, falls = 0;
+        for (auto& e : probe.edges) (e.second ? rises : falls)++;
+        CHECK(falls == 5 && rises >= 4);             // one full period every 4 clocks
+        // consecutive falling edges are 4 clocks apart
+        std::vector<int> fall_t;
+        for (auto& e : probe.edges) if (!e.second) fall_t.push_back(e.first);
+        bool spaced = fall_t.size() >= 2;
+        for (size_t i = 1; i < fall_t.size(); ++i) spaced = spaced && (fall_t[i] - fall_t[i - 1] == 4);
+        CHECK(spaced);
+    }
+    {   // mode 2 rate generator, count 10, period 2 ticks: one low pulse every 20 ticks
+        PitProbe probe;
+        leland::Pit8254 pit;
+        pit.init(2, &probe, PitProbe::out);
+        pit.reset(0);
+        pit.write(3, 0x34, 0);
+        pit.write(0, 10, 0);
+        pit.write(0, 0, 0);
+        for (probe.now = 1; probe.now <= 100; ++probe.now) pit.update(probe.now);
+        std::vector<int> fall_t;
+        for (auto& e : probe.edges) if (!e.second) fall_t.push_back(e.first);
+        CHECK(fall_t.size() >= 4);
+        bool spaced = true;
+        for (size_t i = 1; i < fall_t.size(); ++i) spaced = spaced && (fall_t[i] - fall_t[i - 1] == 20);
+        CHECK(spaced);
+    }
+    {   // latch command freezes the count for a two-byte read
+        leland::Pit8254 pit;
+        pit.init(1, nullptr, nullptr);
+        pit.reset(0);
+        pit.write(3, 0x30, 0);   // mode 0
+        pit.write(0, 0x34, 0);
+        pit.write(0, 0x12, 0);
+        pit.write(3, 0x00, 50);  // latch counter 0 at t=50
+        const int lo = pit.read(0, 60), hi = pit.read(0, 70);
+        const int v = lo | (hi << 8);
+        CHECK(v == 0x1234 - 49);  // one clock is spent loading the count
+    }
+}
+
+static void test_mixer() {
+    audio::Mixer m;
+    const int s = m.add_source(0.5f);
+    m.set_level(s, 250, 1.0f);           // halfway through the first 48 kHz sample
+    m.advance_to(audio::Mixer::kTicksPerSample * 3);
+    std::vector<float> out;
+    m.drain(out);
+    CHECK(out.size() == 3);
+    CHECK(out[0] > 0.2499f && out[0] < 0.2501f);   // box average, then DC blocker (first sample passes)
+    CHECK(out[1] > 0.0f && out[2] < out[1]);       // DC blocker decays a held level
+}
+
 static void test_leland_blank_romset() {
     // Zeroed ROMs execute NOPs; the machine must still keep time and produce frames.
     leland::OffroadMachine m(Romset::blank());
@@ -340,6 +418,8 @@ int main(int argc, char** argv) {
     test_z80_timing();
     test_z80_interrupts();
     test_eeprom();
+    test_pit8254();
+    test_mixer();
     test_leland_blank_romset();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;

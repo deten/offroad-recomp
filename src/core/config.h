@@ -35,6 +35,8 @@ struct Settings {
     SteerMode steer_mode = SteerMode::Stick;
     int steer_sensitivity = 100;        // percent
     bool steer_invert = false;
+
+    int volume = 80;                    // 0..100; 0 = muted
 };
 
 bool load_settings(const std::filesystem::path& file, Settings* s);

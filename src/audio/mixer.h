@@ -1,0 +1,51 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace offroad::audio {
+
+// Mixes piecewise-constant sources (DAC outputs) into a 48 kHz mono stream.
+//
+// Every source holds a level until it is changed at an exact tick of a 24 MHz
+// time base (a common multiple of the 6 MHz Z80 and 8 MHz 80186 clocks). Each
+// output sample is the exact average of the mixed level over its 500 ticks, so
+// DAC updates at any rate are anti-aliased consistently, then a DC blocker
+// removes the offsets the DAC ranges carry (the cabinet amp is AC coupled).
+class Mixer {
+public:
+    static constexpr std::uint64_t kTickHz = 24'000'000;
+    static constexpr int kSampleRate = 48'000;
+    static constexpr std::uint64_t kTicksPerSample = kTickHz / kSampleRate;  // 500
+    static constexpr int kMaxSources = 16;
+
+    // Register a source with its mix gain. Returns its id.
+    int add_source(float gain);
+    void set_gain(int source, float gain);
+
+    // Change a source's level at `tick`. Ticks earlier than the mixer's current
+    // position (small reordering between CPUs) are applied at the current position.
+    void set_level(int source, std::uint64_t tick, float level);
+
+    // Produce output up to `tick`.
+    void advance_to(std::uint64_t tick);
+
+    // Move produced samples out (appends).
+    void drain(std::vector<float>& out);
+    std::uint64_t now() const { return now_; }
+    void set_master_volume(float v) { master_ = v; }
+
+private:
+    struct Source { float gain = 0, level = 0; };
+    std::array<Source, kMaxSources> src_{};
+    int count_ = 0;
+    double sum_ = 0;           // current mixed level
+    double acc_ = 0;           // integral within the current output sample
+    std::uint64_t now_ = 0;
+    std::uint64_t next_sample_ = kTicksPerSample;
+    double dc_x_ = 0, dc_y_ = 0;
+    float master_ = 1.0f;
+    std::vector<float> out_;
+};
+
+} // namespace offroad::audio
