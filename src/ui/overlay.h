@@ -19,6 +19,7 @@ struct HudStats {
     const PresentSettings* active = nullptr;
     SteerMode steer = SteerMode::Stick;
     const char* machine = "";
+    const char* cpu = "";
 };
 
 // Text overlays drawn on top of the game, at window resolution.

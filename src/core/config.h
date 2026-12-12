@@ -37,6 +37,10 @@ struct Settings {
     bool steer_invert = false;
 
     int volume = 80;                    // 0..100; 0 = muted
+
+    // Run the game's code recompiled to native code (compiled on this machine at start),
+    // or on the interpreter only. Same game either way; only the speed differs.
+    bool recompile = true;
 };
 
 bool load_settings(const std::filesystem::path& file, Settings* s);

@@ -138,6 +138,7 @@ static void test_settings_roundtrip() {
     Settings a;
     a.romset = "C:/games/offroad.zip";
     a.original_view = true;
+    a.recompile = false;
     a.speed_percent = 90.97;
     a.enhanced.scale = ScaleMode::Stretch;
     a.enhanced.scanlines = 70;
@@ -151,6 +152,7 @@ static void test_settings_roundtrip() {
     CHECK(b.enhanced.scale == ScaleMode::Stretch);
     CHECK(b.enhanced.scanlines == 70);
     CHECK(b.steer_mode == SteerMode::Gyro);
+    CHECK(b.recompile == a.recompile);
     std::filesystem::remove(file);
 }
 

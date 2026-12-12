@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 
 #include "core/paths.h"
 #include "machine/leland/offroad_machine.h"
@@ -47,7 +48,12 @@ constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 App::App() = default;
 
 App::~App() {
+    stop_recompile();
+    save_codemap();
     if (machine_) machine_->save_nvram(data_dir_);
+    if (offroad_) { offroad_->set_runtime(0, nullptr); offroad_->set_runtime(1, nullptr); }
+    runtime_[0].reset();
+    runtime_[1].reset();
     if (audio_) SDL_DestroyAudioStream(audio_);
     presenter_.reset();
     overlay_.reset();
@@ -179,13 +185,112 @@ void App::load_romset_from(const std::filesystem::path& p) {
     if (!rep.ok()) return;
 
     if (machine_) machine_->save_nvram(data_dir_);
+    stop_recompile();
+    save_codemap();
     romset_ = std::move(loaded);
     settings_.romset = path_to_utf8(std::filesystem::absolute(p));
     save();
-    machine_ = std::make_unique<leland::OffroadMachine>(romset_);
+    auto m = std::make_unique<leland::OffroadMachine>(romset_);
+    offroad_ = m.get();
+    machine_ = std::move(m);
+    runtime_[0].reset();
+    runtime_[1].reset();
+    recomp_status_ = "interpreter";
     machine_->load_nvram(data_dir_);
     clock_.reset();
     presenter_->submit(machine_->frame());
+    start_recompile();
+}
+
+// --- recompiled code ---------------------------------------------------------------------
+// Entry points met while playing are kept in <data>/codemap.txt ("m" master, "s" slave),
+// so each start compiles more of the game up front.
+
+namespace {
+void split_codemap(const std::string& text, std::string out[2]) {
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(pos, end - pos);
+        if (line.size() > 2 && (line[0] == 'm' || line[0] == 's')) out[line[0] == 's' ? 1 : 0] += line.substr(2) + "\n";
+        pos = end + 1;
+    }
+}
+} // namespace
+
+void App::start_recompile() {
+    if (!settings_.recompile || !offroad_ || recomp_thread_.joinable()) return;
+    if (!compiler_tried_) {
+        compiler_tried_ = true;
+        if (!compiler_.load()) SDL_Log("Recompiled code unavailable, using the interpreter: %s", compiler_.error().c_str());
+    }
+    if (!compiler_.loaded()) return;
+
+    std::string entries[2];
+    std::ifstream f(data_dir_ / "codemap.txt", std::ios::binary);
+    split_codemap(std::string(std::istreambuf_iterator<char>(f), {}), entries);
+    for (int n = 0; n < 2; ++n)
+        if (runtime_[n]) entries[n] += runtime_[n]->entries_text();
+    for (int n = 0; n < 2; ++n) pending_[n] = std::make_unique<recomp::Runtime>(offroad_->code_layout(n));
+
+    recomp_done_ = false;
+    recomp_thread_ = std::thread([this, e0 = std::move(entries[0]), e1 = std::move(entries[1])] {
+        const Uint64 t0 = SDL_GetTicksNS();
+        std::string err;
+        const bool ok = pending_[0]->build(compiler_, e0, &err) && pending_[1]->build(compiler_, e1, &err);
+        recomp_error_ = ok ? std::string() : err;
+        SDL_Log("Recompiled code: %zu + %zu instructions, built in %.0f ms%s%s", pending_[0]->instruction_count(),
+                pending_[1]->instruction_count(), double(SDL_GetTicksNS() - t0) / 1e6, ok ? "" : ", failed: ",
+                ok ? "" : err.substr(0, 400).c_str());
+        recomp_done_ = true;
+    });
+}
+
+void App::poll_recompile() {
+    if (!recomp_thread_.joinable() || !recomp_done_) return;
+    recomp_thread_.join();
+    if (!recomp_error_.empty() || !offroad_) {
+        pending_[0].reset();
+        pending_[1].reset();
+        if (!runtime_[0]) recomp_status_ = "interpreter (recompile failed)";
+        return;
+    }
+    for (int n = 0; n < 2; ++n) {
+        offroad_->set_runtime(n, pending_[n].get());
+        runtime_[n] = std::move(pending_[n]);
+    }
+    recomp_status_ = "recompiled";
+}
+
+void App::stop_recompile() {
+    if (recomp_thread_.joinable()) recomp_thread_.join();
+    pending_[0].reset();
+    pending_[1].reset();
+}
+
+void App::save_codemap() {
+    if (!runtime_[0] || !(runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries())) return;
+    std::string out;
+    for (int n = 0; n < 2; ++n) {
+        const std::string text = runtime_[n]->entries_text();
+        std::size_t pos = 0;
+        while (pos < text.size()) {
+            std::size_t end = text.find('\n', pos);
+            if (end == std::string::npos) end = text.size();
+            if (end > pos) out += (n ? "s " : "m ") + text.substr(pos, end - pos) + "\n";
+            pos = end + 1;
+        }
+    }
+    const auto file = data_dir_ / "codemap.txt";
+    const auto tmp = std::filesystem::path(file).concat(".tmp");
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f << out;
+        if (!f) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, file, ec);
 }
 
 void SDLCALL App::on_dialog(void* self, const char* const* files, int) {
@@ -294,7 +399,13 @@ void App::tick() {
     if (machine_ && now - nvram_saved_ns_ >= 3'000'000'000ull) {
         machine_->save_nvram(data_dir_);
         nvram_saved_ns_ = now;
+        // Code found while playing: keep it, and compile it in the background.
+        if (runtime_[0] && (runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries())) {
+            save_codemap();
+            start_recompile();
+        }
     }
+    poll_recompile();
 
     stats_sim_frames_ += steps;
     ++stats_display_frames_;
@@ -333,6 +444,7 @@ void App::render() {
             s.active = &active;
             s.steer = settings_.steer_mode;
             s.machine = machine_->name();
+            s.cpu = recomp_status_.c_str();
             overlay_->hud(s);
         }
         if (view_toggled_ns_ != 0)

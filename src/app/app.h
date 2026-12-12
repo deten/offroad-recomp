@@ -1,11 +1,13 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/args.h"
@@ -15,7 +17,11 @@
 #include "input/input.h"
 #include "machine/machine.h"
 #include "present/presenter.h"
+#include "recomp/runtime.h"
+#include "recomp/tcc.h"
 #include "ui/overlay.h"
+
+namespace offroad::leland { class OffroadMachine; }
 
 namespace offroad {
 
@@ -36,6 +42,12 @@ private:
     void render();
     void save();
 
+    // Recompiled code: built on a background thread, switched to between frames.
+    void start_recompile();
+    void poll_recompile();
+    void stop_recompile();
+    void save_codemap();
+
     static void SDLCALL on_dialog(void* self, const char* const* files, int filter);
 
     Args args_;
@@ -55,6 +67,17 @@ private:
     Romset romset_;
     std::optional<RomsetReport> report_;
     std::unique_ptr<Machine> machine_;
+    leland::OffroadMachine* offroad_ = nullptr;  // machine_, for the recompiler
+
+    // The compiler outlives every runtime: compiled code belongs to its library.
+    recomp::Compiler compiler_;
+    bool compiler_tried_ = false;
+    std::unique_ptr<recomp::Runtime> runtime_[2];
+    std::unique_ptr<recomp::Runtime> pending_[2];
+    std::thread recomp_thread_;
+    std::atomic<bool> recomp_done_{false};
+    std::string recomp_error_;
+    std::string recomp_status_ = "interpreter";
 
     bool running_ = true;
     bool show_pads_ = false;

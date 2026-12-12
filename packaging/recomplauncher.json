@@ -344,6 +344,29 @@
       "defaults": {
         "show_hud": "0"
       }
+    },
+    {
+      "id": "recompile",
+      "label": "Recompiled Code",
+      "help": "Runs the game's code as native code, compiled on this machine when the game starts. Off uses the interpreter only. The game plays the same either way.",
+      "group": "Advanced",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "cpu.recompile": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "cpu.recompile": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "cpu.recompile": "1"
+      }
     }
   ],
   "folders": {
