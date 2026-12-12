@@ -78,6 +78,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: write   # starts the pages workflow afterwards
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -94,9 +95,15 @@ jobs:
           Unofficial native runtime for Ironman Ivan Stewart's Super Off-Road. Bring your own files:
           you need the MAME `offroad` (rev 4) romset as `offroad.zip`. No game data is included.
 
-          Run `offroad-recomp --romset path/to/offroad.zip`, or install through RecompLauncher.
+          Run `offroad-recomp --game path/to/offroad.zip`, or install through RecompLauncher.
 
           Pre-release builds are for testing: the game runs with sound, while the recompiler,
           enhancements and achievements are still in progress.
           NOTES
           gh release create "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag $flags
+      - name: Update the project page
+        # A release made with this job's token starts no other workflow by itself, so start pages here.
+        if: vars.PAGES_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

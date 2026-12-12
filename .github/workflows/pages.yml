@@ -1,12 +1,24 @@
-# Publishes site/ (the project page, built by tools/website/website.py) to GitHub Pages at
-# https://deten.github.io/offroad-recomp/. Runs only once the repository variable PAGES_ENABLED is "true"
-# and Settings > Pages > Source is "GitHub Actions".
+# Publishes the project page to https://deten.github.io/offroad-recomp/. The page is rebuilt here from the
+# repository's records and the newest GitHub release, so every section stays current:
+#   Status, Features    docs/features.tsv
+#   Progress            the roadmap in docs/phase0-research.md and CHANGELOG.md
+#   Screens             site/screens/screens.tsv
+#   Home, Install       the newest release: version, date and download links
+# Runs on a push that changes any of those, after each release (the release job in build.yml starts it), and by
+# hand. Needs the repository variable PAGES_ENABLED set to "true" and Settings > Pages > Source "GitHub Actions".
 name: pages
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths:
+      - "site/**"
+      - "tools/website/**"
+      - "docs/features.tsv"
+      - "docs/phase0-research.md"
+      - "CHANGELOG.md"
+      - "README.md"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions: {}
@@ -25,12 +37,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check the page is up to date
-        run: python3 tools/website/website.py --check
-      - name: Stage
+      - name: Newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" > release.json || echo '[]' > release.json
+      - name: Build the page
         run: |
           mkdir -p _site
           cp -a site/. _site/
+          python3 tools/website/website.py --release release.json \
+            --stamp "$(date -u '+%-d %b %Y') from commit ${GITHUB_SHA::7}" --out _site
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:

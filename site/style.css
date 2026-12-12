@@ -219,3 +219,7 @@ kbd { font: .75rem var(--mono); border: 1px solid var(--dim); border-bottom-widt
 .hero-note {
   position: absolute; right: 8px; bottom: -1.7em; margin: 0; font-size: .74rem; color: var(--dim); opacity: .8;
 }
+
+.dl { list-style: none; padding: 0; margin: 10px 0; }
+.dl li { margin: 0 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.stamp { width: 100%; opacity: .75; }

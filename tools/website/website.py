@@ -8,9 +8,18 @@ written next to index.html. The page loads nothing from anywhere but itself: no 
     python3 tools/website/website.py           # rebuild site/index.html and site/plain.html
     python3 tools/website/website.py --check   # exit 1 when a page is stale, a screenshot or record is missing,
                                                # or a page would load a script or resource from elsewhere
+    python3 tools/website/website.py --release REL.json --stamp TEXT --out DIR
+                                               # the Pages build: the newest GitHub release (JSON from the API)
+                                               # fills in version, date and downloads; the committed page is the
+                                               # same without them
+
+Every section updates itself from the records: Status and Features from docs/features.tsv, Progress from the
+roadmap and CHANGELOG.md, Screens from site/screens/screens.tsv, Install and Home from the newest release.
 """
 import argparse
+import datetime
 import html
+import json
 import pathlib
 import re
 import sys
@@ -37,14 +46,7 @@ WHAT = ("Offroad Recomp runs the arcade game natively from your own copy of the 
         "an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.")
 HEADER = "<!-- Built by tools/website/website.py from docs/features.tsv, CHANGELOG.md and docs/phase0-research.md. Do not edit by hand. -->"
 
-# Screenshots: (file in site/screens/, title, caption). Taken from the port running the developer's own romset.
-SHOTS = (
-    ("title.png", "Title screen", "The attract loop's title screen"),
-    ("racing-hints.png", "Racing hints", "Ironman's racing hints, part of the attract loop"),
-    ("initials.png", "Initials and Speed Shop", "After a coin and start: initials entry, players 2 and 3 waiting for a coin"),
-    ("race.png", "Race", "A race on the first track"),
-    ("race-2.png", "Race, later", "The same race a few laps later"),
-)
+SCREENS = "site/screens/screens.tsv"   # file, title, caption: one row per screenshot, in page order
 # Status words: css class, short tag shown in the block beside a row.
 GAME_STATUS = {"works": ("ok", "OK"), "partial": ("part", "WIP"), "not yet": ("no", "NO")}
 PORT_STATUS = {"available": ("ok", "Available"), "planned": ("plan", "Planned")}
@@ -94,6 +96,63 @@ def read_features(root, problems):
             continue
         rows.append(r)
     return rows
+
+
+def read_screens(root, problems):
+    """[(src, title, caption)] from site/screens/screens.tsv; every image there must be listed, every row must exist."""
+    p = root / SCREENS
+    if not p.exists():
+        problems.append(f"{SCREENS} missing")
+        return []
+    out, listed = [], set()
+    for n, line in enumerate(p.read_text(encoding="utf-8").splitlines()[1:], 2):
+        if not line.strip():
+            continue
+        cells = line.split("\t")
+        if len(cells) != 3:
+            problems.append(f"{SCREENS}:{n}: expected file, title and caption")
+            continue
+        f, title, caption = cells
+        listed.add(f)
+        if not (p.parent / f).is_file():
+            problems.append(f"{SCREENS}:{n}: {f} missing")
+            continue
+        out.append((f"screens/{f}", title, caption))
+    for img in sorted(p.parent.glob("*.png")):
+        if img.name not in listed:
+            problems.append(f"{OUT_DIR}/screens/{img.name} is not listed in {SCREENS}")
+    return out
+
+
+def release_info(root, rel_json):
+    """The newest release: {tag, date, pre, assets [(label, name, size, url)]}. From the GitHub API's JSON when the
+    Pages build passes it (one release object, or a list whose first item is the newest), else the newest dated
+    version in the changelog, with no date or downloads."""
+    if rel_json:
+        r = json.loads(pathlib.Path(rel_json).read_text(encoding="utf-8"))
+        if isinstance(r, list):
+            r = r[0] if r else None
+        if r and r.get("tag_name"):
+            assets = []
+            for a in r.get("assets", []):
+                name = a.get("name", "")
+                label = "Windows" if "Windows" in name else "Linux" if "Linux" in name else name
+                url = a.get("browser_download_url", "")
+                if url.startswith("https://github.com/"):
+                    assets.append((label, name, int(a.get("size", 0)), url))
+            assets.sort(key=lambda x: ("Windows", "Linux").index(x[0]) if x[0] in ("Windows", "Linux") else 2)
+            day = (r.get("published_at") or "")[:10]
+            return {"tag": r["tag_name"], "date": day, "pre": bool(r.get("prerelease")), "assets": assets}
+    ver = latest_release(root)
+    return {"tag": "v" + ver, "date": "", "pre": "-" in ver, "assets": []} if ver else None
+
+
+def nice_date(day):
+    try:
+        d = datetime.date.fromisoformat(day)
+    except ValueError:
+        return day
+    return f"{d.day} {d.strftime('%b')} {d.year}"
 
 
 def read_changelog(root, n=CHANGELOG_N):
@@ -158,31 +217,31 @@ def divider(label):
     return f'<p class="divider" aria-hidden="true"><span>{esc(label)}</span></p>\n'
 
 
-def sections(root, problems):
+def sections(root, problems, rel_json=None):
     """The page's content, once, for both pages: [(id, menu label, detail line, inner html)]."""
     rows = read_features(root, problems)
     game = [r for r in rows if r["kind"] == "game"]
     port = [r for r in rows if r["kind"] == "port"]
     phase = current_phase(root, problems)
-    release = latest_release(root)
+    rel = release_info(root, rel_json)
     works = sum(1 for r in game if r["status"] == "works")
-    shots = []
-    for f, title, caption in SHOTS:
-        if not (root / OUT_DIR / "screens" / f).is_file():
-            problems.append(f"screenshot {OUT_DIR}/screens/{f} missing")
-            continue
-        shots.append((f"screens/{f}", title, caption))
+    shots = read_screens(root, problems)
     secs = []
+    if rel:
+        rel_url = f"{REPO}/releases/tag/{rel['tag']}"
+        rel_line = (f'<a href="{esc(rel_url)}">{esc(rel["tag"])}</a>' + (" (pre-release)" if rel["pre"] else "")
+                    + (f", {nice_date(rel['date'])}" if rel["date"] else ""))
 
     # Home.
-    rel = (f'<a class="btn alt" href="{REPO}/releases/tag/v{esc(release)}">Download v{esc(release)}</a>' if release else "")
+    dl = f'<a class="btn alt" href="{esc(rel_url)}">Download {esc(rel["tag"])}</a>' if rel else ""
     secs.append(("top", "Home", esc(DESC),
                  f'<p class="what">{esc(GAME)}</p>\n<p class="what">{esc(WHAT)}</p>\n'
                  f'<p class="headline">Status: <strong>Phase {phase} in progress</strong> · '
-                 f'{works} of {len(game)} arcade features work</p>\n'
+                 f'{works} of {len(game)} arcade features work'
+                 + (f' · latest release {rel_line}' if rel else "") + '</p>\n'
                  '<p class="note">Bring your own files. This project ships no game code, graphics, sound or data: '
                  'you need your own copy of the arcade romset.</p>\n'
-                 f'<p class="btns"><a class="btn" href="{LAUNCHER}">Get it on RecompLauncher</a>{rel}'
+                 f'<p class="btns"><a class="btn" href="{LAUNCHER}">Get it on RecompLauncher</a>{dl}'
                  f'<a class="btn alt" href="{REPO}">Source on GitHub</a></p>\n'))
 
     # Screens.
@@ -220,13 +279,22 @@ def sections(root, problems):
     secs.append(("features", "Features", f"What the port adds: {len(avail)} available, {len(planned)} planned.", "".join(w)))
 
     # Install.
+    if rel and rel["assets"]:
+        get = (f'<p>Latest release: <strong>{rel_line}</strong>.</p>\n<ul class="dl">\n'
+               + "".join(f'<li><a class="btn alt" href="{esc(u)}">{esc(lab)}</a> <code>{esc(nm)}</code> '
+                         f'<span class="small">{sz / 1048576:.1f} MB</span></li>\n' for lab, nm, sz, u in rel["assets"])
+               + f'</ul>\n<p>Older versions and release notes: the <a href="{REPO}/releases">releases page</a>. ')
+    elif rel:
+        get = (f'<p>Latest release: <strong>{rel_line}</strong>. Download the Windows zip or the Linux tarball from the '
+               f'<a href="{REPO}/releases">releases page</a>. ')
+    else:
+        get = f'<p>Download the Windows zip or the Linux tarball from the <a href="{REPO}/releases">releases page</a>. '
     secs.append(("install", "Install", "RecompLauncher sets it up for you, or download it yourself.",
         '<h3>With RecompLauncher</h3>\n<ol class="steps">\n'
         f'<li>Install <a href="{LAUNCHER}">RecompLauncher</a> and add Offroad Recomp.</li>\n'
         '<li>Easy Setup asks for your romset: pick <code>offroad.zip</code> (MAME set <code>offroad</code>, rev 4).</li>\n'
         '<li>Press Play. Settings, saves and logs are on the game\'s page in the launcher.</li>\n</ol>\n'
-        '<h3>By hand</h3>\n'
-        f'<p>Download the Windows zip or the Linux tarball from the <a href="{REPO}/releases">releases page</a>, unpack it '
+        '<h3>By hand</h3>\n' + get + 'Unpack it '
         'and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> '
         'onto the window. The game checks all 24 files of the romset when it starts.</p>\n'
         '<h3>What you need</h3>\n<div class="tw"><table>\n<thead><tr><th></th><th>Needed</th></tr></thead>\n<tbody>\n'
@@ -313,11 +381,11 @@ def wordmark():
             '<span class="sticker">WIP</span></div>\n')
 
 
-def render(root, problems):
+def render(root, problems, rel_json=None, stamp=None):
     """index.html: a front-end menu. Without script every section shows in one column under the list of links;
     site.js (optional) turns the list into a menu showing one section at a time, with a screenshot viewer and
     arrow-key and controller navigation."""
-    secs, _ = sections(root, problems)
+    secs, _ = sections(root, problems, rel_json)
     w = [head("", "style.css", ("site.js", "hero.js")),
          '<body>\n<a class="skip" href="#panel">Skip to the content</a>\n<div id="app">\n<header id="head">\n'
          + wordmark() + '<ul class="util">'
@@ -337,13 +405,15 @@ def render(root, problems):
              '<p class="legend" aria-hidden="true"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> select</span>'
              '<span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> back</span></p>\n'
              f'<p class="fl"><a href="#legal">Legal</a> <a href="{REPO}/blob/main/THIRD_PARTY_NOTICES.md">Credits</a> '
-             '<a href="plain.html">Plain page</a></p>\n</footer>\n</div>\n</body>\n</html>\n')
+             '<a href="plain.html">Plain page</a></p>\n'
+             + (f'<p class="stamp">Page updated {esc(stamp)}</p>\n' if stamp else "")
+             + '</footer>\n</div>\n</body>\n</html>\n')
     return "".join(w)
 
 
-def render_plain(root, problems):
+def render_plain(root, problems, rel_json=None, stamp=None):
     """plain.html: the same sections as one simple document (plain.css, no script)."""
-    secs, _ = sections(root, problems)
+    secs, _ = sections(root, problems, rel_json)
     w = [head(" (plain page)", "plain.css", None),
          f'<body>\n<header id="head">\n<h1>{esc(NAME)}</h1>\n<p>{esc(TAGLINE)}. This is the plain page: the same '
          'content as the <a href="index.html">main page</a>, with no menu and no script.</p>\n<p><a href="index.html">'
@@ -355,7 +425,8 @@ def render_plain(root, problems):
     for sid, label, detail, body in secs:
         w.append(f'<section id="{sid}" class="sec" aria-labelledby="h-{sid}">\n<h2 id="h-{sid}">{esc(label)}</h2>\n'
                  f'<p class="lede">{detail}</p>\n{body}</section>\n')
-    w.append('</main>\n<footer><p><a href="index.html">Back to the main page</a> · <a href="#head">Top</a></p></footer>\n'
+    w.append('</main>\n<footer><p><a href="index.html">Back to the main page</a> · <a href="#head">Top</a></p>'
+             + (f'<p>Page updated {esc(stamp)}</p>' if stamp else "") + '</footer>\n'
              "</body>\n</html>\n")
     return "".join(w)
 
@@ -381,11 +452,17 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--check", action="store_true", help="verify instead of writing; exit 1 on any problem")
     ap.add_argument("--root", default=str(ROOT), help="repository root")
+    ap.add_argument("--release", help="newest release as JSON from the GitHub API (the Pages build)")
+    ap.add_argument("--stamp", help="'Page updated ...' line for the footer (the Pages build)")
+    ap.add_argument("--out", help="write the pages into this folder instead of site/ (needs no --check)")
     a = ap.parse_args(argv)
     root = pathlib.Path(a.root)
     problems = []
-    page = render(root, problems)
-    plain = render_plain(root, [])
+    if a.check and (a.release or a.stamp or a.out):
+        print("website: --check compares the committed page; it takes no --release, --stamp or --out", file=sys.stderr)
+        return 1
+    page = render(root, problems, a.release, a.stamp)
+    plain = render_plain(root, [], a.release, a.stamp)
     problems += lint(page) + ["plain.html: " + p for p in lint(plain)]
     out = root / OUT_DIR
     for extra in ("style.css", "plain.css", "site.js", "hero.js", "favicon.svg"):
@@ -404,8 +481,10 @@ def main(argv=None):
             print("  - " + p, file=sys.stderr)
         return 1
     if not a.check:
-        (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
-        (out / "plain.html").write_text(plain, encoding="utf-8", newline="\n")
+        dest = pathlib.Path(a.out) if a.out else out
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "index.html").write_text(page, encoding="utf-8", newline="\n")
+        (dest / "plain.html").write_text(plain, encoding="utf-8", newline="\n")
     print(f"website: {'OK' if a.check else 'written'} (index.html {len(page)} bytes, plain.html {len(plain)} bytes)")
     return 0
 
