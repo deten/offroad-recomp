@@ -109,6 +109,88 @@ void Overlay::controller_test(const std::vector<PadInfo>& pads, SteerMode mode) 
     }
 }
 
+std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector<MenuLine>& lines, int selected,
+                                     const std::string& footer) {
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
+    panel(0, 0, float(ow), float(oh), 120);  // dim the paused game
+
+    const float k = text_scale(), g = kGlyph * k, lh = g * 1.8f;
+    std::size_t label_w = title.size(), value_w = 0;
+    for (const auto& l : lines) {
+        label_w = std::max(label_w, l.label.size());
+        value_w = std::max(value_w, l.value.size() + (l.adjustable ? 4 : 0));
+    }
+    const float w = float(std::max(label_w + value_w + 6, footer.size() + 4)) * g;
+    const float h = lh * float(lines.size()) + g * 6 + (footer.empty() ? 0 : lh);
+    const float x = (float(ow) - w) / 2, y = (float(oh) - h) / 2;
+    panel(x, y, w, h, 230);
+    SDL_SetRenderDrawColor(r_, 255, 210, 31, 255);
+    const SDL_FRect bar{x, y, w, g * 0.4f};
+    SDL_RenderFillRect(r_, &bar);
+    text(x + g * 2, y + g * 1.5f, title, {255, 210, 31, 255});
+
+    std::vector<SDL_FRect> rects;
+    float ly = y + g * 4;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const auto& l = lines[i];
+        const SDL_FRect row{x + g, ly - g * 0.4f, w - g * 2, lh};
+        rects.push_back(row);
+        const bool sel = int(i) == selected;
+        if (sel) {
+            SDL_SetRenderDrawColor(r_, 77, 93, 255, 200);
+            SDL_RenderFillRect(r_, &row);
+        }
+        const SDL_Color c = !l.enabled ? SDL_Color{120, 120, 140, 255} : sel ? SDL_Color{255, 255, 255, 255}
+                                                                            : SDL_Color{200, 205, 230, 255};
+        text(x + g * 2, ly, l.label, c);
+        if (!l.value.empty()) {
+            const std::string v = l.adjustable ? "< " + l.value + " >" : l.value;
+            text(x + w - g * 2 - float(v.size()) * g, ly, v, c);
+        }
+        ly += lh;
+    }
+    if (!footer.empty()) text(x + g * 2, ly + g * 0.6f, footer, {150, 155, 190, 255});
+    return rects;
+}
+
+std::vector<SDL_FRect> Overlay::bottom_buttons(const std::vector<std::string>& labels, int hovered) {
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
+    const float k = text_scale(), g = kGlyph * k;
+    // Right-aligned: the title screen's own text sits on the left.
+    float x = float(ow) - g * 2;
+    for (const auto& l : labels) x -= float(l.size() + 4) * g + g * 2;
+    x += g * 2;
+    std::vector<SDL_FRect> rects;
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        const float w = float(labels[i].size() + 4) * g, h = g * 3;
+        const SDL_FRect rc{x, float(oh) - h - g * 2, w, h};
+        panel(rc.x, rc.y, rc.w, rc.h, int(i) == hovered ? 235 : 170);
+        if (int(i) == hovered) {
+            SDL_SetRenderDrawColor(r_, 255, 210, 31, 255);
+            SDL_RenderRect(r_, &rc);
+        }
+        text(rc.x + g * 2, rc.y + g, labels[i], int(i) == hovered ? SDL_Color{255, 210, 31, 255} : SDL_Color{230, 232, 245, 255});
+        rects.push_back(rc);
+        x += w + g * 2;
+    }
+    return rects;
+}
+
+void Overlay::toast(const std::string& msg, double since) {
+    constexpr double kShow = 2.0, kFade = 0.5;
+    if (msg.empty() || since > kShow + kFade) return;
+    const double a = since < kShow ? 1.0 : 1.0 - (since - kShow) / kFade;
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
+    const float k = text_scale(), g = kGlyph * k;
+    const float w = float(msg.size() + 4) * g, h = g * 3;
+    const float x = (float(ow) - w) / 2, y = g * 2;  // top centre, clear of menus and buttons
+    panel(x, y, w, h, Uint8(200 * a));
+    text(x + g * 2, y + g, msg, {255, 255, 255, Uint8(255 * a)});
+}
+
 void Overlay::message_screen(const std::string& title, const std::vector<std::string>& lines) {
     const float k = text_scale(), lh = kGlyph * k * 1.4f;
     float y = kGlyph * k * 2;

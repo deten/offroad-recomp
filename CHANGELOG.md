@@ -9,7 +9,9 @@ Notable changes, newest first.
 - `--game` names the romset; logs move to a `logs` folder that keeps the last five runs
 - The two Z80 CPUs now run in exact instruction order, and faster than before
 - Recompiled code: the game's Z80 code is translated to C and compiled on your PC when the game starts (TinyCC, shipped as `libtcc`), with the interpreter for anything not yet found; code found while playing is kept in `codemap.txt` for the next start. Turn it off with Recompiled Code in the Advanced settings
-- Save states for the whole machine (the menu to use them comes next)
+- Pause menu (Esc or the controller's Start button): resume, save and load states in four slots, options, controller test, exit
+- Options menu with every setting from the F-keys, plus steering sensitivity, gyro inversion and recompiled code
+- Options and Exit buttons on the title screen, for the mouse
 
 ## [0.1.0-beta.1] - 2026-12-12
 

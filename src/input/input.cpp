@@ -91,7 +91,12 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             switch (e.gbutton.button) {
                 case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: actions->push_back(Action::ToggleView); break;
-                case SDL_GAMEPAD_BUTTON_START: actions->push_back(Action::ToggleControllerTest); break;
+                case SDL_GAMEPAD_BUTTON_START: actions->push_back(Action::Menu); break;
+                case SDL_GAMEPAD_BUTTON_EAST: actions->push_back(Action::Back); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP: actions->push_back(Action::Up); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: actions->push_back(Action::Down); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT: actions->push_back(Action::Left); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: actions->push_back(Action::Right); break;
                 case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: actions->push_back(Action::CycleSteerMode); break;
                 case SDL_GAMEPAD_BUTTON_SOUTH: actions->push_back(Action::Confirm); break;
                 default: break;
@@ -155,7 +160,12 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
                 case SDLK_F9: actions->push_back(Action::CycleSpeed); break;
                 case SDLK_F10: actions->push_back(Action::CycleVolume); break;
                 case SDLK_F11: actions->push_back(Action::ToggleFullscreen); break;
-                case SDLK_ESCAPE: actions->push_back(Action::Quit); break;
+                case SDLK_ESCAPE: actions->push_back(Action::Menu); break;
+                case SDLK_BACKSPACE: actions->push_back(Action::Back); break;
+                case SDLK_UP: actions->push_back(Action::Up); break;
+                case SDLK_DOWN: actions->push_back(Action::Down); break;
+                case SDLK_LEFT: actions->push_back(Action::Left); break;
+                case SDLK_RIGHT: actions->push_back(Action::Right); break;
                 case SDLK_RETURN:
                     actions->push_back((e.key.mod & SDL_KMOD_ALT) ? Action::ToggleFullscreen : Action::Confirm);
                     break;

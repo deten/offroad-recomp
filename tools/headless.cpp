@@ -153,6 +153,18 @@ int main(int argc, char** argv) {
             m.set_runtime(n, rt[n].get());
         }
     }
+    // OFFROAD_WATCH=e03e,e041,...: print each change of these master RAM bytes.
+    std::vector<int> watch;
+    if (const char* w = std::getenv("OFFROAD_WATCH")) {
+        std::string list = w;
+        for (std::size_t pos = 0; pos < list.size();) {
+            const std::size_t end = std::min(list.find(',', pos), list.size());
+            const int a = int(std::strtol(list.substr(pos, end - pos).c_str(), nullptr, 16));
+            if (a >= 0xe000 && a < 0xf000) watch.push_back(a);
+            pos = end + 1;
+        }
+    }
+    std::vector<int> watched(watch.size(), -1);
     std::vector<float> audio;
     const auto t0 = std::chrono::steady_clock::now();
     for (int f = 0; f < frames; ++f) {
@@ -169,6 +181,13 @@ int main(int argc, char** argv) {
         }
         m.run_frame(in);
         m.drain_audio(audio);
+        for (std::size_t w = 0; w < watch.size(); ++w) {
+            const int v = m.master_ram()[watch[w] - 0xe000];
+            if (v != watched[w]) {
+                std::printf("frame %5d  %04x = %02x\n", f + 1, watch[w], v);
+                watched[w] = v;
+            }
+        }
         if (tracing && f == trace_first + trace_count - 1) {
             for (const auto& [k, n] : hist)
                 std::printf("  pc=%04x %s port %02x %s n=%d\n", std::get<0>(k), (std::get<1>(k) & 0x100) ? "OUT" : "IN ",

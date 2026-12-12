@@ -48,6 +48,37 @@ private:
     void stop_recompile();
     void save_codemap();
 
+    // Pause menu, Options and the title-screen buttons.
+    enum class Page { Closed, Pause, Options };
+    enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
+                      View, Scale, Scanlines, Blend, Filter, Vsync, Fullscreen, Speed, Volume,
+                      Steering, SteerSens, SteerInvert, Hud, Recompile, Back };
+    void open_menu(Page p, bool from_title = false);
+    void close_menu();
+    std::vector<std::pair<Item, MenuLine>> menu_items() const;
+    void menu_move(int dir);
+    void menu_activate(int dir);  // 0: confirm, -1/+1: left/right
+    void menu_back();
+    void set_recompile(bool on);
+    std::filesystem::path slot_path(int slot) const;
+    std::string slot_label(int slot) const;
+    void save_slot(int slot);
+    void load_slot(int slot);
+    void show_toast(std::string msg);
+    bool title_buttons_visible() const;
+    void handle_mouse(const SDL_Event& e);
+
+    // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
+    // Steps: menu back up down left right confirm quit, coin (held 10 game frames), click=X/Y
+    // (render pixels), shot=FILE.bmp. Frames count displayed frames.
+    void run_ui_script(std::vector<Action>& actions);
+    void ui_script_shot();
+    struct UiStep { long frame; std::string what; };
+    std::vector<UiStep> ui_script_;
+    long ui_frame_ = 0;
+    std::string ui_shot_;
+    int coin_frames_ = 0;
+
     static void SDLCALL on_dialog(void* self, const char* const* files, int filter);
 
     Args args_;
@@ -78,6 +109,15 @@ private:
     std::atomic<bool> recomp_done_{false};
     std::string recomp_error_;
     std::string recomp_status_ = "interpreter";
+
+    Page page_ = Page::Closed;
+    bool options_from_title_ = false;
+    int menu_sel_ = 0;
+    int slot_ = 1;
+    std::vector<SDL_FRect> menu_rects_, title_rects_;
+    int title_hover_ = -1;
+    std::string toast_;
+    Uint64 toast_ns_ = 0;
 
     bool running_ = true;
     bool show_pads_ = false;

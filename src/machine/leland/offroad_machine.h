@@ -63,6 +63,10 @@ public:
     void (*step_hook)(void* ctx, int cpu, const z80::Cpu& c) = nullptr;
     void* step_hook_ctx = nullptr;
 
+    // True while the attract loop runs: no credit, no game. The game keeps this at master
+    // RAM 0xE03E: 1 in attract mode, 0 from a coin until game over.
+    bool attract_mode() const { return master_ram_[0x03e] == 1; }
+
     const z80::Cpu& master() const { return master_; }
     const z80::Cpu& slave() const { return slave_; }
     int vpos() const { return line_; }

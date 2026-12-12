@@ -17,8 +17,9 @@ port	Controls	Controllers through SDL3, up to three players	available
 port	Controls	Gyro and trackpad steering for the Steam Controller	available	Prototype; tuning comes in phase 5.
 port	Launcher	RecompLauncher Easy Setup, settings page and saves	available	
 port	Launcher	Windows and Linux builds	available	
-port	Play	Save states, rewind and run-ahead	planned	Phase 3: the whole machine saves and loads; the menu and rewind come next.
-port	Play	Home menu with Options and Exit, and a pause menu	planned	Phase 3
+port	Play	Save states: four slots in the pause menu	available	
+port	Play	Rewind and run-ahead	planned	Phase 3, built on save states
+port	Play	Home menu with Options and Exit, and a pause menu	available	Simple text menus for now; the styled menus come in phase 5.
 port	Play	Recomp Achievements, leaderboards and rich presence	planned	Phase 4
 port	Play	Track-Pak and rev 3 romsets, with a version picker	planned	Phase 4
 port	Controls	Rumble on crashes, nitro and landings	planned	Phase 4

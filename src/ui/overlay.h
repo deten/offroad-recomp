@@ -22,6 +22,13 @@ struct HudStats {
     const char* cpu = "";
 };
 
+struct MenuLine {
+    std::string label;
+    std::string value;     // shown as "< value >" when the line can be changed with left/right
+    bool adjustable = false;
+    bool enabled = true;
+};
+
 // Text overlays drawn on top of the game, at window resolution.
 // Uses SDL's built-in 8x8 debug font for now; the real UI comes in phase 5.
 class Overlay {
@@ -33,6 +40,13 @@ public:
     void hud(const HudStats& s);
     void controller_test(const std::vector<PadInfo>& pads, SteerMode mode);
     void message_screen(const std::string& title, const std::vector<std::string>& lines);
+    // A centred menu. Returns each line's rectangle in render coordinates, for the mouse.
+    std::vector<SDL_FRect> menu(const std::string& title, const std::vector<MenuLine>& lines, int selected,
+                                const std::string& footer);
+    // Buttons along the bottom of the screen; returns their rectangles.
+    std::vector<SDL_FRect> bottom_buttons(const std::vector<std::string>& labels, int hovered);
+    // A short message near the bottom that fades out.
+    void toast(const std::string& msg, double seconds_since);
 
 private:
     float text_scale() const;

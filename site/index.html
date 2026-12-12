@@ -32,7 +32,7 @@
 <li><a href="#top" data-detail="A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&amp;#x27;s Super Off-Road, built from your own arcade romset."><span class="mi-n">01</span><span class="mi-l">Home</span></a></li>
 <li><a href="#screens" data-detail="5 screenshots of the port running the arcade game."><span class="mi-n">02</span><span class="mi-l">Screens</span></a></li>
 <li><a href="#status" data-detail="Phase 3 in progress. 7 of 10 arcade features work."><span class="mi-n">03</span><span class="mi-l">Status</span></a></li>
-<li><a href="#features" data-detail="What the port adds: 8 available, 9 planned."><span class="mi-n">04</span><span class="mi-l">Features</span></a></li>
+<li><a href="#features" data-detail="What the port adds: 10 available, 8 planned."><span class="mi-n">04</span><span class="mi-l">Features</span></a></li>
 <li><a href="#install" data-detail="RecompLauncher sets it up for you, or download it yourself."><span class="mi-n">05</span><span class="mi-l">Install</span></a></li>
 <li><a href="#progress" data-detail="The roadmap, phase by phase, and the newest changes. Now: phase 3."><span class="mi-n">06</span><span class="mi-l">Progress</span></a></li>
 <li><a href="#about" data-detail="How it works: an exact model of the arcade board, then static recompilation."><span class="mi-n">07</span><span class="mi-l">About</span></a></li>
@@ -82,8 +82,8 @@
 </section>
 <section id="features" class="sec" aria-labelledby="h-features">
 <h2 id="h-features">Features</h2>
-<p class="lede">What the port adds: 8 available, 9 planned.</p>
-<p>8 available now, 9 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
+<p class="lede">What the port adds: 10 available, 8 planned.</p>
+<p>10 available now, 8 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
 <ul class="rows">
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Arcade speed (65.96 Hz) on any display</b><span class="blurb">60 Hz, 144 Hz and variable refresh all play at the same speed.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Original View button (F1 or L1)</b><span class="blurb">Switches instantly between the arcade picture and the enhanced one.</span></div><span class="area">Display</span></li>
@@ -93,8 +93,9 @@
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Gyro and trackpad steering for the Steam Controller</b><span class="blurb">Prototype; tuning comes in phase 5.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>RecompLauncher Easy Setup, settings page and saves</b></div><span class="area">Launcher</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Windows and Linux builds</b></div><span class="area">Launcher</span></li>
-<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Save states, rewind and run-ahead</b><span class="blurb">Phase 3: the whole machine saves and loads; the menu and rewind come next.</span></div><span class="area">Play</span></li>
-<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Home menu with Options and Exit, and a pause menu</b><span class="blurb">Phase 3</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Save states: four slots in the pause menu</b></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Home menu with Options and Exit, and a pause menu</b><span class="blurb">Simple text menus for now; the styled menus come in phase 5.</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Rewind and run-ahead</b><span class="blurb">Phase 3, built on save states</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Recomp Achievements, leaderboards and rich presence</b><span class="blurb">Phase 4</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Track-Pak and rev 3 romsets, with a version picker</b><span class="blurb">Phase 4</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Rumble on crashes, nitro and landings</b><span class="blurb">Phase 4</span></div><span class="area">Controls</span></li>
@@ -149,9 +150,9 @@
 <li><span class="ver">Unreleased</span><span><code>--game</code> names the romset; logs move to a <code>logs</code> folder that keeps the last five runs</span></li>
 <li><span class="ver">Unreleased</span><span>The two Z80 CPUs now run in exact instruction order, and faster than before</span></li>
 <li><span class="ver">Unreleased</span><span>Recompiled code: the game&#x27;s Z80 code is translated to C and compiled on your PC when the game starts (TinyCC, shipped as <code>libtcc</code>), with the interpreter for anything not yet found; code found while playing is kept in <code>codemap.txt</code> for the next start. Turn it off with Recompiled Code in the Advanced settings</span></li>
-<li><span class="ver">Unreleased</span><span>Save states for the whole machine (the menu to use them comes next)</span></li>
-<li><span class="ver">0.1.0-beta.1</span><span>First test release, for Windows and Linux</span></li>
-<li><span class="ver">0.1.0-beta.1</span><span>Sound board: 80186 CPU, timers, DACs and the AY-8910; the game runs at full speed with sound</span></li>
+<li><span class="ver">Unreleased</span><span>Pause menu (Esc or the controller&#x27;s Start button): resume, save and load states in four slots, options, controller test, exit</span></li>
+<li><span class="ver">Unreleased</span><span>Options menu with every setting from the F-keys, plus steering sensitivity, gyro inversion and recompiled code</span></li>
+<li><span class="ver">Unreleased</span><span>Options and Exit buttons on the title screen, for the mouse</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

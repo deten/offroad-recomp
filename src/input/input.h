@@ -12,7 +12,7 @@ namespace offroad {
 enum class Action {
     ToggleView,          // F1 / left shoulder (L1, LB, L): Original View <-> Enhanced
     ToggleHud,           // F2
-    ToggleControllerTest,// F3 / Start
+    ToggleControllerTest,// F3
     CycleSteerMode,      // F4 / right shoulder (only while the controller test is open)
     CycleScale,          // F5
     CycleScanlines,      // F6
@@ -21,8 +21,10 @@ enum class Action {
     CycleSpeed,          // F9
     CycleVolume,         // F10
     ToggleFullscreen,    // F11 / Alt+Enter
-    Confirm,             // Enter / south button (used on the romset screen)
-    Quit,                // Esc
+    Confirm,             // Enter / south button
+    Menu,                // Esc / Start: open or close the pause menu
+    Back,                // Backspace / east button
+    Up, Down, Left, Right,  // arrow keys / D-pad (menus only; the game reads its own controls)
 };
 
 struct PadInfo {

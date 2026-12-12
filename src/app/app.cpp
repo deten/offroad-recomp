@@ -361,9 +361,305 @@ void App::handle(Action a) {
             break;
         }
         case Action::Confirm:
-            if (!machine_) open_romset_dialog();
+            if (page_ != Page::Closed) menu_activate(0);
+            else if (!machine_) open_romset_dialog();
             break;
-        case Action::Quit: running_ = false; break;
+        case Action::Menu:
+            if (page_ != Page::Closed) close_menu();
+            else if (show_pads_) show_pads_ = false;
+            else if (machine_) open_menu(Page::Pause);
+            else running_ = false;  // nothing to pause on the romset screen
+            break;
+        case Action::Back:
+            if (page_ != Page::Closed) menu_back();
+            else if (show_pads_) show_pads_ = false;
+            break;
+        case Action::Up: if (page_ != Page::Closed) menu_move(-1); break;
+        case Action::Down: if (page_ != Page::Closed) menu_move(1); break;
+        case Action::Left: if (page_ != Page::Closed) menu_activate(-1); break;
+        case Action::Right: if (page_ != Page::Closed) menu_activate(1); break;
+    }
+}
+
+// --- menus -------------------------------------------------------------------------------
+
+namespace {
+const char* on_off(bool b) { return b ? "On" : "Off"; }
+} // namespace
+
+void App::open_menu(Page p, bool from_title) {
+    page_ = p;
+    options_from_title_ = from_title;
+    menu_sel_ = 0;
+    show_pads_ = false;
+}
+
+void App::close_menu() {
+    page_ = Page::Closed;
+    clock_.reset();  // no catching up on the time spent in the menu
+}
+
+std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
+    std::vector<std::pair<Item, MenuLine>> v;
+    if (page_ == Page::Pause) {
+        v.push_back({Item::Resume, {"Resume"}});
+        v.push_back({Item::SaveState, {"Save State", "Slot " + std::to_string(slot_), true}});
+        const bool have = std::filesystem::exists(slot_path(slot_));
+        v.push_back({Item::LoadState, {"Load State", slot_label(slot_), true, have}});
+        v.push_back({Item::Options, {"Options"}});
+        v.push_back({Item::ControllerTest, {"Controller Test"}});
+        v.push_back({Item::Exit, {"Exit Game"}});
+    } else if (page_ == Page::Options) {
+        const auto& e = settings_.enhanced;
+        static const char* scales[] = {"Integer", "Fit", "Stretch"};
+        const double sp = settings_.speed_percent;
+        const char* speed = sp == 100.0 ? "Arcade" : (sp > 60.0 && sp < 100.0) ? "60 Hz Lock" : "Half";
+        v.push_back({Item::View, {"View", settings_.original_view ? "Original" : "Enhanced", true}});
+        v.push_back({Item::Scale, {"Scale (Enhanced)", scales[int(e.scale)], true}});
+        v.push_back({Item::Scanlines, {"Scanlines (Enhanced)", e.scanlines ? std::to_string(e.scanlines) + "%" : "Off", true}});
+        v.push_back({Item::Blend, {"Frame Blending (Enhanced)", on_off(e.frame_blend), true}});
+        v.push_back({Item::Filter, {"Smooth Filter (Enhanced)", on_off(e.linear_filter), true}});
+        v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
+        v.push_back({Item::Fullscreen, {"Fullscreen", on_off((SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0), true}});
+        v.push_back({Item::Speed, {"Game Speed", speed, true}});
+        v.push_back({Item::Volume, {"Volume", settings_.volume ? std::to_string(settings_.volume) + "%" : "Muted", true}});
+        static const char* steer[] = {"Stick", "Gyro", "Trackpad"};
+        v.push_back({Item::Steering, {"Steering", steer[int(settings_.steer_mode) % 3], true}});
+        v.push_back({Item::SteerSens, {"Steering Sensitivity", std::to_string(settings_.steer_sensitivity) + "%", true}});
+        v.push_back({Item::SteerInvert, {"Invert Gyro Steering", on_off(settings_.steer_invert), true}});
+        v.push_back({Item::Hud, {"Stats Overlay", on_off(settings_.show_hud), true}});
+        v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
+        v.push_back({Item::Back, {"Back"}});
+    }
+    return v;
+}
+
+void App::menu_move(int dir) {
+    const auto items = menu_items();
+    const int n = int(items.size());
+    if (n == 0) return;
+    for (int i = 0; i < n; ++i) {
+        menu_sel_ = (menu_sel_ + dir + n) % n;
+        if (items[std::size_t(menu_sel_)].second.enabled) return;
+    }
+}
+
+void App::menu_back() {
+    if (page_ == Page::Options && !options_from_title_) {
+        page_ = Page::Pause;
+        menu_sel_ = 3;  // back on "Options"
+    } else {
+        close_menu();
+    }
+}
+
+void App::menu_activate(int dir) {
+    const auto items = menu_items();
+    if (menu_sel_ < 0 || menu_sel_ >= int(items.size())) return;
+    const auto& [item, line] = items[std::size_t(menu_sel_)];
+    if (!line.enabled) return;
+    const int step = dir == 0 ? 1 : dir;
+    auto cycle = [&](int v, int n) { return ((v + step) % n + n) % n; };
+    switch (item) {
+        case Item::Resume: if (dir == 0) close_menu(); return;
+        case Item::SaveState:
+            if (dir == 0) save_slot(slot_); else slot_ = cycle(slot_ - 1, 4) + 1;
+            return;
+        case Item::LoadState:
+            if (dir == 0) load_slot(slot_); else slot_ = cycle(slot_ - 1, 4) + 1;
+            return;
+        case Item::Options: if (dir == 0) { page_ = Page::Options; menu_sel_ = 0; } return;
+        case Item::ControllerTest: if (dir == 0) { close_menu(); show_pads_ = true; } return;
+        case Item::Exit: if (dir == 0) running_ = false; return;
+        case Item::Back: if (dir == 0) menu_back(); return;
+        case Item::View: handle(Action::ToggleView); return;
+        case Item::Scale:
+            settings_.enhanced.scale = ScaleMode(cycle(int(settings_.enhanced.scale), 3));
+            break;
+        case Item::Scanlines: {
+            static const int levels[] = {0, 35, 70};
+            int i = 0;
+            while (i < 2 && levels[i] < settings_.enhanced.scanlines) ++i;
+            settings_.enhanced.scanlines = levels[cycle(i, 3)];
+            break;
+        }
+        case Item::Blend: settings_.enhanced.frame_blend = !settings_.enhanced.frame_blend; break;
+        case Item::Filter: settings_.enhanced.linear_filter = !settings_.enhanced.linear_filter; break;
+        case Item::Vsync: handle(Action::ToggleVsync); return;
+        case Item::Fullscreen: handle(Action::ToggleFullscreen); return;
+        case Item::Speed: {
+            static const double speeds[] = {100.0, k60HzLockPercent, 50.0};
+            const double s = settings_.speed_percent;
+            const int i = s == 100.0 ? 0 : (s > 60.0 && s < 100.0) ? 1 : 2;
+            settings_.speed_percent = speeds[cycle(i, 3)];
+            clock_.set_speed_percent(settings_.speed_percent);
+            break;
+        }
+        case Item::Volume: settings_.volume = std::clamp(settings_.volume + step * 10, 0, 100); break;
+        case Item::Steering:
+            settings_.steer_mode = SteerMode(cycle(int(settings_.steer_mode), 3));
+            input_.configure(settings_);
+            break;
+        case Item::SteerSens:
+            settings_.steer_sensitivity = std::clamp(settings_.steer_sensitivity + step * 10, 50, 200);
+            input_.configure(settings_);
+            break;
+        case Item::SteerInvert:
+            settings_.steer_invert = !settings_.steer_invert;
+            input_.configure(settings_);
+            break;
+        case Item::Hud: settings_.show_hud = !settings_.show_hud; break;
+        case Item::Recompile: set_recompile(!settings_.recompile); break;
+    }
+    save();
+}
+
+void App::set_recompile(bool on) {
+    settings_.recompile = on;
+    if (on) {
+        start_recompile();
+        return;
+    }
+    stop_recompile();
+    save_codemap();
+    if (offroad_) { offroad_->set_runtime(0, nullptr); offroad_->set_runtime(1, nullptr); }
+    runtime_[0].reset();
+    runtime_[1].reset();
+    recomp_status_ = "interpreter";
+}
+
+// --- save states ---------------------------------------------------------------------------
+
+std::filesystem::path App::slot_path(int slot) const {
+    return data_dir_ / "states" / ("slot" + std::to_string(slot) + ".state");
+}
+
+std::string App::slot_label(int slot) const {
+    SDL_PathInfo info{};
+    const std::string p = path_to_utf8(slot_path(slot));
+    if (!SDL_GetPathInfo(p.c_str(), &info)) return "Slot " + std::to_string(slot) + ": empty";
+    SDL_DateTime dt{};
+    if (!SDL_TimeToDateTime(info.modify_time, &dt, true)) return "Slot " + std::to_string(slot);
+    static const char* months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "Slot %d: %d %s %02d:%02d", slot, dt.day, months[(dt.month - 1) % 12], dt.hour, dt.minute);
+    return buf;
+}
+
+void App::show_toast(std::string msg) {
+    toast_ = std::move(msg);
+    toast_ns_ = SDL_GetTicksNS();
+}
+
+void App::save_slot(int slot) {
+    std::vector<std::uint8_t> state;
+    if (!machine_ || !machine_->save_state(state)) { show_toast("Saving is not available"); return; }
+    const auto file = slot_path(slot);
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    const auto tmp = std::filesystem::path(file).concat(".tmp");
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(state.data()), std::streamsize(state.size()));
+        if (!f) { show_toast("Could not write slot " + std::to_string(slot)); return; }
+    }
+    std::filesystem::rename(tmp, file, ec);
+    if (ec) { show_toast("Could not write slot " + std::to_string(slot)); return; }
+    SDL_Log("Saved state to %s", path_to_utf8(file).c_str());
+    show_toast("Saved to slot " + std::to_string(slot));
+    close_menu();
+}
+
+void App::load_slot(int slot) {
+    std::ifstream f(slot_path(slot), std::ios::binary);
+    const std::vector<std::uint8_t> state((std::istreambuf_iterator<char>(f)), {});
+    if (!machine_ || state.empty()) { show_toast("Slot " + std::to_string(slot) + " is empty"); return; }
+    if (!machine_->load_state(state.data(), state.size())) {
+        show_toast("Slot " + std::to_string(slot) + " is from another version or romset");
+        return;
+    }
+    presenter_->submit(machine_->frame());
+    show_toast("Loaded slot " + std::to_string(slot));
+    close_menu();
+}
+
+// --- scripted UI checks ------------------------------------------------------------------
+
+void App::run_ui_script(std::vector<Action>& actions) {
+    if (ui_frame_++ == 0) {
+        const char* env = std::getenv("OFFROAD_UI_SCRIPT");
+        if (!env) return;
+        std::string list = env;
+        for (std::size_t pos = 0; pos < list.size();) {
+            const std::size_t end = std::min(list.find(',', pos), list.size());
+            const std::string item = list.substr(pos, end - pos);
+            const std::size_t colon = item.find(':');
+            if (colon != std::string::npos) ui_script_.push_back({std::atol(item.c_str()), item.substr(colon + 1)});
+            pos = end + 1;
+        }
+        return;
+    }
+    while (!ui_script_.empty() && ui_script_.front().frame <= ui_frame_) {
+        const std::string w = ui_script_.front().what;
+        ui_script_.erase(ui_script_.begin());
+        static const std::pair<const char*, Action> names[] = {
+            {"menu", Action::Menu}, {"back", Action::Back}, {"up", Action::Up}, {"down", Action::Down},
+            {"left", Action::Left}, {"right", Action::Right}, {"confirm", Action::Confirm}};
+        for (const auto& [n, a] : names)
+            if (w == n) actions.push_back(a);
+        if (w == "quit") running_ = false;
+        if (w == "coin") coin_frames_ = 10;
+        if (w.rfind("shot=", 0) == 0) ui_shot_ = w.substr(5);
+        if (w.rfind("click=", 0) == 0) {
+            float x = float(std::atof(w.c_str() + 6)), y = float(std::atof(w.c_str() + w.find('/') + 1));
+            SDL_Event e{};
+            e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            e.button.button = SDL_BUTTON_LEFT;
+            // handle_mouse maps window to render coordinates; script coordinates are render pixels.
+            SDL_RenderCoordinatesToWindow(renderer_, x, y, &e.button.x, &e.button.y);
+            handle_mouse(e);
+        }
+    }
+}
+
+void App::ui_script_shot() {
+    if (SDL_Surface* s = SDL_RenderReadPixels(renderer_, nullptr)) {
+        SDL_SaveBMP(s, ui_shot_.c_str());
+        SDL_DestroySurface(s);
+    }
+    ui_shot_.clear();
+}
+
+// --- title-screen buttons and the mouse ---------------------------------------------------
+
+bool App::title_buttons_visible() const {
+    return offroad_ && page_ == Page::Closed && !show_pads_ && offroad_->attract_mode();
+}
+
+void App::handle_mouse(const SDL_Event& e) {
+    float x = 0, y = 0;
+    if (e.type == SDL_EVENT_MOUSE_MOTION) { x = e.motion.x; y = e.motion.y; }
+    else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) { x = e.button.x; y = e.button.y; }
+    else return;
+    SDL_RenderCoordinatesFromWindow(renderer_, x, y, &x, &y);
+    auto hit = [&](const std::vector<SDL_FRect>& rects) {
+        const SDL_FPoint p{x, y};
+        for (std::size_t i = 0; i < rects.size(); ++i)
+            if (SDL_PointInRectFloat(&p, &rects[i])) return int(i);
+        return -1;
+    };
+    const bool click = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+    if (page_ != Page::Closed) {
+        const int i = hit(menu_rects_);
+        if (i < 0) return;
+        const auto items = menu_items();
+        if (i >= int(items.size()) || !items[std::size_t(i)].second.enabled) return;
+        menu_sel_ = i;
+        if (click) menu_activate(0);
+    } else if (title_buttons_visible()) {
+        title_hover_ = hit(title_rects_);
+        if (click && title_hover_ == 0) open_menu(Page::Options, true);
+        if (click && title_hover_ == 1) running_ = false;
     }
 }
 
@@ -374,7 +670,9 @@ void App::tick() {
         if (e.type == SDL_EVENT_QUIT) running_ = false;
         else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) load_romset_from(path_from_utf8(e.drop.data));
         input_.handle_event(e, &actions);
+        handle_mouse(e);
     }
+    run_ui_script(actions);
     for (Action a : actions) handle(a);
 
     std::optional<std::string> picked;
@@ -386,11 +684,14 @@ void App::tick() {
 
     // Game time: fixed 65.956 Hz steps, independent of how fast we draw.
     const Uint64 now = SDL_GetTicksNS();
-    const int steps = machine_ ? clock_.advance(std::int64_t(now - last_ns_)) : 0;
+    // The game stands still while a menu is open.
+    const int steps = machine_ && page_ == Page::Closed ? clock_.advance(std::int64_t(now - last_ns_)) : 0;
     last_ns_ = now;
     input_.begin_frames(steps);
     for (int i = 0; i < steps; ++i) {
-        machine_->run_frame(input_.sample_frame());
+        MachineInputs in = input_.sample_frame();
+        if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
+        machine_->run_frame(in);
         presenter_->submit(machine_->frame());
     }
     pump_audio();
@@ -468,6 +769,23 @@ void App::render() {
     }
 
     if (show_pads_) overlay_->controller_test(input_.pads(), settings_.steer_mode);
+
+    // Options and Exit on the title screen (attract mode), for the mouse and touch screens;
+    // controllers and the keyboard reach the same through the pause menu.
+    if (title_buttons_visible()) title_rects_ = overlay_->bottom_buttons({"Options", "Exit"}, title_hover_);
+    else { title_rects_.clear(); title_hover_ = -1; }
+
+    if (page_ != Page::Closed) {
+        std::vector<MenuLine> lines;
+        for (auto& it : menu_items()) lines.push_back(it.second);
+        const bool pause = page_ == Page::Pause;
+        menu_rects_ = overlay_->menu(pause ? "PAUSED" : "OPTIONS", lines, menu_sel_,
+                                     "Enter/A select   Left/Right change   Esc/Start close");
+    } else {
+        menu_rects_.clear();
+    }
+    overlay_->toast(toast_, double(SDL_GetTicksNS() - toast_ns_) / 1e9);
+    if (!ui_shot_.empty()) ui_script_shot();
     SDL_RenderPresent(renderer_);
 }
 

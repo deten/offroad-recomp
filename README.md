@@ -16,7 +16,7 @@ This project is not affiliated with or endorsed by the game's rights holders.
 
 ## Status
 
-**Status: Phase 3 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. Save states work for the whole machine. Still to come in phase 3: the home menu, the pause menu with save and load, and a hands-on playtest. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
+**Status: Phase 3 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and the title screen has Options and Exit buttons. Still to come in phase 3: rewind, run-ahead and a hands-on playtest. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
 
 ## Running
 
@@ -30,7 +30,9 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 |---|---|
 | F1 / L1 (left shoulder) | Switch between Original View and Enhanced |
 | F2 | Stats overlay |
-| F3 / Start | Controller test (gyro, trackpads, Steam Input detection) |
+| Esc / Start (Menu) | Pause menu: resume, save and load states (four slots), options, controller test, exit |
+| Arrows or D-pad, Enter or A, Backspace or B | Move, choose and go back in menus (the mouse works too) |
+| F3 | Controller test (gyro, trackpads, Steam Input detection) |
 | F4 / R1 | Steering mode: stick, gyro, trackpad |
 | F5 / F6 / F7 | Scaling, scanlines, frame blending (Enhanced view) |
 | F8 | Vsync |
@@ -40,6 +42,8 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 | Arrows, Up, Space | Steer, gas, nitro (player 1) |
 | 5 / 6 / 7 | Coin for players 1-3 |
 | 9 | Service (test mode) |
+
+On the title screen, **Options** and **Exit** buttons sit in the bottom corner for the mouse; they go away once a coin is in. Every F-key setting is also in Options. Save states are kept in the `states` folder of your data folder.
 
 Game speed is independent of your display: the game always runs at the arcade's 65.956 Hz whether your screen is 60 Hz, 144 Hz or variable refresh.
 
