@@ -1,10 +1,18 @@
 # Offroad Recomp
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 An unofficial native PC runtime for the 1989 Leland arcade game *Ironman Ivan Stewart's Super Off-Road*, for Windows, Linux and Steam Machine / SteamOS.
 
 **Bring your own files.** This project contains no game code, graphics, sound or data. You need your own copy of the arcade romset (MAME set `offroad`, rev 4). The game is rebuilt from your files on your machine.
 
 This project is not affiliated with or endorsed by the game's rights holders.
+
+## How to play
+
+1. You need the arcade romset `offroad.zip` (MAME set `offroad`, rev 4), as MAME keeps it.
+2. In RecompLauncher, install Offroad Recomp and pick your `offroad.zip` when Easy Setup asks.
+3. Or download a release yourself and run `offroad-recomp --game path/to/offroad.zip`, or drop `offroad.zip` onto the window.
 
 ## Status
 
@@ -13,7 +21,7 @@ Phase 2: the game runs. Both main-board Z80s, video, EEPROM, battery RAM, contro
 ## Running
 
 ```
-offroad-recomp --romset path/to/offroad.zip
+offroad-recomp --game path/to/offroad.zip
 ```
 
 Or drop `offroad.zip` onto the window. The romset path is remembered.
@@ -35,7 +43,7 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 
 Game speed is independent of your display: the game always runs at the arcade's 65.956 Hz whether your screen is 60 Hz, 144 Hz or variable refresh.
 
-High scores and operator settings (EEPROM and battery RAM), settings and logs live in `recompdata/` next to the executable, or in the folder given with `--data`.
+High scores and operator settings (EEPROM and battery RAM), settings and logs live in `recompdata/` next to the executable, in the folder given with `--data`, or in `RECOMPLAUNCHER_DATA` when RecompLauncher starts the game. Logs are in its `logs/` folder, with the last five runs kept.
 
 ## Building
 
