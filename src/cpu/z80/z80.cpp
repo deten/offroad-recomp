@@ -28,20 +28,24 @@ struct FlagTables {
 constexpr FlagTables kTables{};
 } // namespace
 
-const std::uint8_t kSZ[256] = {
-#define R(i) kTables.sz[i]
+} // namespace offroad::z80
+
+extern "C" const std::uint8_t z80_sz[256] = {
+#define R(i) offroad::z80::kTables.sz[i]
 #define R16(i) R(i), R(i + 1), R(i + 2), R(i + 3), R(i + 4), R(i + 5), R(i + 6), R(i + 7), R(i + 8), R(i + 9), R(i + 10), R(i + 11), R(i + 12), R(i + 13), R(i + 14), R(i + 15)
     R16(0), R16(16), R16(32), R16(48), R16(64), R16(80), R16(96), R16(112),
     R16(128), R16(144), R16(160), R16(176), R16(192), R16(208), R16(224), R16(240)
 #undef R
 };
-const std::uint8_t kSZP[256] = {
-#define R(i) kTables.szp[i]
+extern "C" const std::uint8_t z80_szp[256] = {
+#define R(i) offroad::z80::kTables.szp[i]
     R16(0), R16(16), R16(32), R16(48), R16(64), R16(80), R16(96), R16(112),
     R16(128), R16(144), R16(160), R16(176), R16(192), R16(208), R16(224), R16(240)
 #undef R
 #undef R16
 };
+
+namespace offroad::z80 {
 
 void Bus::map_read(std::uint32_t start, std::uint32_t len, const std::uint8_t* mem) {
     for (std::uint32_t off = 0; off < len; off += 256) rd[(start + off) >> 8 & 0xff] = mem ? mem + off : nullptr;
@@ -345,11 +349,10 @@ int Cpu::exec_main(std::uint8_t op, int pfx) {
                 c.wz = std::uint16_t(port + 1);
                 return 11;
             }
-            case 4: {
-                const std::uint16_t v = rd16(c, c.sp);
-                wr16(c, c.sp, get_hl(c, pfx));
+            case 4: {  // EX (SP),HL/IX/IY
+                std::uint16_t v = get_hl(c, pfx);
+                z80_ex_sp(&c, &v);
                 set_hlx(c, pfx, v);
-                c.wz = v;
                 return 19;
             }
             case 5: { const std::uint16_t t = c.de(); c.set_de(c.hl()); c.set_hl(t); return 4; }
@@ -455,24 +458,10 @@ int Cpu::exec_ed(std::uint8_t op) {
             switch (y) {
             case 0: c.i = c.a; return 9;
             case 1: c.r = c.a; return 9;
-            case 2: c.a = c.i; c.f = std::uint8_t((c.f & CF) | kSZ[c.a] | (c.iff2 ? PF : 0)); return 9;
-            case 3: c.a = c.r; c.f = std::uint8_t((c.f & CF) | kSZ[c.a] | (c.iff2 ? PF : 0)); return 9;
-            case 4: {  // RRD
-                const std::uint8_t v = rd8(c, c.hl());
-                wr8(c, c.hl(), std::uint8_t((c.a << 4) | (v >> 4)));
-                c.a = std::uint8_t((c.a & 0xf0) | (v & 0x0f));
-                c.f = std::uint8_t((c.f & CF) | kSZP[c.a]);
-                c.wz = std::uint16_t(c.hl() + 1);
-                return 18;
-            }
-            case 5: {  // RLD
-                const std::uint8_t v = rd8(c, c.hl());
-                wr8(c, c.hl(), std::uint8_t((v << 4) | (c.a & 0x0f)));
-                c.a = std::uint8_t((c.a & 0xf0) | (v >> 4));
-                c.f = std::uint8_t((c.f & CF) | kSZP[c.a]);
-                c.wz = std::uint16_t(c.hl() + 1);
-                return 18;
-            }
+            case 2: z80_ld_a_ir(&c, c.i); return 9;
+            case 3: z80_ld_a_ir(&c, c.r); return 9;
+            case 4: z80_rrd(&c); return 18;  // RRD
+            case 5: z80_rld(&c); return 18;  // RLD
             default: return 8;
             }
         }
@@ -483,30 +472,12 @@ int Cpu::exec_ed(std::uint8_t op) {
         const bool repeat = y >= 6;
         const int step = dec ? -1 : 1;
         switch (z) {
-        case 0: {  // LDI LDD LDIR LDDR
-            const std::uint8_t v = rd8(c, c.hl());
-            wr8(c, c.de(), v);
-            c.set_hl(std::uint16_t(c.hl() + step));
-            c.set_de(std::uint16_t(c.de() + step));
-            c.set_bc(std::uint16_t(c.bc() - 1));
-            const std::uint8_t n = std::uint8_t(v + c.a);
-            c.f = std::uint8_t((c.f & (SF | ZF | CF)) | (c.bc() ? PF : 0) | (n & XF) | ((n << 4) & YF));
-            if (repeat && c.bc()) { c.pc = std::uint16_t(c.pc - 2); c.wz = std::uint16_t(c.pc + 1); return 21; }
+        case 0:  // LDI LDD LDIR LDDR
+            if (z80_ldx(&c, step) && repeat) { c.pc = std::uint16_t(c.pc - 2); c.wz = std::uint16_t(c.pc + 1); return 21; }
             return 16;
-        }
-        case 1: {  // CPI CPD CPIR CPDR
-            const std::uint8_t v = rd8(c, c.hl());
-            const std::uint8_t res = std::uint8_t(c.a - v);
-            c.set_hl(std::uint16_t(c.hl() + step));
-            c.set_bc(std::uint16_t(c.bc() - 1));
-            c.wz = std::uint16_t(c.wz + step);
-            const std::uint8_t hf = (c.a ^ v ^ res) & HF;
-            const std::uint8_t n = std::uint8_t(res - (hf ? 1 : 0));
-            c.f = std::uint8_t((c.f & CF) | NF | (kSZ[res] & ~(XF | YF)) | hf | (c.bc() ? PF : 0) | (n & XF) |
-                               ((n << 4) & YF));
-            if (repeat && c.bc() && res != 0) { c.pc = std::uint16_t(c.pc - 2); c.wz = std::uint16_t(c.pc + 1); return 21; }
+        case 1:  // CPI CPD CPIR CPDR
+            if (z80_cpx(&c, step) && repeat) { c.pc = std::uint16_t(c.pc - 2); c.wz = std::uint16_t(c.pc + 1); return 21; }
             return 16;
-        }
         case 2: {  // INI IND INIR INDR
             const std::uint8_t v = in8(c, c.bc());
             c.wz = std::uint16_t(c.bc() + step);
