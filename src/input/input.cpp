@@ -41,6 +41,13 @@ void Input::configure(const Settings& s) {
     steer_mode_ = s.steer_mode;
     sensitivity_ = float(s.steer_sensitivity) / 100.0f;
     invert_gyro_ = s.steer_invert;
+    rumble_ = float(s.rumble) / 100.0f;
+}
+
+void Input::rumble(int player, float low, float high, int ms) {
+    if (player < 0 || player >= int(pads_.size()) || player >= 3 || rumble_ <= 0.0f) return;
+    auto motor = [&](float v) { return Uint16(std::clamp(v * rumble_, 0.0f, 1.0f) * 65535.0f); };
+    SDL_RumbleGamepad(pads_[std::size_t(player)].pad, motor(low), motor(high), Uint32(ms));
 }
 
 PadInfo* Input::find(SDL_JoystickID id) {

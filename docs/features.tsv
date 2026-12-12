@@ -21,9 +21,9 @@ port	Play	Save states: four slots in the pause menu	available
 port	Play	Rewind (hold R or the left trigger), about 18 seconds	available	
 port	Play	Run-ahead of one or two frames for lower input lag	available	Off by default; in Options and the launcher.
 port	Play	Home menu with Options and Exit, and a pause menu	available	Simple text menus for now; the styled menus come in phase 5.
-port	Play	Recomp Achievements, leaderboards and rich presence	planned	Phase 4
+port	Play	Recomp Achievements, leaderboards and rich presence	planned	Game events, presence and the draft list are done; connecting to RecompLauncher is next.
 port	Play	Track-Pak and rev 3 romsets, with a version picker	planned	Phase 4
-port	Controls	Rumble on crashes, nitro and landings	planned	Phase 4
+port	Controls	Rumble on nitro, laps and wins	available	Crashes and landings come once the RAM map finds them.
 port	Display	CRT shaders and full graphics and audio menus	planned	Phase 5
 port	Controls	Mouse steering and full remapping	planned	Phase 5
 port	Launcher	AppImage and a build for older Linux systems	planned	Phase 6

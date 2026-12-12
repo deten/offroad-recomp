@@ -61,6 +61,7 @@ add_library(offroad_core STATIC
     src/machine/leland/ay8910.cpp
     src/machine/leland/eeprom_93c46.cpp
     src/machine/leland/offroad_machine.cpp
+    src/machine/leland/offroad_ram.cpp
     src/machine/leland/pit8254.cpp
     src/machine/leland/leland_sound.cpp
     src/audio/mixer.cpp
@@ -94,6 +95,7 @@ endif()
 add_executable(offroad-recomp
     src/main.cpp
     src/app/app.cpp
+    src/app/achievements.cpp
     src/input/input.cpp
     src/present/presenter.cpp
     src/ui/overlay.cpp

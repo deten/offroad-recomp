@@ -1,6 +1,9 @@
 // Headless runner: boots the machine from a romset, runs N frames and writes
 // selected frames as BMP files. Used for bring-up and regression checks.
 //   offroad-headless <romset> <frames> <outdir> [every=60] [coin_at=-1] [start_at=-1]
+// OFFROAD_INPUTS="from-to:what[=value],..." adds scripted controls for frames from..to
+// (inclusive), for player 1 unless what ends in 2 or 3: pedal[=0..255], nitro, steer=counts,
+// coin, service. Example: "600-605:coin,700-705:nitro,760-9999:pedal,800-860:steer=2".
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -92,6 +95,9 @@ int main(int argc, char** argv) {
             f.write(tail, 5);
         };
     }
+    // OFFROAD_RAMDUMP=<file>: master then slave RAM (4 KB each) after every frame.
+    std::ofstream ram_dump;
+    if (const char* d = std::getenv("OFFROAD_RAMDUMP")) ram_dump.open(d, std::ios::binary);
     // OFFROAD_COVERAGE=<file>: how much of what runs code discovery finds. Entries from
     // <file> are used if it exists; where execution enters code that was not found is
     // recorded and written back, as the dispatcher will do.
@@ -165,14 +171,56 @@ int main(int argc, char** argv) {
         }
     }
     std::vector<int> watched(watch.size(), -1);
+
+    struct ScriptedInput { int from, to, player; std::string what; float value; };
+    std::vector<ScriptedInput> scripted;
+    if (const char* si = std::getenv("OFFROAD_INPUTS")) {
+        std::string list = si;
+        for (std::size_t pos = 0; pos < list.size();) {
+            const std::size_t end = std::min(list.find(',', pos), list.size());
+            const std::string item = list.substr(pos, end - pos);
+            pos = end + 1;
+            ScriptedInput x{};
+            const std::size_t colon = item.find(':');
+            if (colon == std::string::npos || std::sscanf(item.c_str(), "%d-%d", &x.from, &x.to) != 2) continue;
+            x.what = item.substr(colon + 1);
+            x.value = 255;
+            const std::size_t eq = x.what.find('=');
+            if (eq != std::string::npos) { x.value = float(std::atof(x.what.c_str() + eq + 1)); x.what.resize(eq); }
+            x.player = 0;
+            if (!x.what.empty() && (x.what.back() == '2' || x.what.back() == '3')) {
+                x.player = x.what.back() - '1';
+                x.what.pop_back();
+            }
+            scripted.push_back(x);
+        }
+    }
     std::vector<float> audio;
     const auto t0 = std::chrono::steady_clock::now();
     for (int f = 0; f < frames; ++f) {
         MachineInputs in;
         if (coin_at >= 0 && f >= coin_at && f < coin_at + 6) in.coin[0] = true;
         if (start_at >= 0 && f >= start_at && f < start_at + 6) in.player[0].nitro = true;
+        for (const auto& x : scripted) {
+            if (f < x.from || f > x.to) continue;
+            auto& p = in.player[x.player];
+            if (x.what == "pedal") p.pedal = std::uint8_t(x.value);
+            else if (x.what == "nitro") p.nitro = true;
+            else if (x.what == "steer") p.dial_counts += x.value;
+            else if (x.what == "coin") in.coin[x.player] = true;
+            else if (x.what == "service") in.service = true;
+        }
         const bool tracing = f >= trace_first && f < trace_first + trace_count;
-        if (tracing) {
+        static int cmd_frame = 0;
+        cmd_frame = f;
+        if (std::getenv("OFFROAD_SOUNDCMDS")) {
+            // Sound board commands: the low byte (port F2) then the high byte (F4).
+            m.io_trace = [](void*, std::uint16_t pc, std::uint8_t port, std::uint8_t v, bool w) {
+                static int lo = 0;
+                if (w && port == 0xf2) lo = v;
+                if (w && port == 0xf4) std::printf("cmd frame %d pc=%04x %02x%02x\n", cmd_frame, pc, v, lo);
+            };
+        } else if (tracing) {
             m.io_trace = [](void*, std::uint16_t pc, std::uint8_t port, std::uint8_t v, bool w) {
                 ++hist[{pc, port | (w ? 0x100 : 0), w ? v : -1}];
             };
@@ -181,6 +229,10 @@ int main(int argc, char** argv) {
         }
         m.run_frame(in);
         m.drain_audio(audio);
+        if (ram_dump.is_open()) {
+            ram_dump.write(reinterpret_cast<const char*>(m.master_ram()), 0x1000);
+            ram_dump.write(reinterpret_cast<const char*>(m.slave_ram()), 0x1000);
+        }
         for (std::size_t w = 0; w < watch.size(); ++w) {
             const int v = m.master_ram()[watch[w] - 0xe000];
             if (v != watched[w]) {

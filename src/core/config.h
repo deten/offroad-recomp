@@ -42,6 +42,7 @@ struct Settings {
     // or on the interpreter only. Same game either way; only the speed differs.
     bool recompile = true;
 
+    int rumble = 75;                    // controller rumble strength, percent; 0 = off
     bool rewind = true;                 // hold R or the left trigger to go back in time
     int run_ahead = 0;                  // frames run ahead of the shown picture to cut input lag (0..2)
 };

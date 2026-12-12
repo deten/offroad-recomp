@@ -70,6 +70,7 @@ void Overlay::hud(const HudStats& s) {
     lines.push_back(fmt("Steer   %s", steer_mode_name(s.steer)));
     lines.push_back(fmt("Machine %s", s.machine));
     lines.push_back(fmt("Code    %s", s.cpu));
+    if (*s.game) lines.push_back(fmt("Game    %s", s.game));
     lines.push_back("F1/L1 view  F2 hud  F3 pads  F4 steer  F5 scale  F6 scan  F7 blend  F8 vsync  F9 speed");
 
     float w = 0;

@@ -360,6 +360,41 @@
       }
     },
     {
+      "id": "rumble",
+      "label": "Rumble",
+      "group": "Controls",
+      "help": "Controller rumble on nitro, laps and wins.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "controls.rumble": "0"
+          }
+        },
+        {
+          "label": "Light",
+          "set": {
+            "controls.rumble": "40"
+          }
+        },
+        {
+          "label": "Normal",
+          "set": {
+            "controls.rumble": "75"
+          }
+        },
+        {
+          "label": "Strong",
+          "set": {
+            "controls.rumble": "100"
+          }
+        }
+      ],
+      "defaults": {
+        "controls.rumble": "75"
+      }
+    },
+    {
       "id": "volume",
       "label": "Volume",
       "group": "Audio",

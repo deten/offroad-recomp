@@ -1,0 +1,89 @@
+#include "machine/leland/offroad_ram.h"
+
+#include <algorithm>
+
+namespace offroad::leland {
+
+namespace {
+struct TrackKey { std::uint8_t a, b; const char* name; };
+// (E00E, E010) while racing, read off each track's name on screen.
+constexpr TrackKey kTracks[kTrackCount] = {
+    {38, 128, "Fandango"},  {104, 178, "Huevos Grande"}, {248, 35, "Sidewinder"}, {26, 198, "Big Dukes"},
+    {30, 212, "Blaster"},   {144, 34, "Hurricane Gulch"}, {26, 140, "Cliffhanger"},
+};
+
+const char* ordinal(int n) {
+    static const char* s[] = {"1st", "2nd", "3rd", "4th"};
+    return n >= 1 && n <= 4 ? s[n - 1] : "";
+}
+} // namespace
+
+const char* track_name(int track) { return track >= 0 && track < kTrackCount ? kTracks[track].name : nullptr; }
+
+int GameView::humans() const {
+    int n = 0;
+    for (const auto& t : truck) n += t.human ? 1 : 0;
+    return n;
+}
+
+GameView GameView::read(const std::uint8_t* m) {
+    GameView v;
+    v.attract = m[ram::kAttract] == 1;
+    v.racing = (m[ram::kStateRoutine] | (m[ram::kStateRoutine + 1] << 8)) == ram::kRaceRoutine;
+    if (v.racing)
+        for (int i = 0; i < kTrackCount; ++i)
+            if (m[ram::kTrackA] == kTracks[i].a && m[ram::kTrackB] == kTracks[i].b) v.track = i;
+    for (int t = 0; t < ram::kTrucks; ++t) {
+        const std::uint8_t* r = m + ram::truck(t);
+        auto& tv = v.truck[t];
+        tv.human = r[ram::kHuman] == 1;
+        tv.laps = r[ram::kLaps];
+        tv.position = r[ram::kPosition];
+        tv.place = r[ram::kPlace];
+        tv.nitro = r[ram::kNitro];
+        tv.money = r[ram::kMoney] | (r[ram::kMoney + 1] << 8);
+    }
+    return v;
+}
+
+void GameWatcher::update(const std::uint8_t* master_ram, std::vector<GameEvent>& out) {
+    prev_ = now_;
+    now_ = GameView::read(master_ram);
+    if (!have_prev_) {
+        have_prev_ = true;
+        return;
+    }
+    if (now_.attract) return;  // demo race, or nobody playing
+    if (now_.racing && !prev_.racing) {
+        std::fill(std::begin(nitros_used_), std::end(nitros_used_), 0);
+        out.push_back({GameEventKind::RaceStart, -1, now_.track});
+    }
+    for (int t = 0; t < ram::kTrucks; ++t) {
+        const auto &a = prev_.truck[t], &b = now_.truck[t];
+        if (!b.human) continue;
+        if (now_.racing && b.laps == a.laps + 1) out.push_back({GameEventKind::Lap, t, b.laps});
+        if (now_.racing && b.nitro == a.nitro - 1) {
+            ++nitros_used_[t];
+            out.push_back({GameEventKind::Nitro, t, b.nitro});
+        }
+        if (a.place == 0 && b.place >= 1 && b.place <= 4) out.push_back({GameEventKind::RaceResult, t, b.place});
+    }
+}
+
+std::string presence_text(const GameView& v) {
+    if (v.attract) return "On the title screen";
+    if (!v.racing) return "In the Speed Shop";
+    std::string s = track_name(v.track) ? track_name(v.track) : "Racing";
+    int player = -1;
+    for (int t = 0; t < ram::kTrucks; ++t)
+        if (v.truck[t].human) { player = t; break; }
+    if (player >= 0) {
+        const auto& p = v.truck[player];
+        s += ", lap " + std::to_string(std::min(p.laps + 1, ram::kLapsPerRace)) + " of " +
+             std::to_string(ram::kLapsPerRace) + ", " + ordinal(p.position + 1) + " place";
+    }
+    if (v.humans() > 1) s += " (" + std::to_string(v.humans()) + " players)";
+    return s;
+}
+
+} // namespace offroad::leland

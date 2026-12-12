@@ -4,6 +4,11 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Game events read from the game's RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)
+- Rumble on nitro, laps and wins, with a strength setting
+- Rich presence text (track, lap and place), shown in the stats overlay
+- A draft Recomp Achievements list for review (docs/achievements.md)
+
 ## [0.2.0-beta.1] - 2026-12-12
 
 - Project page at deten.github.io/offroad-recomp

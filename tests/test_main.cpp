@@ -29,6 +29,7 @@
 #include "machine/leland/eeprom_93c46.h"
 #include "machine/leland/pit8254.h"
 #include "machine/leland/offroad_machine.h"
+#include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
 
 using namespace offroad;
@@ -142,6 +143,7 @@ static void test_settings_roundtrip() {
     a.recompile = false;
     a.rewind = false;
     a.run_ahead = 2;
+    a.rumble = 40;
     a.speed_percent = 90.97;
     a.enhanced.scale = ScaleMode::Stretch;
     a.enhanced.scanlines = 70;
@@ -158,6 +160,7 @@ static void test_settings_roundtrip() {
     CHECK(b.recompile == a.recompile);
     CHECK(b.rewind == a.rewind);
     CHECK(b.run_ahead == 2);
+    CHECK(b.rumble == 40);
     std::filesystem::remove(file);
 }
 
@@ -822,6 +825,74 @@ static void test_rewind_buffer() {
     CHECK(a == b);
 }
 
+// Game events from RAM, on hand-made RAM: a race starts, a player laps, uses nitro and
+// finishes; the same in attract mode (a demo race) reports nothing.
+static void test_game_watcher() {
+    namespace R = leland::ram;
+    std::vector<std::uint8_t> m(0x1000, 0);
+    auto set_racing = [&](bool on) { m[R::kStateRoutine] = on ? 0x89 : 0xc9; m[R::kStateRoutine + 1] = on ? 0x78 : 0x77; };
+    leland::GameWatcher w;
+    std::vector<leland::GameEvent> ev;
+    m[R::truck(0) + R::kHuman] = 1;
+    m[R::truck(0) + R::kNitro] = 20;
+    set_racing(false);
+    w.update(m.data(), ev);
+    CHECK(ev.empty());
+    set_racing(true);
+    m[R::kTrackA] = 104; m[R::kTrackB] = 178;
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 1 && ev[0].kind == leland::GameEventKind::RaceStart && ev[0].value == 1);
+    CHECK(std::string(leland::track_name(ev[0].value)) == "Huevos Grande");
+    ev.clear();
+    m[R::truck(0) + R::kLaps] = 1;
+    m[R::truck(0) + R::kNitro] = 19;
+    m[R::truck(3) + R::kLaps] = 1;  // Ironman: not a player, no event
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 2 && ev[0].kind == leland::GameEventKind::Lap && ev[0].truck == 0 && ev[0].value == 1);
+    CHECK(ev[1].kind == leland::GameEventKind::Nitro && ev[1].value == 19 && w.nitros_used(0) == 1);
+    CHECK(leland::presence_text(w.view()) == "Huevos Grande, lap 2 of 4, 1st place");
+    ev.clear();
+    m[R::truck(0) + R::kPlace] = 2;
+    set_racing(false);
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 1 && ev[0].kind == leland::GameEventKind::RaceResult && ev[0].value == 2);
+
+    // Demo race in attract mode: nothing.
+    leland::GameWatcher demo;
+    std::vector<std::uint8_t> d(0x1000, 0);
+    d[R::kAttract] = 1;
+    d[R::truck(0) + R::kHuman] = 1;
+    demo.update(d.data(), ev);
+    ev.clear();
+    d[R::kStateRoutine] = 0x89; d[R::kStateRoutine + 1] = 0x78;
+    d[R::truck(0) + R::kLaps] = 1;
+    demo.update(d.data(), ev);
+    CHECK(ev.empty());
+    CHECK(leland::presence_text(demo.view()) == "On the title screen");
+}
+
+// The game events over a scripted race with the real game: start on Fandango, three
+// nitros, one lap (gas held, steering untouched), fourth place.
+static bool game_events_check(const Romset& r) {
+    leland::OffroadMachine m(r);
+    leland::GameWatcher w;
+    std::vector<leland::GameEvent> ev;
+    for (int f = 0; f < 9000; ++f) {
+        MachineInputs in;
+        if (f >= 600 && f < 606) in.coin[0] = true;
+        if ((f >= 700 && f < 706) || (f >= 3500 && f < 3506) || (f >= 4000 && f < 4006) || (f >= 4500 && f < 4506))
+            in.player[0].nitro = true;
+        in.player[0].pedal = f > 760 ? 255 : 0;
+        m.run_frame(in);
+        w.update(m.master_ram(), ev);
+    }
+    std::string got;
+    for (const auto& e : ev) got += std::to_string(int(e.kind)) + ":" + std::to_string(e.truck) + ":" + std::to_string(e.value) + " ";
+    const std::string want = "0:-1:0 2:0:19 2:0:18 2:0:17 1:0:1 3:0:4 ";
+    std::printf("Game events (race start, nitros, result): %s\n", got == want ? "as expected" : ("DIFFERENT: " + got).c_str());
+    return got == want;
+}
+
 // The runtime path with no game files: a blank romset (all NOPs, with the scanline
 // interrupts going through RST 38h) must run identically recompiled and interpreted.
 static void test_leland_recompiled_blank() {
@@ -926,7 +997,8 @@ int main(int argc, char** argv) {
         const bool ok = save_state_check(m, 900, 1200);
         std::printf("Save state check (coin, start, 20 s of racing): %s\n", ok ? "identical" : "DIFFERENT");
         const bool rc_ok = recomp_check(r, 7200);
-        return ok && rc_ok ? 0 : 1;
+        const bool ev_ok = game_events_check(r);
+        return ok && rc_ok && ev_ok ? 0 : 1;
     }
     test_sha1();
     test_crc32();
@@ -953,6 +1025,7 @@ int main(int argc, char** argv) {
     test_leland_blank_romset();
     test_leland_save_state();
     test_rewind_buffer();
+    test_game_watcher();
     test_leland_recompiled_blank();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;

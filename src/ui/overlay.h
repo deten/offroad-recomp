@@ -20,6 +20,7 @@ struct HudStats {
     SteerMode steer = SteerMode::Stick;
     const char* machine = "";
     const char* cpu = "";
+    const char* game = "";
 };
 
 struct MenuLine {

@@ -65,6 +65,9 @@ public:
     MachineInputs sample_frame();
     // Rewind is held: R on the keyboard, or the left trigger past halfway.
     bool rewind_held() const;
+    // Rumble player n's controller (0-2): low/high motor strength 0..1, scaled by the
+    // rumble setting.
+    void rumble(int player, float low, float high, int ms);
 
     const std::vector<PadInfo>& pads() const { return pads_; }
 
@@ -77,6 +80,7 @@ private:
     SteerMode steer_mode_ = SteerMode::Stick;
     float sensitivity_ = 1.0f;
     bool invert_gyro_ = false;
+    float rumble_ = 0.75f;
 };
 
 } // namespace offroad

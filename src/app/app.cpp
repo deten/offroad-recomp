@@ -1,6 +1,7 @@
 #include "app/app.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -108,6 +109,7 @@ int App::run(int argc, char** argv) {
 
     input_.configure(settings_);
     clock_.set_speed_percent(settings_.speed_percent);
+    ach_.start(OFFROAD_VERSION);
     if (rom_path) load_romset_from(*rom_path);
 
     last_ns_ = stats_start_ns_ = SDL_GetTicksNS();
@@ -431,6 +433,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Steering, {"Steering", steer[int(settings_.steer_mode) % 3], true}});
         v.push_back({Item::SteerSens, {"Steering Sensitivity", std::to_string(settings_.steer_sensitivity) + "%", true}});
         v.push_back({Item::SteerInvert, {"Invert Gyro Steering", on_off(settings_.steer_invert), true}});
+        v.push_back({Item::Rumble, {"Rumble", settings_.rumble ? std::to_string(settings_.rumble) + "%" : "Off", true}});
         v.push_back({Item::Hud, {"Stats Overlay", on_off(settings_.show_hud), true}});
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
@@ -513,6 +516,11 @@ void App::menu_activate(int dir) {
             input_.configure(settings_);
             break;
         case Item::Hud: settings_.show_hud = !settings_.show_hud; break;
+        case Item::Rumble:
+            settings_.rumble = cycle(settings_.rumble / 25, 5) * 25;
+            input_.configure(settings_);
+            input_.rumble(0, 0.6f, 0.6f, 250);  // feel the new strength
+            break;
         case Item::Rewind:
             settings_.rewind = !settings_.rewind;
             if (!settings_.rewind) rewind_.clear();
@@ -535,6 +543,55 @@ void App::set_recompile(bool on) {
     runtime_[0].reset();
     runtime_[1].reset();
     recomp_status_ = "interpreter";
+}
+
+// --- the game's own state: rumble, achievements, presence ------------------------------
+
+void App::watch_game() {
+    ach_.frame();
+    if (!offroad_) return;
+    if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
+    events_.clear();
+    watcher_.update(offroad_->master_ram(), events_);
+    for (const auto& e : events_) on_game_event(e);
+    ach_.presence(leland::presence_text(watcher_.view()));
+}
+
+void App::on_game_event(const leland::GameEvent& e) {
+    using K = leland::GameEventKind;
+    switch (e.kind) {
+        case K::RaceStart:
+            race_track_ = e.value;
+            ach_.event("race_start");
+            break;
+        case K::Lap:
+            input_.rumble(e.truck, 0.25f, 0.4f, 120);
+            ach_.event("lap_completed");
+            break;
+        case K::Nitro:
+            input_.rumble(e.truck, 0.8f, 0.5f, 450);
+            ach_.event("nitro_used");
+            break;
+        case K::RaceResult: {
+            const auto& v = watcher_.view();
+            ach_.event("race_finished");
+            if (e.value == 1) {
+                input_.rumble(e.truck, 0.6f, 0.9f, 900);
+                ach_.event("race_won");
+                if (const char* name = leland::track_name(race_track_)) {
+                    std::string slug = "race_won_";
+                    for (const char* c = name; *c; ++c)
+                        slug += *c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(*c)));
+                    ach_.event(slug);
+                }
+                if (watcher_.nitros_used(e.truck) == 0) ach_.event("race_won_no_nitro");
+                if (v.humans() >= 2) ach_.event("race_won_multiplayer");
+                if (v.humans() >= 3) ach_.event("race_won_three_players");
+            }
+            ach_.lboard(1, v.truck[e.truck].money * 1000);
+            break;
+        }
+    }
 }
 
 // --- save states ---------------------------------------------------------------------------
@@ -588,6 +645,9 @@ void App::load_slot(int slot) {
         return;
     }
     presenter_->submit(machine_->frame());
+    watcher_.resync();
+    ach_.casual("save_state");
+    ach_.save_loaded();
     show_toast("Loaded slot " + std::to_string(slot));
     close_menu();
 }
@@ -704,6 +764,8 @@ void App::tick() {
     if (rewinding) {
         for (int i = 0; i < steps; ++i)
             if (rewind_.pop(state_buf_)) machine_->load_state(state_buf_.data(), state_buf_.size());
+        watcher_.resync();
+        ach_.casual("rewind");
         presenter_->submit(machine_->frame());
         audio_buf_.clear();
         machine_->drain_audio(audio_buf_);
@@ -715,6 +777,7 @@ void App::tick() {
         MachineInputs in = input_.sample_frame();
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         machine_->run_frame(in);
+        watch_game();
         if (settings_.rewind && (machine_->frame_number() & 1) == 0) {
             machine_->save_state(state_buf_);
             rewind_.push(state_buf_);
@@ -784,6 +847,7 @@ void App::render() {
             s.steer = settings_.steer_mode;
             s.machine = machine_->name();
             s.cpu = recomp_status_.c_str();
+            s.game = ach_.presence_text().c_str();
             overlay_->hud(s);
         }
         if (view_toggled_ns_ != 0)

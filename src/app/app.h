@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "app/achievements.h"
 #include "core/args.h"
 #include "core/config.h"
 #include "core/rewind.h"
@@ -17,6 +18,7 @@
 #include "core/sim_clock.h"
 #include "input/input.h"
 #include "machine/machine.h"
+#include "machine/leland/offroad_ram.h"
 #include "present/presenter.h"
 #include "recomp/runtime.h"
 #include "recomp/tcc.h"
@@ -49,11 +51,16 @@ private:
     void stop_recompile();
     void save_codemap();
 
+    // What the game is doing, read from its RAM after each real frame: rumble, achievement
+    // events and rich presence.
+    void watch_game();
+    void on_game_event(const leland::GameEvent& e);
+
     // Pause menu, Options and the title-screen buttons.
     enum class Page { Closed, Pause, Options };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       View, Scale, Scanlines, Blend, Filter, Vsync, Fullscreen, Speed, Volume,
-                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Hud, Recompile, Back };
+                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Hud, Recompile, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -81,6 +88,11 @@ private:
     std::string ui_shot_;
     int coin_frames_ = 0;
     int rewind_ticks_ = 0;
+
+    leland::GameWatcher watcher_;
+    std::vector<leland::GameEvent> events_;
+    int race_track_ = -1;
+    Achievements ach_;
 
     RewindBuffer rewind_{600};  // a snapshot every second frame: about 18 seconds
     std::vector<std::uint8_t> state_buf_, ahead_buf_;

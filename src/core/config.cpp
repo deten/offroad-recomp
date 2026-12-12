@@ -103,6 +103,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("steer.invert")) s->steer_invert = parse_bool(*v, s->steer_invert);
     if (auto v = get("audio.volume")) s->volume = parse_int(*v, s->volume, 0, 100);
     if (auto v = get("cpu.recompile")) s->recompile = parse_bool(*v, s->recompile);
+    if (auto v = get("controls.rumble")) s->rumble = parse_int(*v, s->rumble, 0, 100);
     if (auto v = get("play.rewind")) s->rewind = parse_bool(*v, s->rewind);
     if (auto v = get("play.run_ahead")) s->run_ahead = parse_int(*v, s->run_ahead, 0, 2);
     return true;
@@ -130,6 +131,7 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "steer.invert = " << (s.steer_invert ? 1 : 0) << "\n"
           << "audio.volume = " << s.volume << "\n"
           << "cpu.recompile = " << (s.recompile ? 1 : 0) << "\n"
+          << "controls.rumble = " << s.rumble << "\n"
           << "play.rewind = " << (s.rewind ? 1 : 0) << "\n"
           << "play.run_ahead = " << s.run_ahead << "\n";
         if (!f) return false;
