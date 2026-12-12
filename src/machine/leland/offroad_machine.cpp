@@ -1,0 +1,550 @@
+#include "machine/leland/offroad_machine.h"
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <system_error>
+
+#include "core/machine_timing.h"
+
+namespace offroad::leland {
+
+namespace {
+
+constexpr int kSlicesPerLine = 8;
+constexpr int kVisibleLines = timing::kScreenHeight;          // 240
+constexpr int kTotalLines = int(timing::kVTotal);             // 256
+constexpr int kVblankStart = kVisibleLines;
+// Z80 cycles per line = 848 xtal ticks * 6 MHz / 14.318181 MHz  (~355.36)
+constexpr std::uint64_t kLineNumerator = std::uint64_t(timing::kHTotal * timing::kPixelClockDivider) * timing::kZ80ClockHz;
+constexpr std::uint64_t kLineDenominator = std::uint64_t(timing::kVideoXtalHz);
+
+// MAME leland_state::rotate_memory: in each 32 KB bank above 0x10000, the first
+// 8 KB moves to the end.
+void rotate_memory(std::vector<std::uint8_t>& rom) {
+    std::uint8_t temp[0x2000];
+    for (std::size_t start = 0x10000; start + 0x8000 <= rom.size(); start += 0x8000) {
+        std::memcpy(temp, &rom[start], 0x2000);
+        std::memmove(&rom[start], &rom[start + 0x2000], 0x6000);
+        std::memcpy(&rom[start + 0x6000], temp, 0x2000);
+    }
+}
+
+} // namespace
+
+OffroadMachine::OffroadMachine(const Romset& roms, std::unique_ptr<SoundBoard> sound)
+    : master_rom_(roms.region(Region::Master)),
+      slave_rom_(roms.region(Region::Slave)),
+      bg_prom_(roms.region(Region::BgProm)),
+      battery_(0x4000, 0),
+      vram_(0x10000, 0),
+      sound_(sound ? std::move(sound) : std::make_unique<NullSoundBoard>()) {
+    rotate_memory(master_rom_);
+    rotate_memory(slave_rom_);
+    rotate_memory(slave_rom_);
+
+    // Decode the 3-bitplane 8x8 background tiles once.
+    const auto& gfx = roms.region(Region::BgGfx);
+    const std::size_t plane = gfx.size() / 3;
+    const int ntiles = int(plane / 8);
+    tiles_.assign(std::size_t(ntiles) * 64, 0);
+    for (int t = 0; t < ntiles; ++t)
+        for (int y = 0; y < 8; ++y) {
+            const std::size_t o = std::size_t(t) * 8 + std::size_t(y);
+            const std::uint8_t p0 = gfx[o], p1 = gfx[plane + o], p2 = gfx[2 * plane + o];
+            for (int x = 0; x < 8; ++x) {
+                const int b = 7 - x;
+                tiles_[std::size_t(t) * 64 + std::size_t(y) * 8 + std::size_t(x)] =
+                    std::uint8_t((((p0 >> b) & 1) << 2) | (((p1 >> b) & 1) << 1) | ((p2 >> b) & 1));
+            }
+        }
+
+    eeprom_.load_image(roms.region(Region::Eeprom).data());
+
+    // --- master bus ----------------------------------------------------------------
+    master_bus_.ctx = this;
+    master_bus_.read = master_read;
+    master_bus_.write = master_write;
+    master_bus_.in = master_in;
+    master_bus_.out = master_out;
+    master_bus_.map_read(0x0000, 0x2000, master_rom_.data());
+    master_bus_.map_read(0xe000, 0x1000, master_ram_.data());
+    master_bus_.map_write(0xe000, 0x1000, master_ram_.data());
+    for (std::uint32_t a : {0xf400u, 0xf500u, 0xf600u, 0xf700u}) {
+        master_bus_.map_read(a, 0x100, zero_page_.data());
+        master_bus_.map_write(a, 0x100, junk_page_.data());
+    }
+    for (std::uint32_t a = 0xf900; a < 0x10000; a += 0x100) {
+        master_bus_.map_read(a, 0x100, zero_page_.data());
+        master_bus_.map_write(a, 0x100, junk_page_.data());
+    }
+    for (std::uint32_t a = 0; a < 0x2000; a += 0x100) master_bus_.wr[a >> 8] = junk_page_.data();
+    // 0x2000-0xdfff: banks (update_master_bank); 0xf000-0xf3ff: palette view;
+    // 0xf800 page: video address handler.
+    master_.bus = &master_bus_;
+
+    // --- slave bus -----------------------------------------------------------------
+    slave_bus_.ctx = this;
+    slave_bus_.read = slave_read;
+    slave_bus_.write = slave_write;
+    slave_bus_.in = slave_in;
+    slave_bus_.out = slave_out;
+    // 0000-1fff ROM, 4000-bfff bank, c000 bank latch, e000-efff RAM, f800 video
+    // registers; everything else reads 0 and ignores writes.
+    for (std::uint32_t a = 0; a < 0x10000; a += 0x100) {
+        const int pg = int(a >> 8);
+        if (a == 0xc000 || a == 0xf800) continue;  // handler pages
+        slave_bus_.wr[pg] = junk_page_.data();
+        if (a >= 0x2000 && !(a >= 0x4000 && a < 0xc000)) slave_bus_.rd[pg] = zero_page_.data();
+    }
+    slave_bus_.map_read(0x0000, 0x2000, slave_rom_.data());
+    slave_bus_.map_read(0xe000, 0x1000, slave_ram_.data());
+    slave_bus_.map_write(0xe000, 0x1000, slave_ram_.data());
+    slave_.bus = &slave_bus_;
+
+    reset();
+}
+
+void OffroadMachine::reset() {
+    // AY reset first (MAME resets child devices before the driver): its port A goes to
+    // input, which outputs 0xff; machine_reset then writes 0.
+    ay_.connect(
+        this,
+        [](void* c, std::uint8_t v) { static_cast<OffroadMachine*>(c)->sound_port_w(v); },
+        [](void* c) -> std::uint8_t { return static_cast<OffroadMachine*>(c)->gfx_control_; });
+    ay_.reset();
+    eeprom_.reset();
+    sound_->reset();
+
+    sound_port_w(0);
+    palette_view_ = false;
+    update_palette_view();
+    analog_result_ = 0xff;
+    std::memset(dial_last_input_, 0, sizeof dial_last_input_);
+    std::memset(dial_last_result_, 0, sizeof dial_last_result_);
+    top_board_bank_ = 0;
+    sound_port_bank_ = 0;
+    alt_bank_ = 0;
+    update_master_bank();
+    set_slave_bank(0);
+
+    master_.reset();
+    slave_.reset();
+    master_.set_reset(false);
+    slave_.set_reset(false);
+    master_.set_nmi(false);
+    slave_.set_nmi(false);
+    slave_.set_irq(false);
+}
+
+void OffroadMachine::load_battery(const std::uint8_t* bytes, std::size_t n) {
+    std::memcpy(battery_.data(), bytes, std::min(n, battery_.size()));
+}
+
+namespace {
+bool read_file(const std::filesystem::path& p, std::uint8_t* dst, std::size_t n) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return false;
+    f.read(reinterpret_cast<char*>(dst), std::streamsize(n));
+    return std::size_t(f.gcount()) == n;
+}
+void write_file_atomic(const std::filesystem::path& p, const std::uint8_t* src, std::size_t n) {
+    auto tmp = p;
+    tmp += ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return;
+        f.write(reinterpret_cast<const char*>(src), std::streamsize(n));
+        if (!f) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, p, ec);
+}
+} // namespace
+
+void OffroadMachine::load_nvram(const std::filesystem::path& dir) {
+    // Missing files keep the defaults: factory EEPROM from the romset, zeroed battery RAM.
+    std::uint8_t e[128];
+    if (read_file(dir / "eeprom.bin", e, sizeof e)) eeprom_.load_image(e);
+    std::vector<std::uint8_t> b(battery_.size());
+    if (read_file(dir / "battery.bin", b.data(), b.size())) battery_ = b;
+    eeprom_.take_dirty();
+    battery_dirty_ = false;
+}
+
+void OffroadMachine::save_nvram(const std::filesystem::path& dir) {
+    if (eeprom_.take_dirty()) {
+        std::uint8_t e[128];
+        eeprom_.save_image(e);
+        write_file_atomic(dir / "eeprom.bin", e, sizeof e);
+    }
+    if (battery_dirty_) {
+        battery_dirty_ = false;
+        write_file_atomic(dir / "battery.bin", battery_.data(), battery_.size());
+    }
+}
+
+// --- memory maps ------------------------------------------------------------------------
+
+void OffroadMachine::update_master_bank() {
+    static constexpr std::uint32_t kBankList[8] = {0x02000, 0x02000, 0x10000, 0x18000,
+                                                   0x20000, 0x28000, 0x30000, 0x38000};
+    std::uint32_t base = kBankList[alt_bank_ & 7];
+    if (base + 0x8000 > master_rom_.size()) base = kBankList[0];
+    master_bus_.map_read(0x2000, 0x8000, master_rom_.data() + base);
+    for (std::uint32_t a = 0x2000; a < 0xa000; a += 0x100) master_bus_.wr[a >> 8] = junk_page_.data();
+
+    if ((alt_bank_ & 7) == 1) {
+        // Battery RAM view. Writes go through the handler so saves can be detected.
+        master_bus_.map_read(0xa000, 0x4000, battery_.data());
+        master_bus_.map_write(0xa000, 0x4000, nullptr);
+    } else {
+        master_bus_.map_read(0xa000, 0x4000, master_rom_.data() + 0xa000);
+        for (std::uint32_t a = 0xa000; a < 0xe000; a += 0x100) master_bus_.wr[a >> 8] = junk_page_.data();
+    }
+}
+
+void OffroadMachine::update_palette_view() {
+    if (palette_view_) {
+        master_bus_.map_read(0xf000, 0x400, palette_ram_.data());
+        master_bus_.map_write(0xf000, 0x400, palette_ram_.data());
+    } else {
+        for (std::uint32_t a = 0xf000; a < 0xf400; a += 0x100) {
+            master_bus_.rd[a >> 8] = zero_page_.data();
+            master_bus_.wr[a >> 8] = junk_page_.data();
+        }
+    }
+}
+
+void OffroadMachine::set_slave_bank(std::uint8_t data) {
+    std::uint32_t base = 0x10000 + 0x8000u * (data & 0x0f);
+    if (base + 0x8000 > slave_rom_.size()) base = 0x10000;
+    slave_bus_.map_read(0x4000, 0x8000, slave_rom_.data() + base);
+}
+
+// --- master bus handlers ------------------------------------------------------------------
+
+std::uint8_t OffroadMachine::master_read(void*, std::uint16_t) {
+    return 0;  // only reached for write-only registers
+}
+
+void OffroadMachine::master_write(void* ctx, std::uint16_t a, std::uint8_t v) {
+    auto* m = static_cast<OffroadMachine*>(ctx);
+    if (a >= 0xa000 && a < 0xe000) {  // battery RAM (view enabled)
+        std::uint8_t& cell = m->battery_[a - 0xa000];
+        if (cell != v) { cell = v; m->battery_dirty_ = true; }
+    } else if (a == 0xf800 || a == 0xf801) {
+        m->video_addr_w(a & 1, v, 0);
+    }
+}
+
+std::uint8_t OffroadMachine::master_in(void* ctx, std::uint16_t port) {
+    auto* m = static_cast<OffroadMachine*>(ctx);
+    if (m->io_trace) {
+        auto saved = m->io_trace;
+        m->io_trace = nullptr;
+        const std::uint8_t v = master_in(ctx, port);
+        m->io_trace = saved;
+        m->io_trace(m->io_trace_ctx, m->master_.pc, std::uint8_t(port), v, false);
+        return v;
+    }
+    const int p = port & 0xff;
+    if (p < 0x20 || (p >= 0x40 && p < 0x60)) return m->vram_port_r(p & 0x1f, 0);
+    if ((p >= 0x80 && p < 0xa0) || (p >= 0xc0 && p < 0xe0)) return m->input_r(p & 0x1f);
+    switch (p) {
+    case 0xf2:
+        m->sound_->run_until(m->master_.cycles);
+        return m->sound_->response_r();
+    case 0xf8: return m->dial_value(2, m->dial_pos_[2]);
+    case 0xf9: return m->dial_value(0, m->dial_pos_[0]);
+    case 0xfb: return m->dial_value(1, m->dial_pos_[1]);
+    case 0xfd: return m->analog_result_;
+    case 0xfe: return 0x00;   // analog status: never busy
+    case 0xff: return 0x00;   // keycard (not fitted); bit 7 forced low
+    default: return 0x00;
+    }
+}
+
+void OffroadMachine::master_out(void* ctx, std::uint16_t port, std::uint8_t v) {
+    auto* m = static_cast<OffroadMachine*>(ctx);
+    if (m->io_trace) m->io_trace(m->io_trace_ctx, m->master_.pc, std::uint8_t(port), v, true);
+    const int p = port & 0xff;
+    if (p < 0x20 || (p >= 0x40 && p < 0x60)) { m->vram_port_w(p & 0x1f, v, 0); return; }
+    if ((p >= 0x80 && p < 0x90) || (p >= 0xc0 && p < 0xd0)) { m->output_w(p & 0x0f, v); return; }
+    switch (p) {
+    case 0xf0:
+        m->alt_bank_ = v & 0x0f;
+        m->update_master_bank();
+        m->sound_->run_until(m->master_.cycles);
+        m->sound_->control_w(v);
+        break;
+    case 0xf2:
+        m->sound_->run_until(m->master_.cycles);
+        m->sound_->command_lo_w(v);
+        break;
+    case 0xf4:
+        m->sound_->run_until(m->master_.cycles);
+        m->sound_->command_hi_w(v);
+        break;
+    case 0xfe: {
+        static constexpr int kAnalogPorts = 6;
+        const int idx = v & 0x0f;
+        if (idx < 3) m->analog_result_ = m->pedal_[idx];
+        else if (idx < kAnalogPorts) m->analog_result_ = m->dial_pos_[idx - 3];
+        else m->analog_result_ = 0;
+        m->top_board_bank_ = v & 0xc0;
+        m->update_master_bank();
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+std::uint8_t OffroadMachine::input_r(int offset) {
+    switch (offset) {
+    case 0x00: return in0_;
+    case 0x01: return std::uint8_t(slave_.halted ? (in1_ ^ 0x01) : in1_);
+    case 0x02:
+    case 0x12:
+        master_.set_nmi(false);
+        return 0xff;
+    case 0x03:
+    case 0x13: return ay_.data_r();
+    case 0x10: return 0xff;
+    case 0x11: {
+        std::uint8_t v = std::uint8_t(in3_base_ & ~0x03);
+        if (eeprom_.read_do(master_.cycles)) v |= 0x01;
+        if (line_ < kVblankStart) v |= 0x02;  // vblank is active low
+        return v;
+    }
+    default: return 0xff;
+    }
+}
+
+void OffroadMachine::output_w(int offset, std::uint8_t v) {
+    switch (offset) {
+    case 0x09:  // MCONT
+        slave_.set_reset(!(v & 0x01));
+        palette_view_ = (v & 0x02) != 0;
+        update_palette_view();
+        slave_.set_nmi(!(v & 0x04));
+        slave_.set_irq(!(v & 0x08));
+        eeprom_.write_lines((v >> 4) & 1, (v >> 5) & 1, (v >> 6) & 1, master_.cycles);
+        break;
+    case 0x0a: ay_.address_w(v); break;
+    case 0x0b: ay_.data_w(v); break;
+    case 0x0c: xscroll_ = std::uint16_t((xscroll_ & 0xff00) | v); break;
+    case 0x0d: xscroll_ = std::uint16_t((xscroll_ & 0x00ff) | (v << 8)); break;
+    case 0x0e: yscroll_ = std::uint16_t((yscroll_ & 0xff00) | v); break;
+    case 0x0f: yscroll_ = std::uint16_t((yscroll_ & 0x00ff) | (v << 8)); break;
+    default: break;
+    }
+}
+
+void OffroadMachine::sound_port_w(std::uint8_t v) {
+    gfxbank_ = v;
+    gfx_control_ = v;
+    dac_control_ = v & 3;
+    sound_port_bank_ = v & 0x24;
+    update_master_bank();
+}
+
+std::uint8_t OffroadMachine::dial_value(int index, std::uint8_t new_input) {
+    int delta = int(new_input) - int(dial_last_input_[index]);
+    std::uint8_t result = dial_last_result_[index] & 0x80;
+    dial_last_input_[index] = new_input;
+    if (delta > 0x80) delta -= 0x100;
+    else if (delta < -0x80) delta += 0x100;
+    if (delta < 0) { result = 0x80; delta = -delta; }
+    else if (delta > 0) result = 0x00;
+    if (delta > 0x1f) delta = 0x1f;
+    result = std::uint8_t(result | ((dial_last_result_[index] + delta) & 0x1f));
+    dial_last_result_[index] = result;
+    return result;
+}
+
+// --- slave bus handlers --------------------------------------------------------------------
+
+std::uint8_t OffroadMachine::slave_read(void* ctx, std::uint16_t a) {
+    auto* m = static_cast<OffroadMachine*>(ctx);
+    if (a == 0xf802) return std::uint8_t(m->line_);
+    return 0;
+}
+
+void OffroadMachine::slave_write(void* ctx, std::uint16_t a, std::uint8_t v) {
+    auto* m = static_cast<OffroadMachine*>(ctx);
+    if (a == 0xc000) m->set_slave_bank(v);
+    else if (a == 0xf800 || a == 0xf801) m->video_addr_w(a & 1, v, 1);
+}
+
+std::uint8_t OffroadMachine::slave_in(void* ctx, std::uint16_t port) {
+    const int p = port & 0xff;
+    if ((p & 0xbf) < 0x20) return static_cast<OffroadMachine*>(ctx)->vram_port_r(p & 0x1f, 1);
+    return 0;
+}
+
+void OffroadMachine::slave_out(void* ctx, std::uint16_t port, std::uint8_t v) {
+    const int p = port & 0xff;
+    if ((p & 0xbf) < 0x20) static_cast<OffroadMachine*>(ctx)->vram_port_w(p & 0x1f, v, 1);
+}
+
+// --- VRAM ports ----------------------------------------------------------------------------
+
+void OffroadMachine::video_addr_w(int offset, std::uint8_t v, int num) {
+    VramPort& s = vram_port_[num];
+    if (!offset) {
+        s.addr = std::uint16_t((s.addr & 0xfe00) | ((v << 1) & 0x01fe));
+    } else {
+        s.addr = std::uint16_t(((v << 9) & 0xfe00) | (s.addr & 0x01fe));
+        s.buffer = (v & 0x80) != 0;
+    }
+}
+
+std::uint8_t OffroadMachine::vram_port_r(int offset, int num) {
+    VramPort& s = vram_port_[num];
+    std::uint16_t addr = s.addr;
+    const int inc = (offset >> 2) & 2;
+    std::uint8_t ret;
+    switch (offset & 7) {
+    case 3:
+        ret = vram_[addr];
+        addr = std::uint16_t(addr + (inc & (addr << 1)));
+        addr ^= 1;
+        break;
+    case 5:
+        ret = vram_[addr | 1];
+        addr = std::uint16_t(addr + inc);
+        break;
+    case 6:
+        ret = vram_[addr & ~1];
+        addr = std::uint16_t(addr + inc);
+        break;
+    default:
+        ret = 0;
+        break;
+    }
+    s.addr = addr;
+    return ret;
+}
+
+void OffroadMachine::vram_port_w(int offset, std::uint8_t data, int num) {
+    VramPort& s = vram_port_[num];
+    std::uint16_t addr = s.addr;
+    const int inc = (offset >> 2) & 2;
+    const bool trans = ((offset >> 4) & num) != 0;
+    auto merge = [&](std::uint8_t d, std::uint8_t old) {
+        if (trans) {
+            if (!(d & 0xf0)) d |= old & 0xf0;
+            if (!(d & 0x0f)) d |= old & 0x0f;
+        }
+        return d;
+    };
+    switch (offset & 7) {
+    case 1:
+        vram_[addr & ~1] = s.latch[0];
+        vram_[addr | 1] = data;
+        addr = std::uint16_t(addr + inc);
+        break;
+    case 2:
+        vram_[addr & ~1] = data;
+        vram_[addr | 1] = s.latch[1];
+        addr = std::uint16_t(addr + inc);
+        break;
+    case 3:
+        vram_[addr] = merge(data, vram_[addr]);
+        addr = std::uint16_t(addr + (inc & (addr << 1)));
+        addr ^= 1;
+        break;
+    case 5:
+        s.latch[1] = data;
+        vram_[addr | 1] = merge(data, vram_[addr | 1]);
+        addr = std::uint16_t(addr + inc);
+        break;
+    case 6:
+        s.latch[0] = data;
+        vram_[addr & ~1] = merge(data, vram_[addr & ~1]);
+        addr = std::uint16_t(addr + inc);
+        break;
+    default:
+        break;
+    }
+    s.addr = addr;
+}
+
+// --- frame loop ----------------------------------------------------------------------------
+
+void OffroadMachine::run_frame(const MachineInputs& in) {
+    // Inputs, as the cabinet's switches and encoders present them for this frame.
+    in0_ = 0xff;
+    for (int p = 0; p < 3; ++p)
+        if (in.player[p].nitro) in0_ = std::uint8_t(in0_ & ~(0x10 << p));
+    in1_ = 0xff;
+    if (in.coin[0]) in1_ &= std::uint8_t(~0x08);
+    if (in.coin[1]) in1_ &= std::uint8_t(~0x04);
+    if (in.coin[2]) in1_ &= std::uint8_t(~0x02);
+    in3_base_ = in.service ? 0xf7 : 0xff;
+    for (int p = 0; p < 3; ++p) {
+        pedal_[p] = in.player[p].pedal;
+        dial_frac_[p] += in.player[p].dial_counts;
+        const int whole = int(dial_frac_[p]);
+        dial_frac_[p] -= float(whole);
+        dial_pos_[p] = std::uint8_t(dial_pos_[p] + whole);
+    }
+
+    for (int line = 0; line < kTotalLines; ++line) {
+        begin_line(line);
+        cycle_frac_ += kLineNumerator;
+        const std::uint64_t budget = cycle_frac_ / kLineDenominator;
+        cycle_frac_ %= kLineDenominator;
+        for (int k = 1; k <= kSlicesPerLine; ++k)
+            run_slice(line_start_cycle_ + budget * std::uint64_t(k) / kSlicesPerLine);
+        line_start_cycle_ += budget;
+        if (line < kVisibleLines) render_line(line);
+    }
+    ++frame_;
+}
+
+void OffroadMachine::begin_line(int line) {
+    line_ = line;
+    // INT on VA10: every 16 lines starting at 8, held until acknowledged.
+    if ((line & 15) == 8) master_.hold_irq();
+    if (line == kVblankStart) {
+        snapshot_palette();
+        if ((in1_ & 0x0e) != 0x0e) master_.set_nmi(true);  // coin NMI
+    }
+}
+
+void OffroadMachine::run_slice(std::uint64_t target) {
+    while (master_.cycles < target) master_.step();
+    while (slave_.cycles < target) slave_.step();
+    sound_->run_until(target);
+}
+
+void OffroadMachine::render_line(int line) {
+    std::uint16_t* dst = &fb_.pens[std::size_t(line) * FrameBuffer::kWidth];
+    const int char_bank = ((gfxbank_ >> 4) & 0x03) << 10;
+    const int prom_bank = ((gfxbank_ >> 3) & 1) << 13;
+    const int my = (line + yscroll_) & 0x7ff;
+    const int row = my >> 3;
+    const int ty = my & 7;
+    const int row_bits = ((row & 0x1f) << 8) | ((row & 0xe0) << 9);
+    const std::uint8_t* fg = &vram_[std::size_t(line) << 8];
+
+    for (int x = 0; x < FrameBuffer::kWidth; ++x) {
+        const int mx = (x + xscroll_) & 0x7ff;
+        const int idx = ((mx >> 3) & 0xff) | row_bits;
+        const std::uint8_t p = bg_prom_[std::size_t((prom_bank | idx) & 0x1ffff)];
+        const int tile = (p | ((idx >> 7) & 0x300) | char_bank) & 0xfff;
+        const int pen_bg = ((p >> 5) << 3) | tiles_[std::size_t(tile) * 64 + std::size_t(ty) * 8 + std::size_t(mx & 7)];
+        const std::uint8_t f = fg[x >> 1];
+        const int pen_fg = (x & 1) ? ((f & 0x0f) << 6) : ((f & 0xf0) << 2);
+        dst[x] = std::uint16_t((pen_bg & 0x3f) | pen_fg);
+    }
+}
+
+void OffroadMachine::snapshot_palette() {
+    for (int i = 0; i < 1024; ++i) fb_.palette[std::size_t(i)] = bgr233_to_xrgb(palette_ram_[std::size_t(i)]);
+}
+
+} // namespace offroad::leland

@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <filesystem>
 
 #include "core/machine_timing.h"
 
@@ -38,6 +39,11 @@ public:
     virtual void run_frame(const MachineInputs& in) = 0;
     virtual const FrameBuffer& frame() const = 0;
     virtual std::uint64_t frame_number() const = 0;
+
+    // Non-volatile memory (EEPROM, battery RAM) kept in the user's data folder.
+    // save_nvram only writes when something changed since the last save.
+    virtual void load_nvram(const std::filesystem::path& /*dir*/) {}
+    virtual void save_nvram(const std::filesystem::path& /*dir*/) {}
 };
 
 } // namespace offroad

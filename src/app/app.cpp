@@ -4,7 +4,7 @@
 #include <fstream>
 
 #include "core/paths.h"
-#include "machine/test_machine.h"
+#include "machine/leland/offroad_machine.h"
 
 namespace offroad {
 
@@ -32,6 +32,7 @@ constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 App::App() = default;
 
 App::~App() {
+    if (machine_) machine_->save_nvram(data_dir_);
     presenter_.reset();
     overlay_.reset();
     if (renderer_) SDL_DestroyRenderer(renderer_);
@@ -116,23 +117,14 @@ void App::load_romset_from(const std::filesystem::path& p) {
     report_ = rep;
     if (!rep.ok()) return;
 
+    if (machine_) machine_->save_nvram(data_dir_);
     romset_ = std::move(loaded);
     settings_.romset = path_to_utf8(std::filesystem::absolute(p));
     save();
-    install_eeprom_default();
-    machine_ = make_test_machine(romset_);
+    machine_ = std::make_unique<leland::OffroadMachine>(romset_);
+    machine_->load_nvram(data_dir_);
     clock_.reset();
     presenter_->submit(machine_->frame());
-}
-
-void App::install_eeprom_default() {
-    // The romset's EEPROM image is the factory default. Copy it once; the game's
-    // own writes then go to the data folder, never back into the user's files.
-    const auto dst = data_dir_ / "eeprom.bin";
-    std::error_code ec;
-    if (std::filesystem::exists(dst, ec)) return;
-    const auto& e = romset_.region(Region::Eeprom);
-    std::ofstream(dst, std::ios::binary).write(reinterpret_cast<const char*>(e.data()), std::streamsize(e.size()));
 }
 
 void SDLCALL App::on_dialog(void* self, const char* const* files, int) {
@@ -230,6 +222,12 @@ void App::tick() {
     for (int i = 0; i < steps; ++i) {
         machine_->run_frame(input_.sample_frame());
         presenter_->submit(machine_->frame());
+    }
+
+    // The game writes high scores and settings at its own pace; flush them every few seconds.
+    if (machine_ && now - nvram_saved_ns_ >= 3'000'000'000ull) {
+        machine_->save_nvram(data_dir_);
+        nvram_saved_ns_ = now;
     }
 
     stats_sim_frames_ += steps;

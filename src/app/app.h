@@ -33,7 +33,6 @@ private:
     void tick();
     void render();
     void save();
-    void install_eeprom_default();
 
     static void SDLCALL on_dialog(void* self, const char* const* files, int filter);
 
@@ -57,6 +56,7 @@ private:
     bool show_pads_ = false;
     Uint64 last_ns_ = 0;
     Uint64 view_toggled_ns_ = 0;
+    Uint64 nvram_saved_ns_ = 0;
 
     // stats
     Uint64 stats_start_ns_ = 0;

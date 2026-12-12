@@ -52,6 +52,9 @@ add_library(offroad_core STATIC
     src/core/romset.cpp
     src/core/sha1.cpp
     src/machine/test_machine.cpp
+    src/machine/leland/ay8910.cpp
+    src/machine/leland/eeprom_93c46.cpp
+    src/machine/leland/offroad_machine.cpp
 )
 target_include_directories(offroad_core PUBLIC src)
 target_link_libraries(offroad_core PUBLIC SDL3::SDL3 miniz)
@@ -88,6 +91,9 @@ if(OFFROAD_BUILD_TESTS)
     add_executable(offroad_tests tests/test_main.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
     add_test(NAME offroad_tests COMMAND offroad_tests)
+
+    add_executable(offroad-headless tools/headless.cpp)
+    target_link_libraries(offroad-headless PRIVATE offroad_core)
 
     # Z80 instruction exerciser (ZEXDOC/ZEXALL). The test programs are not in this
     # repository; set ZEX_DIR to a folder containing zexdoc.com / zexall.com.

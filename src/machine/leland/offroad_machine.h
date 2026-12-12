@@ -1,0 +1,140 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "core/romset.h"
+#include "cpu/z80/z80.h"
+#include "machine/leland/ay8910.h"
+#include "machine/leland/eeprom_93c46.h"
+#include "machine/leland/sound_board.h"
+#include "machine/machine.h"
+
+namespace offroad::leland {
+
+// Cinematronics/Leland "Redline"-class main board running Super Off-Road (rev 4).
+//
+// Hardware model (cross-checked against MAME's leland driver, BSD-3-Clause):
+//  - master and slave Z80 at 6 MHz, interleaved in 1/8-scanline slices
+//  - 256-line frame (240 visible), 424 pixel clocks per line at 14.318181 MHz / 2
+//  - master INT every 16 lines from line 8 (hold until acknowledged), coin NMI at vblank
+//  - 64 KB bitmap VRAM written through auto-incrementing ports, 2048x2048 ROM tilemap
+//    behind it, 1024-entry BGR233 palette
+//  - 93C46 EEPROM, 16 KB battery RAM, AY-8910 port A as graphics/DAC latch
+//  - three steering encoders, three analog pedals
+class OffroadMachine final : public Machine {
+public:
+    explicit OffroadMachine(const Romset& roms, std::unique_ptr<SoundBoard> sound = nullptr);
+
+    const char* name() const override { return "Super Off-Road (rev 4)"; }
+    void run_frame(const MachineInputs& in) override;
+    const FrameBuffer& frame() const override { return fb_; }
+    std::uint64_t frame_number() const override { return frame_; }
+
+    void reset();
+    void load_nvram(const std::filesystem::path& dir) override;
+    void save_nvram(const std::filesystem::path& dir) override;
+
+    // Non-volatile memory. Images use the romset's layouts.
+    void load_eeprom(const std::uint8_t* bytes128) { eeprom_.load_image(bytes128); }
+    void save_eeprom(std::uint8_t* bytes128) const { eeprom_.save_image(bytes128); }
+    void load_battery(const std::uint8_t* bytes, std::size_t n);
+    const std::vector<std::uint8_t>& battery() const { return battery_; }
+
+    // Debug / test access. io_trace sees every master I/O access (port, value, write).
+    void (*io_trace)(void* ctx, std::uint16_t pc, std::uint8_t port, std::uint8_t v, bool write) = nullptr;
+    void* io_trace_ctx = nullptr;
+    const z80::Cpu& master() const { return master_; }
+    const z80::Cpu& slave() const { return slave_; }
+    int vpos() const { return line_; }
+    const std::uint8_t* vram() const { return vram_.data(); }
+
+private:
+    struct VramPort {
+        std::uint16_t addr = 0;
+        std::uint8_t latch[2] = {0, 0};
+        bool buffer = false;
+    };
+
+    // memory maps
+    void update_master_bank();
+    void update_palette_view();
+    void set_slave_bank(std::uint8_t data);
+
+    // bus handlers
+    static std::uint8_t master_read(void* ctx, std::uint16_t a);
+    static void master_write(void* ctx, std::uint16_t a, std::uint8_t v);
+    static std::uint8_t master_in(void* ctx, std::uint16_t port);
+    static void master_out(void* ctx, std::uint16_t port, std::uint8_t v);
+    static std::uint8_t slave_read(void* ctx, std::uint16_t a);
+    static void slave_write(void* ctx, std::uint16_t a, std::uint8_t v);
+    static std::uint8_t slave_in(void* ctx, std::uint16_t port);
+    static void slave_out(void* ctx, std::uint16_t port, std::uint8_t v);
+
+    std::uint8_t input_r(int offset);
+    void output_w(int offset, std::uint8_t v);
+    void sound_port_w(std::uint8_t v);
+    std::uint8_t dial_value(int index, std::uint8_t new_input);
+    void video_addr_w(int offset, std::uint8_t v, int num);
+    std::uint8_t vram_port_r(int offset, int num);
+    void vram_port_w(int offset, std::uint8_t v, int num);
+
+    // per-line work
+    void begin_line(int line);
+    void run_slice(std::uint64_t target);
+    void render_line(int line);
+    void snapshot_palette();
+
+    // ROM
+    std::vector<std::uint8_t> master_rom_;   // 0x40000, rotated
+    std::vector<std::uint8_t> slave_rom_;    // 0x80000, rotated twice
+    std::vector<std::uint8_t> bg_prom_;      // 0x20000 tilemap
+    std::vector<std::uint8_t> tiles_;        // 4096 tiles x 64 pixels (0..7)
+
+    // RAM
+    std::array<std::uint8_t, 0x1000> master_ram_{};
+    std::array<std::uint8_t, 0x1000> slave_ram_{};
+    std::array<std::uint8_t, 0x400> palette_ram_{};
+    std::vector<std::uint8_t> battery_;      // 0x4000
+    std::vector<std::uint8_t> vram_;         // 0x10000
+    std::array<std::uint8_t, 256> zero_page_{};
+    std::array<std::uint8_t, 256> junk_page_{};
+
+    z80::Bus master_bus_, slave_bus_;
+    z80::Cpu master_, slave_;
+    Eeprom93C46 eeprom_;
+    Ay8910 ay_;
+    std::unique_ptr<SoundBoard> sound_;
+
+    // board state
+    std::uint8_t alt_bank_ = 0;
+    std::uint8_t top_board_bank_ = 0;
+    std::uint8_t sound_port_bank_ = 0;
+    std::uint8_t gfx_control_ = 0;
+    std::uint8_t gfxbank_ = 0;
+    std::uint8_t dac_control_ = 0;
+    std::uint8_t analog_result_ = 0xff;
+    bool palette_view_ = false;
+    std::uint16_t xscroll_ = 0, yscroll_ = 0;
+    VramPort vram_port_[2];
+    std::uint8_t dial_last_input_[3] = {};
+    std::uint8_t dial_last_result_[3] = {};
+    bool battery_dirty_ = false;
+
+    // inputs as the ports see them
+    std::uint8_t in0_ = 0xff, in1_ = 0xff, in3_base_ = 0xff;
+    std::uint8_t pedal_[3] = {};
+    std::uint8_t dial_pos_[3] = {};
+    float dial_frac_[3] = {};
+
+    // timing
+    int line_ = 0;
+    std::uint64_t cycle_frac_ = 0;     // remainder of xtal->Z80 cycle conversion
+    std::uint64_t line_start_cycle_ = 0;
+
+    FrameBuffer fb_;
+    std::uint64_t frame_ = 0;
+};
+
+} // namespace offroad::leland

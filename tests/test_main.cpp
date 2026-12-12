@@ -12,6 +12,8 @@
 #include "core/romset.h"
 #include "core/sha1.h"
 #include "core/sim_clock.h"
+#include "machine/leland/eeprom_93c46.h"
+#include "machine/leland/offroad_machine.h"
 #include "machine/test_machine.h"
 
 using namespace offroad;
@@ -241,12 +243,88 @@ static void test_z80_interrupts() {
     }
 }
 
+// --- 93C46: drive the serial protocol bit by bit, as the game does ----------------------
+namespace {
+struct EepromDriver {
+    leland::Eeprom93C46 e;
+    std::uint64_t t = 100;
+    void lines(int di, int clk, int cs) { e.write_lines(di, clk, cs, t); t += 50; }
+    void bit(int cs, int b) { lines(b, 0, cs); lines(b, 1, cs); lines(b, 0, cs); }
+    void command(int opcode, int addr) {   // start bit, 2-bit opcode, 6-bit address
+        lines(0, 0, 0); lines(0, 0, 1);
+        bit(1, 1);
+        bit(1, (opcode >> 1) & 1); bit(1, opcode & 1);
+        for (int i = 5; i >= 0; --i) bit(1, (addr >> i) & 1);
+    }
+    std::uint16_t read(int addr) {
+        command(2, addr);
+        std::uint16_t v = 0;
+        for (int i = 0; i < 16; ++i) { lines(0, 1, 1); v = std::uint16_t(v << 1 | e.read_do(t)); lines(0, 0, 1); }
+        lines(0, 0, 0);
+        return v;
+    }
+    void write(int addr, std::uint16_t v) {
+        command(1, addr);
+        for (int i = 15; i >= 0; --i) bit(1, (v >> i) & 1);
+        lines(0, 0, 0);
+    }
+};
+} // namespace
+
+static void test_eeprom() {
+    EepromDriver d;
+    std::uint8_t img[128];
+    for (int i = 0; i < 128; ++i) img[i] = std::uint8_t(i);
+    d.e.load_image(img);
+    d.e.reset();
+    CHECK(d.read(0) == 0x0001);
+    CHECK(d.read(5) == 0x0a0b);
+    d.write(5, 0xbeef);                       // locked after reset: ignored
+    CHECK(d.read(5) == 0x0a0b);
+    d.command(0, 0x30); d.lines(0, 0, 0);     // EWEN (unlock)
+    d.write(5, 0xbeef);
+    d.lines(0, 0, 1);
+    CHECK(d.e.read_do(d.t) == 0);             // busy right after the write
+    d.t += 20000;
+    CHECK(d.e.read_do(d.t) == 1);             // ready once the write cycle ends
+    d.lines(0, 0, 0);
+    CHECK(d.read(5) == 0xbeef);
+    CHECK(d.e.take_dirty());
+    std::uint8_t out[128];
+    d.e.save_image(out);
+    CHECK(out[10] == 0xbe && out[11] == 0xef);
+}
+
+static void test_leland_blank_romset() {
+    // Zeroed ROMs execute NOPs; the machine must still keep time and produce frames.
+    leland::OffroadMachine m(Romset::blank());
+    MachineInputs in;
+    for (int i = 0; i < 10; ++i) m.run_frame(in);
+    CHECK(m.frame_number() == 10);
+    // 10 frames of 6 MHz: 10 * 217088 * 6e6 / 14318181 cycles, within one line
+    const double expected = 10.0 * 217088.0 * 6e6 / 14318181.0;
+    CHECK(double(m.master().cycles) > expected - 400 && double(m.master().cycles) < expected + 400);
+    CHECK(double(m.slave().cycles) > expected - 400 && double(m.slave().cycles) < expected + 400);
+}
+
+// With a real romset: the game must boot to its title screen.
+static int boot_check(const Romset& r) {
+    leland::OffroadMachine m(r);
+    MachineInputs in;
+    for (int i = 0; i < 300; ++i) m.run_frame(in);
+    std::set<std::uint32_t> colours;
+    for (auto pen : m.frame().pens) colours.insert(m.frame().palette[pen & 0x3ff]);
+    std::printf("Boot check: %zu colours on screen after 300 frames\n", colours.size());
+    return colours.size() >= 8 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;
         auto rep = load_romset(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), &r);
         std::printf("%s", rep.details().c_str());
-        return rep.ok() ? 0 : 1;
+        if (!rep.ok()) return 1;
+        return boot_check(r);
     }
     test_sha1();
     test_crc32();
@@ -261,6 +339,8 @@ int main(int argc, char** argv) {
     test_settings_roundtrip();
     test_z80_timing();
     test_z80_interrupts();
+    test_eeprom();
+    test_leland_blank_romset();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }
