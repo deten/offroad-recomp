@@ -196,6 +196,32 @@ static void test_z80_timing() {
     }
 }
 
+static void test_z80_next_is_io() {
+    struct Case { std::initializer_list<std::uint8_t> code; bool io; };
+    const Case cases[] = {
+        {{0xdb, 0x10}, true},           // IN A,(n)
+        {{0xd3, 0x10}, true},           // OUT (n),A
+        {{0xed, 0x78}, true},           // IN A,(C)
+        {{0xed, 0x41}, true},           // OUT (C),B
+        {{0xed, 0x70}, true},           // IN (C)
+        {{0xed, 0xb3}, true},           // OTIR
+        {{0xed, 0xa2}, true},           // INI
+        {{0xed, 0xbb}, true},           // OTDR
+        {{0xdd, 0xd3, 0x10}, true},     // prefixed OUT
+        {{0xed, 0xb0}, false},          // LDIR
+        {{0xed, 0xa1}, false},          // CPI
+        {{0xed, 0x43, 0, 0}, false},    // LD (nn),BC
+        {{0x3e, 0xdb}, false},          // LD A,0xDB
+        {{0xdd, 0x7e, 0x00}, false},    // LD A,(IX+0)
+    };
+    for (const auto& k : cases) {
+        TestZ80 m;
+        m.load(0x100, k.code);
+        m.cpu.pc = 0x100;
+        CHECK(m.cpu.next_is_io() == k.io);
+    }
+}
+
 static void test_z80_interrupts() {
     {   // IM 1 + HOLD_LINE: taken once, 13 T-states, then released
         TestZ80 m;
@@ -416,6 +442,7 @@ int main(int argc, char** argv) {
     test_machine_runs();
     test_settings_roundtrip();
     test_z80_timing();
+    test_z80_next_is_io();
     test_z80_interrupts();
     test_eeprom();
     test_pit8254();

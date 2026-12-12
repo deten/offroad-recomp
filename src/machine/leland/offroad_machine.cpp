@@ -12,11 +12,6 @@ namespace offroad::leland {
 
 namespace {
 
-// The two Z80s run truly in parallel on the board and talk through video RAM, so the
-// interleave has to be fine. 64 slices per line is about 5.5 cycles (one instruction).
-// Coarser settings change the outcome of the game's inter-CPU handshakes and,
-// through them, which bonus items appear in a race.
-constexpr int kSlicesPerLine = 64;
 constexpr int kVisibleLines = timing::kScreenHeight;          // 240
 constexpr int kTotalLines = int(timing::kVTotal);             // 256
 constexpr int kVblankStart = kVisibleLines;
@@ -508,9 +503,8 @@ void OffroadMachine::run_frame(const MachineInputs& in) {
         cycle_frac_ += kLineNumerator;
         const std::uint64_t budget = cycle_frac_ / kLineDenominator;
         cycle_frac_ %= kLineDenominator;
-        for (int k = 1; k <= kSlicesPerLine; ++k)
-            run_slice(line_start_cycle_ + budget * std::uint64_t(k) / kSlicesPerLine);
         line_start_cycle_ += budget;
+        run_cpus(line_start_cycle_);
         if (line < kVisibleLines) render_line(line);
     }
     sound_->run_until(line_start_cycle_);
@@ -535,9 +529,25 @@ void OffroadMachine::begin_line(int line) {
     }
 }
 
-void OffroadMachine::run_slice(std::uint64_t target) {
-    while (master_.cycles < target) master_.step();
-    while (slave_.cycles < target) slave_.step();
+// The two Z80s run in parallel on the board and affect each other only through I/O:
+// the video RAM ports, the slave's reset/NMI/INT lines and the slave-halted input.
+// Each CPU runs freely up to its next I/O instruction, and the I/O instructions are
+// executed in time order (the master first on a tie). That gives the same result as
+// running both CPUs in lockstep one instruction at a time. The end of each scanline
+// is also a sync point, for rendering and the scanline interrupts.
+void OffroadMachine::run_cpus(std::uint64_t target) {
+    for (;;) {
+        while (master_.cycles < target && !master_.next_is_io()) master_.step();
+        const bool master_waiting = master_.cycles < target;
+        const std::uint64_t limit = master_waiting ? master_.cycles : target;
+        while (slave_.cycles < limit && !slave_.next_is_io()) slave_.step();
+        if (slave_.cycles < limit) {
+            slave_.step();  // the slave's I/O comes strictly before the master's
+            continue;
+        }
+        if (!master_waiting) break;
+        master_.step();     // the slave has caught up: run the master's I/O
+    }
     sound_->run_until(target);
 }
 

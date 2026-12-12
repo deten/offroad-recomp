@@ -167,6 +167,26 @@ int Cpu::take_interrupt() {
     }
 }
 
+bool Cpu::next_is_io() const {
+    if (reset_line || halted) return false;
+    bool known = true;
+    auto peek = [&](std::uint16_t a) -> std::uint8_t {
+        const std::uint8_t* p = bus->rd[a >> 8];
+        if (!p) { known = false; return 0; }
+        return p[a & 0xff];
+    };
+    std::uint16_t a = pc;
+    std::uint8_t op = peek(a);
+    for (int n = 0; known && (op == 0xdd || op == 0xfd) && n < 8; ++n) op = peek(++a);
+    if (!known) return true;
+    if (op == 0xdb || op == 0xd3) return true;             // IN A,(n) / OUT (n),A
+    if (op != 0xed) return false;
+    const std::uint8_t op2 = peek(std::uint16_t(a + 1));
+    if (!known) return true;
+    return (op2 & 0xc6) == 0x40                            // IN r,(C) / OUT (C),r
+        || (op2 & 0xe6) == 0xa2;                           // INI OUTI IND OUTD and repeats
+}
+
 int Cpu::step() {
     int t;
     if (reset_line) {

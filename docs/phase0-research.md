@@ -384,7 +384,7 @@ Purely visual or audio enhancements (shaders, scaling, mixer) stay Ranked. The *
 - Assists such as auto-gas (Casual).
 - Pause menu that freezes the emulated machine, so pausing works even though the arcade game itself can't pause.
 
-### 8.6 Home menu: Exit and Options
+### 8.5 Home menu: Exit and Options
 The arcade game has no menu of its own. Its "home" is the attract loop: title, hints, high scores and the demo race. We add one that looks like part of the game.
 
 - **Where:** while the attract loop runs with no credits in, two buttons sit on the title screen: **Options** and **Exit**. They are drawn with the game's own font and palette, read from the player's romset at runtime, so nothing from the game ships. Inserting a coin or pressing Start hides them and the game carries on as normal.
@@ -395,7 +395,22 @@ The arcade game has no menu of its own. Its "home" is the attract loop: title, h
 - **Original View** (F1 / L1) hides our overlays but never blocks the menu: the menu always draws on top.
 - Phase 3 builds the menu, the pause menu and the title-screen buttons, detecting the attract loop from its credit and game-state bytes. Phase 4's RAM map confirms those bytes, and phase 5 fills in the full graphics and audio pages.
 
-### 8.5 Longer-term (post-1.0)
+### 8.6 Game versions
+A player may own any of three versions of Super Off-Road. Any of them should be enough to play.
+
+| Version | What the player supplies | Hardware | Work |
+|---|---|---|---|
+| Arcade (rev 4, rev 3) | MAME `offroad` / `offroad3` romset | Leland | Rev 4 done; rev 3 needs its hashes added and a check |
+| Arcade Track-Pak | MAME `offroadt` / `offroadt2p` romset | Same Leland board | Detection, the driver differences MAME lists, its own RAM map |
+| SNES | Cartridge dump (`.sfc` / `.smc`, any region) | 65816 CPU, SNES PPU, SPC700 sound | New CPU cores, recompiler front end and renderer: about the size of phases 1–3 again |
+
+- **Detection:** by file hashes, as the romset check does now. SNES dumps with a 512-byte copier header are recognised by size. Unknown files are refused with a clear message.
+- **Choosing:** when more than one version is supplied, Options has a Game version page. Switching restarts into that version; it never happens mid-game. Each version keeps its own high scores, saves and settings overrides.
+- **Shared by all versions:** everything that doesn't depend on the game's code works on every version by construction. That covers graphics and audio options, Original View, save states, rewind, run-ahead, the menus, controls and Steam Input. New features must be written against the machine interface and the presentation layer, never against Leland specifics.
+- **Per version:** features driven by the game's RAM need that version's RAM map: achievements, rumble, rich presence and named audio sliders. Achievement sets per version need checking against how Recomp Achievements lists a game.
+- **Differences to respect:** the arcade versions have 3 players and a spinning wheel; the SNES version has 2 players and d-pad steering.
+
+### 8.7 Longer-term (post-1.0)
 - **Mod support:** the recompiled functions give hook points (RecompLauncher's manifest has a `mods` field).
 - **Online multiplayer:** rollback netplay is feasible because the runtime is deterministic and supports save states.
 - Optional RetroAchievements (§7.5).
@@ -438,11 +453,12 @@ How it works:
 | 0 | This research doc | §7–9 defined |
 | 1 | Skeleton: CMake + SDL3, romset verifier, `{data}` handling, Windows/Linux CI, gyro/trackpad prototype | Fixed-timestep simulation clock decoupled from display FPS; presentation-layer architecture (original frame → passes); Original/Enhanced switch on F1 / L1 — all from day one |
 | 2 | Interpreter build reaches attract mode and gameplay; MAME frame-by-frame comparison | Basic integer scaling and the Original View button working |
-| 3 | Static recompiler + interpreter fallback, verified against the interpreter | Save states (also enable run-ahead and rewind). Home menu: **Exit** and **Options** buttons on the title screen, pause menu, Options menu holding today's F-key settings (§8.6) |
-| 4 | Game research: RAM map, events, audio channel roles | RAM watcher, event list, rumble triggers, Recomp Achievements integration + drafting the list for review, leaderboards, rich presence, mixer sliders |
+| 3 | Static recompiler + interpreter fallback, verified against the interpreter | Save states (also enable run-ahead and rewind). Home menu: **Exit** and **Options** buttons on the title screen, pause menu, Options menu holding today's F-key settings (§8.5). **Exit test:** a full race driven by scripted inputs, recompiled vs interpreter identical; then a hands-on playtest |
+| 4 | Game research: RAM map, events, audio channel roles. **Track-Pak** support and the game-version picker (§8.6) | RAM watcher, event list, rumble triggers, Recomp Achievements integration + drafting the list for review, leaderboards, rich presence, mixer sliders |
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
-| 7+ | Post-1.0 | HD tile packs, slang shaders, mods, netplay, optional RetroAchievements |
+| 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
+| 8+ | Post-1.0 | HD tile packs, slang shaders, mods, netplay, optional RetroAchievements |
 
 ---
 

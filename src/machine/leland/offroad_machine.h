@@ -94,7 +94,7 @@ private:
 
     // per-line work
     void begin_line(int line);
-    void run_slice(std::uint64_t target);
+    void run_cpus(std::uint64_t target);
     void render_line(int line);
     void snapshot_palette();
 

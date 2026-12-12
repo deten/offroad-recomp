@@ -17,17 +17,23 @@ Start both from empty NVRAM so the EEPROM defaults are the same.
 
 ## What to expect
 
-MAME runs the three CPUs in turn, with slice lengths set by its timers. We use fixed
-slices of 1/64 of a scanline. The real board runs them in parallel. A difference in
-the game's inter-CPU handshakes is therefore not by itself a bug on either side.
+We run the two Z80s in exact instruction-level lockstep: each CPU runs up to its next
+I/O instruction and the I/O accesses happen in time order, which is byte-for-byte
+the same as stepping both CPUs one instruction at a time. MAME instead runs each CPU
+for a whole timeslice in turn, with slice lengths set by its timers, so one CPU can
+see the other's work early or late. The real board runs them in parallel. Where the
+game's inter-CPU handshakes depend on that ordering, MAME and we can legitimately
+differ, and neither is a reference for the real board.
 
 Result with MAME 0.289, 6000 frames from a cold start:
 
-- Palette, scroll and bank registers match on every frame.
-- Visible video RAM matches through the title, hints screen and the start of the demo
-  race, apart from 1–3 bytes for a single frame where one side sampled mid-draw.
-- Before frame 1849 the only game-RAM differences are working variables of the
-  drawing code during boot and the title screen, which agree again within a few frames.
-- Game RAM first differs persistently at frame 1849 (about 28 s): a sound command parameter off by
-  one, caused by when the master sees the sound board's reply. From there the demo race
-  differs in one bonus item on the track; the cars stay the same.
+- Visible video RAM, palette and scroll match through boot, the title and the hints
+  screen, apart from 1–3 bytes for a single frame where one side sampled mid-draw.
+- Game RAM first differs lastingly at frame 432: a counter in the master's mailbox
+  poll (E837) that depends on whether the slave's reply lands before the poll.
+- The demo race diverges a few seconds after it starts (frame ~1757); the race runs
+  normally on both sides.
+
+A finer comparison against MAME is not meaningful beyond this point. Changes to the
+CPU cores or the board are checked against our own interpreter instead, which is
+exact and deterministic.

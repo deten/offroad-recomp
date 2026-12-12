@@ -69,6 +69,10 @@ struct Cpu {
 
     // Execute one instruction (or accept one interrupt). Returns T-states.
     int step();
+    // True if the instruction at PC accesses I/O space (IN, OUT, INI/OUTI and their
+    // repeats). Schedulers use it to stop a CPU before an access another CPU may see.
+    // Code fetched through the read() callback cannot be peeked and counts as I/O.
+    bool next_is_io() const;
     // Execute until at least `budget` T-states have run. Returns T-states run.
     int run(int budget) {
         int done = 0;
