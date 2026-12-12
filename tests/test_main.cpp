@@ -15,6 +15,8 @@
 #include "recomp/tcc.h"
 #include "recomp/codemap.h"
 #include "recomp/z80_decode.h"
+#include "recomp/translate.h"
+#include <random>
 #include "core/config.h"
 #include "core/romset.h"
 #include "core/sha1.h"
@@ -269,6 +271,116 @@ static void test_codemap() {
     recomp::CodeKey k;
     CHECK(l.key_at(pages, 0x1005, &k) && k.offset == 0x2005);
     CHECK(!l.key_at(pages, 0x5000, &k));
+}
+
+// --- Translator: every instruction form, compiled, against the interpreter ---------------
+namespace {
+std::vector<std::vector<std::uint8_t>> all_forms() {
+    std::vector<std::vector<std::uint8_t>> forms;
+    for (int op = 0; op < 256; ++op) {
+        if (op == 0xcb || op == 0xed || op == 0xdd || op == 0xfd) continue;
+        forms.push_back({std::uint8_t(op)});
+        forms.push_back({0xdd, std::uint8_t(op)});
+        forms.push_back({0xfd, std::uint8_t(op)});
+    }
+    for (int op = 0; op < 256; ++op) {
+        forms.push_back({0xcb, std::uint8_t(op)});
+        forms.push_back({0xed, std::uint8_t(op)});
+        forms.push_back({0xdd, 0xcb, 0x05, std::uint8_t(op)});
+        forms.push_back({0xfd, 0xcb, 0xfb, std::uint8_t(op)});
+    }
+    return forms;
+}
+struct RandomZ80 {
+    std::vector<std::uint8_t> mem = std::vector<std::uint8_t>(0x10000);
+    z80::Bus bus;
+    z80::Cpu cpu;
+    explicit RandomZ80(std::uint32_t seed) {
+        std::mt19937 rng(seed);
+        for (auto& b : mem) b = std::uint8_t(rng());
+        bus.map_read(0, 0x10000, mem.data());
+        bus.map_write(0, 0x10000, mem.data());
+        bus.in = [](void*, std::uint16_t) -> std::uint8_t { return 0x5a; };
+        bus.out = [](void*, std::uint16_t, std::uint8_t) {};
+        cpu.bus = &bus;
+        std::uint8_t* regs[] = {&cpu.a, &cpu.f, &cpu.b, &cpu.c, &cpu.d, &cpu.e, &cpu.h, &cpu.l,
+                                &cpu.ixh, &cpu.ixl, &cpu.iyh, &cpu.iyl, &cpu.i, &cpu.r};
+        for (auto* r : regs) *r = std::uint8_t(rng());
+        cpu.sp = std::uint16_t(rng());
+        cpu.wz = std::uint16_t(rng());
+        cpu.af_ = std::uint16_t(rng()); cpu.bc_ = std::uint16_t(rng());
+        cpu.de_ = std::uint16_t(rng()); cpu.hl_ = std::uint16_t(rng());
+        cpu.iff1 = cpu.iff2 = std::uint8_t(rng() & 1);
+        cpu.im = std::uint8_t(rng() % 3);
+        cpu.cycles = 1000;
+    }
+};
+bool same_state(const RandomZ80& a, const RandomZ80& b) {
+    const z80::Cpu &x = a.cpu, &y = b.cpu;
+    return x.a == y.a && x.f == y.f && x.bc() == y.bc() && x.de() == y.de() && x.hl() == y.hl() && x.ix() == y.ix() &&
+           x.iy() == y.iy() && x.sp == y.sp && x.pc == y.pc && x.wz == y.wz && x.af_ == y.af_ && x.bc_ == y.bc_ &&
+           x.de_ == y.de_ && x.hl_ == y.hl_ && x.i == y.i && x.r == y.r && x.im == y.im && x.iff1 == y.iff1 &&
+           x.iff2 == y.iff2 && x.halted == y.halted && x.ei_shadow == y.ei_shadow && x.cycles == y.cycles &&
+           a.mem == b.mem;
+}
+} // namespace
+
+static void test_translator() {
+    recomp::Compiler cc;
+    if (!cc.load()) { std::printf("FAIL embedded compiler: %s\n", cc.error().c_str()); ++g_failures; return; }
+    const auto forms = all_forms();
+    const std::uint16_t at = 0x4000;
+    static recomp::Placement place{0, 0x4000, 0x4100, 0x4000};
+    std::vector<recomp::Insn> insns;
+    std::string src = recomp::z80_sem_source();
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+        std::uint8_t bytes[8] = {0, 0, 0, 0, 0x12, 0x34, 0x56, 0x78};
+        for (std::size_t k = 0; k < forms[i].size(); ++k) bytes[k] = forms[i][k];
+        for (std::size_t k = forms[i].size(); k < 4; ++k) bytes[k] = std::uint8_t(0x81 + 0x13 * k);  // operands
+        recomp::CodeUnit u;
+        u.place = &place;
+        u.insns.push_back(recomp::decode(bytes, at));
+        insns.push_back(u.insns.back());
+        src += recomp::translate_unit(u, "form" + std::to_string(i));
+    }
+    auto mod = cc.compile(src, {{"z80_sz", z80_sz}, {"z80_szp", z80_szp}});
+    if (!mod) { std::printf("FAIL compile: %.400s\n", cc.error().c_str()); ++g_failures; return; }
+
+    using Fn = int (*)(z80_regs*, std::uint32_t, std::uint64_t);
+    int bad = 0, ran = 0;
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+        auto fn = reinterpret_cast<Fn>(mod->symbol(("form" + std::to_string(i)).c_str()));
+        if (!fn) { ++bad; continue; }
+        for (std::uint32_t seed = 1; seed <= 12; ++seed) {
+            RandomZ80 a(seed * 7919u + std::uint32_t(i)), b(seed * 7919u + std::uint32_t(i));
+            for (std::size_t k = 0; k < 4; ++k) a.mem[at + k] = b.mem[at + k] = 0;
+            std::uint8_t bytes[4] = {0, 0, 0, 0};
+            for (std::size_t k = 0; k < forms[i].size(); ++k) bytes[k] = forms[i][k];
+            for (std::size_t k = forms[i].size(); k < 4; ++k) bytes[k] = std::uint8_t(0x81 + 0x13 * k);
+            for (std::size_t k = 0; k < 4; ++k) a.mem[at + k] = b.mem[at + k] = bytes[k];
+            a.cpu.pc = b.cpu.pc = at;
+            a.cpu.step();
+            // One instruction: the target is the next cycle, so a repeat stops after one round.
+            const int r = fn(&b.cpu, 0x4000, b.cpu.cycles + 1);
+            if (r == recomp::kExitIo || r == recomp::kExitStep) {
+                if (insns[i].io || insns[i].odd) break;
+                ++bad;
+                break;
+            }
+            ++ran;
+            if (r != recomp::kExitDispatch || !same_state(a, b)) {
+                if (bad < 8)
+                    std::printf("FAIL translate %02x %02x %02x %02x (seed %u): ret %d pc %04x/%04x cyc %llu/%llu f %02x/%02x\n",
+                                bytes[0], bytes[1], bytes[2], bytes[3], seed, r, a.cpu.pc, b.cpu.pc,
+                                static_cast<unsigned long long>(a.cpu.cycles), static_cast<unsigned long long>(b.cpu.cycles),
+                                a.cpu.f, b.cpu.f);
+                ++bad;
+                break;
+            }
+        }
+    }
+    CHECK(bad == 0);
+    CHECK(ran > 20000);
 }
 
 // --- Embedded compiler: z80_sem.h compiled by TinyCC must match the interpreter ------
@@ -705,6 +817,7 @@ int main(int argc, char** argv) {
     test_z80_decode();
     test_codemap();
     test_tcc_semantics();
+    test_translator();
     test_eeprom();
     test_pit8254();
     test_mixer();

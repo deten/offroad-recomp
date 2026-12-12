@@ -47,6 +47,9 @@ typedef struct z80_bus {
     void (*write)(void* ctx, uint16_t addr, uint8_t v);
     uint8_t (*in)(void* ctx, uint16_t port);
     void (*out)(void* ctx, uint16_t port, uint8_t v);
+    /* Counts writes that went to `write`: those may switch banks or worse, so recompiled
+     * code compares it to stop and let the dispatcher look again. */
+    uint32_t handler_writes;
 } z80_bus;
 
 /* Laid out widest first so every compiler agrees without padding rules mattering. */
@@ -73,7 +76,7 @@ static inline uint8_t z80_rd8(z80_regs* c, uint16_t a) {
 static inline void z80_wr8(z80_regs* c, uint16_t a, uint8_t v) {
     uint8_t* p = c->bus->wr[a >> 8];
     if (p) p[a & 0xff] = v;
-    else c->bus->write(c->bus->ctx, a, v);
+    else { c->bus->handler_writes++; c->bus->write(c->bus->ctx, a, v); }
 }
 static inline uint16_t z80_rd16(z80_regs* c, uint16_t a) {
     const uint8_t lo = z80_rd8(c, a);

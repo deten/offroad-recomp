@@ -66,6 +66,7 @@ add_library(offroad_core STATIC
     src/recomp/tcc.cpp
     src/recomp/z80_decode.cpp
     src/recomp/codemap.cpp
+    src/recomp/translate.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
 )
 add_custom_command(

@@ -95,15 +95,15 @@ Insn decode(const std::uint8_t* p, std::uint16_t pc) {
             if (q == 1 && pp == 0) in.flow = Flow::Ret;
             else if (q == 1 && pp == 2) in.flow = Flow::Indirect;
             break;
-        case 2: in.flow = Flow::CondJump; in.target = word(a); len += 2; break;
+        case 2: in.flow = Flow::CondJump; in.target = in.imm = word(a); len += 2; break;
         case 3:
-            if (y == 0) { in.flow = Flow::Jump; in.target = word(a); len += 2; }
+            if (y == 0) { in.flow = Flow::Jump; in.target = in.imm = word(a); len += 2; }
             else if (y == 2 || y == 3) { in.io = true; in.imm = a[0]; len += 1; }
             else if (y == 7) in.ei = true;
             break;
-        case 4: in.flow = Flow::CondCall; in.target = word(a); len += 2; break;
+        case 4: in.flow = Flow::CondCall; in.target = in.imm = word(a); len += 2; break;
         case 5:
-            if (q == 1 && pp == 0) { in.flow = Flow::Call; in.target = word(a); len += 2; }
+            if (q == 1 && pp == 0) { in.flow = Flow::Call; in.target = in.imm = word(a); len += 2; }
             break;
         case 6: in.imm = a[0]; len += 1; break;
         default: in.flow = Flow::Call; in.target = std::uint16_t(y * 8); break;
