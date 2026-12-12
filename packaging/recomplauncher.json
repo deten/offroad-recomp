@@ -123,6 +123,22 @@
       }
     },
     {
+      "id": "ui_scale",
+      "label": "Menu Size",
+      "group": "Display",
+      "help": "Size of the menus and messages, in percent.",
+      "slider": {
+        "key": "ui.scale",
+        "min": 75,
+        "max": 200,
+        "step": 25,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "ui.scale": "100"
+      }
+    },
+    {
       "id": "scale",
       "label": "Scaling",
       "group": "Enhanced View",
@@ -194,22 +210,100 @@
       "id": "filter",
       "label": "Pixel Filter",
       "group": "Enhanced View",
+      "help": "Sharp keeps pixels crisp and even at any size. Nearest is crisp but uneven when the size isn't a whole multiple. Smooth blurs.",
       "choices": [
         {
           "label": "Sharp",
           "set": {
-            "enhanced.linear_filter": "0"
+            "enhanced.filter": "sharp"
+          }
+        },
+        {
+          "label": "Nearest",
+          "set": {
+            "enhanced.filter": "nearest"
           }
         },
         {
           "label": "Smooth",
           "set": {
-            "enhanced.linear_filter": "1"
+            "enhanced.filter": "smooth"
           }
         }
       ],
       "defaults": {
-        "enhanced.linear_filter": "0"
+        "enhanced.filter": "sharp"
+      }
+    },
+    {
+      "id": "crt",
+      "label": "CRT Look",
+      "group": "Enhanced View",
+      "help": "An arcade monitor's colour stripes and soft scanlines.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "enhanced.crt": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "enhanced.crt": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "enhanced.crt": "0"
+      }
+    },
+    {
+      "id": "brightness",
+      "label": "Brightness",
+      "group": "Enhanced View",
+      "help": "Brighter or darker than the arcade's colours.",
+      "slider": {
+        "key": "enhanced.brightness",
+        "min": -50,
+        "max": 50,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "enhanced.brightness": "0"
+      }
+    },
+    {
+      "id": "contrast",
+      "label": "Contrast",
+      "group": "Enhanced View",
+      "help": "100 is the arcade's colours.",
+      "slider": {
+        "key": "enhanced.contrast",
+        "min": 50,
+        "max": 150,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "enhanced.contrast": "100"
+      }
+    },
+    {
+      "id": "saturation",
+      "label": "Colour",
+      "group": "Enhanced View",
+      "help": "Colour strength. 100 is the arcade's colours, 0 is black and white.",
+      "slider": {
+        "key": "enhanced.saturation",
+        "min": 0,
+        "max": 200,
+        "step": 10,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "enhanced.saturation": "100"
       }
     },
     {
@@ -291,6 +385,29 @@
       ],
       "defaults": {
         "play.run_ahead": "0"
+      }
+    },
+    {
+      "id": "pause_unfocused",
+      "label": "Pause in Background",
+      "group": "Gameplay",
+      "help": "Open the pause menu when the game loses focus: the Steam overlay, the Quick Access menu, alt-tab or sleep.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "play.pause_unfocused": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "play.pause_unfocused": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "play.pause_unfocused": "1"
       }
     },
     {

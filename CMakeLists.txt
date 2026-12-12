@@ -64,6 +64,7 @@ add_library(offroad_core STATIC
     src/machine/leland/eeprom_93c46.cpp
     src/machine/leland/offroad_machine.cpp
     src/machine/leland/offroad_ram.cpp
+    src/present/image_ops.cpp
     src/machine/leland/pit8254.cpp
     src/machine/leland/leland_sound.cpp
     src/audio/mixer.cpp

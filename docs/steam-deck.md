@@ -1,0 +1,40 @@
+# Steam Deck and Steam Machine
+
+Offroad Recomp is a Linux program, so it runs natively on SteamOS: no Proton. The usual way to play is through RecompLauncher, which installs and starts it; it can also be installed by hand from a release.
+
+## What the game does in Gaming Mode
+
+- **Fullscreen.** When Steam's Gaming Mode or Big Picture starts it (Steam sets `SteamTenfoot`), or RecompLauncher starts it in its own Big Picture mode, the game opens fullscreen.
+- **Everything works from the controller.** Start opens the pause menu: save states, Options and Exit. The menus never need a keyboard or mouse.
+- **Readable menus.** Text is at least 24 pixels tall at 1080p, as Valve recommends, and the Deck's 1280×800 screen gets the same proportion. Options > Display > Menu Size makes it bigger. A menu that wouldn't fit the screen shrinks to fit.
+- **Button names match the controller.** Menu hints say A and B, or Cross and Circle, for whichever controller was used last.
+- **Pauses in the background.** Opening the Steam overlay or the Quick Access menu, or putting the Deck to sleep, opens the pause menu, so a race doesn't carry on unseen. Turn this off under Options > Gameplay > Pause in Background.
+- **Exit returns you to where you started.** Exit saves high scores and settings, then closes, which brings back RecompLauncher (or Steam, if Steam started the game directly).
+
+## Controls and Steam Input
+
+When RecompLauncher is added to Steam as a non-Steam game, Steam Input is on for it and for the game it starts. The game then sees a standard controller.
+
+| Control | Default |
+|---|---|
+| Steer | Left stick |
+| Gas | Right trigger |
+| Nitro | A |
+| Rewind (hold) | Left trigger |
+| Original / Enhanced view | Left bumper |
+| Pause menu | Start (Menu) |
+
+That works with Steam's default gamepad layout and needs no setup.
+
+**Gyro or trackpad steering.** Steam Input doesn't pass the gyro and trackpads through to games. Pick one of these:
+
+1. **Keep Steam Input and let it turn motion into a stick.** In the controller settings for the shortcut, set the gyro to output "As Joystick" on the left stick, or the left trackpad to "Joystick". Leave the game's Steering setting on Stick.
+2. **Turn Steam Input off for the shortcut.** In the shortcut's controller settings, disable Steam Input. The game then reads the gyro and trackpads itself: choose Options > Controls > Steering > Gyro or Trackpad, and Options > Controls > Controller Test shows what arrives.
+
+**Three players.** Up to three controllers play at once. Options > Players shows who is which player. Select a player and press any button on the controller that should be that player, or use Left and Right to swap seats.
+
+**Rumble** follows each player's own truck: nitro, landings, wall hits, bumps, laps and wins. Set its strength in Options > Controls.
+
+## Performance
+
+The game is light: two Z80s run as recompiled native code, the sound board's 80186 is interpreted, and the picture is 320×240 scaled up. The CRT look is drawn on the processor at 960×720, once per game frame. The game runs at the arcade's 65.96 frames a second whatever the screen's rate; Frame Blending smooths motion on 60 Hz screens, and with VRR it isn't needed. It hasn't been measured on a Deck yet.

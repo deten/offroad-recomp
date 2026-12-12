@@ -137,6 +137,7 @@ bool App::init_video() {
     SDL_Log("Renderer: %s", SDL_GetRendererName(renderer_));
     presenter_ = std::make_unique<Presenter>(renderer_);
     overlay_ = std::make_unique<Overlay>(renderer_);
+    overlay_->set_ui_scale(float(settings_.ui_scale) / 100.0f);
     return true;
 }
 
@@ -423,30 +424,62 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::ControllerTest, {"Controller Test"}});
         v.push_back({Item::Exit, {"Exit Game"}});
     } else if (page_ == Page::Options) {
+        v.push_back({Item::ToDisplay, {"Display"}});
+        v.push_back({Item::ToSound, {"Sound"}});
+        v.push_back({Item::ToControls, {"Controls"}});
+        v.push_back({Item::ToPlayers, {"Players"}});
+        v.push_back({Item::ToGameplay, {"Gameplay"}});
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Display) {
         const auto& e = settings_.enhanced;
         static const char* scales[] = {"Integer", "Fit", "Stretch"};
-        const double sp = settings_.speed_percent;
-        const char* speed = sp == 100.0 ? "Arcade" : (sp > 60.0 && sp < 100.0) ? "60 Hz Lock" : "Half";
+        static const char* filters[] = {"Nearest", "Sharp", "Smooth"};
+        auto pct = [](int v) { return std::to_string(v) + "%"; };
         v.push_back({Item::View, {"View", settings_.original_view ? "Original" : "Enhanced", true}});
         v.push_back({Item::Scale, {"Scale (Enhanced)", scales[int(e.scale)], true}});
-        v.push_back({Item::Scanlines, {"Scanlines (Enhanced)", e.scanlines ? std::to_string(e.scanlines) + "%" : "Off", true}});
+        v.push_back({Item::Filter, {"Pixel Filter (Enhanced)", filters[int(e.filter)], true}});
+        v.push_back({Item::Crt, {"CRT Look (Enhanced)", on_off(e.crt), true}});
+        v.push_back({Item::Scanlines, {"Scanlines (Enhanced)", e.scanlines ? pct(e.scanlines) : "Off", true}});
+        v.push_back({Item::Brightness, {"Brightness (Enhanced)", (e.brightness > 0 ? "+" : "") + std::to_string(e.brightness), true}});
+        v.push_back({Item::Contrast, {"Contrast (Enhanced)", pct(e.contrast), true}});
+        v.push_back({Item::Saturation, {"Colour (Enhanced)", pct(e.saturation), true}});
         v.push_back({Item::Blend, {"Frame Blending (Enhanced)", on_off(e.frame_blend), true}});
-        v.push_back({Item::Filter, {"Smooth Filter (Enhanced)", on_off(e.linear_filter), true}});
         v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
         v.push_back({Item::Fullscreen, {"Fullscreen", on_off((SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0), true}});
-        v.push_back({Item::Speed, {"Game Speed", speed, true}});
-        v.push_back({Item::Rewind, {"Rewind (hold R / left trigger)", on_off(settings_.rewind), true}});
-        static const char* ahead[] = {"Off", "1 Frame", "2 Frames"};
-        v.push_back({Item::RunAhead, {"Run-Ahead", ahead[std::clamp(settings_.run_ahead, 0, 2)], true}});
+        v.push_back({Item::UiScale, {"Menu Size", pct(settings_.ui_scale), true}});
+        v.push_back({Item::Hud, {"Stats Overlay", on_off(settings_.show_hud), true}});
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Sound) {
         v.push_back({Item::Volume, {"Volume", settings_.volume ? std::to_string(settings_.volume) + "%" : "Muted", true}});
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Controls) {
         static const char* steer[] = {"Stick", "Gyro", "Trackpad"};
         v.push_back({Item::Steering, {"Steering", steer[int(settings_.steer_mode) % 3], true}});
         v.push_back({Item::SteerSens, {"Steering Sensitivity", std::to_string(settings_.steer_sensitivity) + "%", true}});
         v.push_back({Item::SteerInvert, {"Invert Gyro Steering", on_off(settings_.steer_invert), true}});
         v.push_back({Item::Rumble, {"Rumble", settings_.rumble ? std::to_string(settings_.rumble) + "%" : "Off", true}});
+        v.push_back({Item::ControllerTest, {"Controller Test"}});
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Players) {
+        const auto& pads = input_.pads();
+        for (int p = 0; p < 3; ++p) {
+            std::string who = p < int(pads.size()) ? pads[std::size_t(p)].name : "No controller";
+            if (p == 0) who += pads.empty() ? " (keyboard)" : " + keyboard";
+            if (input_.claiming_seat() == p) who = "Press a button...";
+            const Item seat = p == 0 ? Item::Seat1 : p == 1 ? Item::Seat2 : Item::Seat3;
+            v.push_back({seat, {"Player " + std::to_string(p + 1), who, true}});
+        }
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Gameplay) {
+        const double sp = settings_.speed_percent;
+        const char* speed = sp == 100.0 ? "Arcade" : (sp > 60.0 && sp < 100.0) ? "60 Hz Lock" : "Half";
+        v.push_back({Item::Speed, {"Game Speed", speed, true}});
+        v.push_back({Item::Rewind, {"Rewind (hold R / left trigger)", on_off(settings_.rewind), true}});
+        static const char* ahead[] = {"Off", "1 Frame", "2 Frames"};
+        v.push_back({Item::RunAhead, {"Run-Ahead", ahead[std::clamp(settings_.run_ahead, 0, 2)], true}});
+        v.push_back({Item::PauseUnfocused, {"Pause in Background", on_off(settings_.pause_unfocused), true}});
         if (report_ && report_->available.size() > 1)
             v.push_back({Item::GameVersion, {"Game Version (restarts)", game_set(romset_.version).title, true}});
-        v.push_back({Item::Hud, {"Stats Overlay", on_off(settings_.show_hud), true}});
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
     }
@@ -464,7 +497,14 @@ void App::menu_move(int dir) {
 }
 
 void App::menu_back() {
-    if (page_ == Page::Options && !options_from_title_) {
+    input_.claim_seat(-1);
+    if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
+        page_ == Page::Gameplay) {
+        // Back on the Options page, with the page just left selected.
+        menu_sel_ = page_ == Page::Display ? 0 : page_ == Page::Sound ? 1 : page_ == Page::Controls ? 2
+                  : page_ == Page::Players ? 3 : 4;
+        page_ = Page::Options;
+    } else if (page_ == Page::Options && !options_from_title_) {
         page_ = Page::Pause;
         menu_sel_ = 3;  // back on "Options"
     } else {
@@ -491,6 +531,19 @@ void App::menu_activate(int dir) {
         case Item::ControllerTest: if (dir == 0) { close_menu(); show_pads_ = true; } return;
         case Item::Exit: if (dir == 0) running_ = false; return;
         case Item::Back: if (dir == 0) menu_back(); return;
+        case Item::ToDisplay: if (dir == 0) { page_ = Page::Display; menu_sel_ = 0; } return;
+        case Item::ToSound: if (dir == 0) { page_ = Page::Sound; menu_sel_ = 0; } return;
+        case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
+        case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
+        case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; } return;
+        case Item::Seat1:
+        case Item::Seat2:
+        case Item::Seat3: {
+            const int seat = item == Item::Seat1 ? 0 : item == Item::Seat2 ? 1 : 2;
+            if (dir == 0) input_.claim_seat(seat);
+            else input_.swap_seats(seat, dir);
+            return;
+        }
         case Item::View: handle(Action::ToggleView); return;
         case Item::Scale:
             settings_.enhanced.scale = ScaleMode(cycle(int(settings_.enhanced.scale), 3));
@@ -503,7 +556,16 @@ void App::menu_activate(int dir) {
             break;
         }
         case Item::Blend: settings_.enhanced.frame_blend = !settings_.enhanced.frame_blend; break;
-        case Item::Filter: settings_.enhanced.linear_filter = !settings_.enhanced.linear_filter; break;
+        case Item::Filter: settings_.enhanced.filter = FilterMode(cycle(int(settings_.enhanced.filter), 3)); break;
+        case Item::Crt: settings_.enhanced.crt = !settings_.enhanced.crt; break;
+        case Item::Brightness: settings_.enhanced.brightness = std::clamp(settings_.enhanced.brightness + step * 5, -50, 50); break;
+        case Item::Contrast: settings_.enhanced.contrast = std::clamp(settings_.enhanced.contrast + step * 5, 50, 150); break;
+        case Item::Saturation: settings_.enhanced.saturation = std::clamp(settings_.enhanced.saturation + step * 10, 0, 200); break;
+        case Item::UiScale:
+            settings_.ui_scale = std::clamp(settings_.ui_scale + step * 25, 75, 200);
+            overlay_->set_ui_scale(float(settings_.ui_scale) / 100.0f);
+            break;
+        case Item::PauseUnfocused: settings_.pause_unfocused = !settings_.pause_unfocused; break;
         case Item::Vsync: handle(Action::ToggleVsync); return;
         case Item::Fullscreen: handle(Action::ToggleFullscreen); return;
         case Item::Speed: {
@@ -784,6 +846,11 @@ void App::tick() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_QUIT) running_ = false;
+        // The Steam overlay, the Deck's Quick Access menu, alt-tab, or the system going to
+        // sleep: stop the race behind the pause menu rather than play on unseen.
+        else if ((e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) &&
+                 settings_.pause_unfocused && machine_ && page_ == Page::Closed && !ui_script_active())
+            open_menu(Page::Pause);
         else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) load_romset_from(path_from_utf8(e.drop.data));
         input_.handle_event(e, &actions);
         handle_mouse(e);
@@ -926,9 +993,11 @@ void App::render() {
     if (page_ != Page::Closed) {
         std::vector<MenuLine> lines;
         for (auto& it : menu_items()) lines.push_back(it.second);
-        const bool pause = page_ == Page::Pause;
-        menu_rects_ = overlay_->menu(pause ? "PAUSED" : "OPTIONS", lines, menu_sel_,
-                                     "Enter/A select   Left/Right change   Esc/Start close");
+        static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY"};
+        const auto b = input_.button_names();
+        std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
+        if (page_ == Page::Players) hint = b.confirm + " then press any button on that player's controller   Left/Right swap   " + b.back + " back";
+        menu_rects_ = overlay_->menu(titles[int(page_)], lines, menu_sel_, hint);
     } else {
         menu_rects_.clear();
     }

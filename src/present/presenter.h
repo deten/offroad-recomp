@@ -1,6 +1,8 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <array>
+#include <cstdint>
 #include <vector>
 
 #include "core/config.h"
@@ -30,13 +32,29 @@ public:
     SDL_FRect game_rect() const { return last_rect_; }
 
 private:
+    // One kept frame: its pens and palette, and the textures made from it so far.
+    struct Slot {
+        std::vector<std::uint16_t> pens;
+        std::array<std::uint32_t, 1024> palette{};
+        std::uint64_t serial = 0;        // which submit() this is
+        std::uint64_t built_serial = 0;  // what the textures were made from...
+        std::uint64_t built_key = 0;     // ...with which settings
+        SDL_Texture* tex = nullptr;      // 320x240
+        SDL_Texture* crt = nullptr;      // 960x720, made when the CRT look is on
+    };
     SDL_FRect compute_rect(ScaleMode mode, int out_w, int out_h) const;
+    void build(Slot& slot, const PresentSettings& s);
+    // Draws `src` into dst with the filter: for Sharp, scaled up whole into a target first.
+    void blit(SDL_Texture* src, int src_w, int src_h, const SDL_FRect& dst, FilterMode f, float alpha);
 
     SDL_Renderer* r_;
-    SDL_Texture* tex_[2] = {nullptr, nullptr};  // [cur], [prev]
+    Slot slot_[2];
     int cur_ = 0;
-    bool have_prev_ = false;
-    std::vector<std::uint32_t> staging_;
+    std::uint64_t serial_ = 0;
+    std::vector<std::uint32_t> pixels_, crt_pixels_;
+    SDL_Texture* sharp_[2] = {nullptr, nullptr};  // whole-number upscales for Sharp, per slot
+    int sharp_w_[2] = {0, 0}, sharp_h_[2] = {0, 0};
+    int sharp_next_ = 0;
     std::vector<SDL_FRect> scanline_rects_;
     SDL_FRect last_rect_{};
 };

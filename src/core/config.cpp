@@ -17,6 +17,15 @@ const char* scale_mode_name(ScaleMode m) {
     return "integer";
 }
 
+const char* filter_mode_name(FilterMode m) {
+    switch (m) {
+        case FilterMode::Nearest: return "nearest";
+        case FilterMode::Sharp: return "sharp";
+        case FilterMode::Smooth: return "smooth";
+    }
+    return "nearest";
+}
+
 const char* steer_mode_name(SteerMode m) {
     switch (m) {
         case SteerMode::Stick: return "stick";
@@ -96,7 +105,18 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("speed_percent")) s->speed_percent = parse_double(*v, s->speed_percent, 10.0, 400.0);
     if (auto v = get("show_hud")) s->show_hud = parse_bool(*v, s->show_hud);
     if (auto v = get("enhanced.scale")) s->enhanced.scale = parse_scale(*v, s->enhanced.scale);
-    if (auto v = get("enhanced.linear_filter")) s->enhanced.linear_filter = parse_bool(*v, s->enhanced.linear_filter);
+    // Older files had an on/off smooth filter.
+    if (auto v = get("enhanced.linear_filter")) s->enhanced.filter = parse_bool(*v, false) ? FilterMode::Smooth : FilterMode::Nearest;
+    if (auto v = get("enhanced.filter")) {
+        for (FilterMode m : {FilterMode::Nearest, FilterMode::Sharp, FilterMode::Smooth})
+            if (*v == filter_mode_name(m)) s->enhanced.filter = m;
+    }
+    if (auto v = get("enhanced.crt")) s->enhanced.crt = parse_bool(*v, s->enhanced.crt);
+    if (auto v = get("enhanced.brightness")) s->enhanced.brightness = parse_int(*v, s->enhanced.brightness, -50, 50);
+    if (auto v = get("enhanced.contrast")) s->enhanced.contrast = parse_int(*v, s->enhanced.contrast, 50, 150);
+    if (auto v = get("enhanced.saturation")) s->enhanced.saturation = parse_int(*v, s->enhanced.saturation, 0, 200);
+    if (auto v = get("ui.scale")) s->ui_scale = parse_int(*v, s->ui_scale, 75, 200);
+    if (auto v = get("play.pause_unfocused")) s->pause_unfocused = parse_bool(*v, s->pause_unfocused);
     if (auto v = get("enhanced.scanlines")) s->enhanced.scanlines = parse_int(*v, s->enhanced.scanlines, 0, 100);
     if (auto v = get("enhanced.frame_blend")) s->enhanced.frame_blend = parse_bool(*v, s->enhanced.frame_blend);
     if (auto v = get("steer.mode")) s->steer_mode = parse_steer(*v, s->steer_mode);
@@ -125,7 +145,13 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "speed_percent = " << s.speed_percent << "\n"
           << "show_hud = " << (s.show_hud ? 1 : 0) << "\n"
           << "enhanced.scale = " << scale_mode_name(s.enhanced.scale) << "\n"
-          << "enhanced.linear_filter = " << (s.enhanced.linear_filter ? 1 : 0) << "\n"
+          << "enhanced.filter = " << filter_mode_name(s.enhanced.filter) << "\n"
+          << "enhanced.crt = " << (s.enhanced.crt ? 1 : 0) << "\n"
+          << "enhanced.brightness = " << s.enhanced.brightness << "\n"
+          << "enhanced.contrast = " << s.enhanced.contrast << "\n"
+          << "enhanced.saturation = " << s.enhanced.saturation << "\n"
+          << "ui.scale = " << s.ui_scale << "\n"
+          << "play.pause_unfocused = " << (s.pause_unfocused ? 1 : 0) << "\n"
           << "enhanced.scanlines = " << s.enhanced.scanlines << "\n"
           << "enhanced.frame_blend = " << (s.enhanced.frame_blend ? 1 : 0) << "\n"
           << "steer.mode = " << steer_mode_name(s.steer_mode) << "\n"

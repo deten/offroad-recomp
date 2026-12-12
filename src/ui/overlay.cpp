@@ -22,11 +22,11 @@ float Overlay::text_scale() const {
     int w = 0, h = 0;
     SDL_GetCurrentRenderOutputSize(r_, &w, &h);
     // Steam Deck/Machine guidance: text at least 24 px at 1080p -> 3x the 8 px font.
-    return std::max(2.0f, float(h) / 360.0f);
+    return std::max(2.0f, float(h) / 360.0f) * ui_scale_;
 }
 
 void Overlay::text(float x, float y, const std::string& s, SDL_Color c) {
-    const float k = text_scale();
+    const float k = fit_scale_ > 0 ? fit_scale_ : text_scale();
     SDL_SetRenderScale(r_, k, k);
     SDL_SetRenderDrawColor(r_, c.r, c.g, c.b, c.a);
     SDL_RenderDebugText(r_, x / k, y / k, s.c_str());
@@ -65,7 +65,7 @@ void Overlay::hud(const HudStats& s) {
     };
     if (s.active)
         lines.push_back(fmt("        scale %s  filter %s  scanlines %d  blend %s", scale_mode_name(s.active->scale),
-                            s.active->linear_filter ? "linear" : "nearest", s.active->scanlines,
+                            filter_mode_name(s.active->filter), s.active->scanlines,
                             s.active->frame_blend ? "on" : "off"));
     lines.push_back(fmt("Steer   %s", steer_mode_name(s.steer)));
     lines.push_back(fmt("Machine %s", s.machine));
@@ -116,14 +116,32 @@ std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
     panel(0, 0, float(ow), float(oh), 120);  // dim the paused game
 
-    const float k = text_scale(), g = kGlyph * k, lh = g * 1.8f;
     std::size_t label_w = title.size(), value_w = 0;
     for (const auto& l : lines) {
         label_w = std::max(label_w, l.label.size());
         value_w = std::max(value_w, l.value.size() + (l.adjustable ? 4 : 0));
     }
-    const float w = float(std::max(label_w + value_w + 6, footer.size() + 4)) * g;
-    const float h = lh * float(lines.size()) + g * 6 + (footer.empty() ? 0 : lh);
+    const std::size_t cols = std::max<std::size_t>(label_w + value_w + 6, 40);
+    // The footer's hints (separated by three spaces) wrap to the menu's width.
+    std::vector<std::string> foot;
+    for (std::size_t pos = 0; pos < footer.size();) {
+        std::size_t end = footer.find("   ", pos);
+        const std::string part = footer.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+        if (!foot.empty() && foot.back().size() + 3 + part.size() + 4 <= cols) foot.back() += "   " + part;
+        else foot.push_back(part);
+        pos = end == std::string::npos ? footer.size() : end + 3;
+    }
+    std::size_t foot_w = 0;
+    for (const auto& f : foot) foot_w = std::max(foot_w, f.size() + 4);
+    const float rows = 1.8f * float(lines.size() + foot.size()) + 6.0f;
+    float k = text_scale();
+    // Keep the whole menu on screen: shrink the text if it would not fit.
+    const float need_w = float(std::max(cols, foot_w)) * kGlyph * k, need_h = rows * kGlyph * k;
+    k *= std::min({1.0f, float(ow) * 0.96f / need_w, float(oh) * 0.96f / need_h});
+    fit_scale_ = k;
+    const float g = kGlyph * k, lh = g * 1.8f;
+    const float w = float(std::max(cols, foot_w)) * g;
+    const float h = lh * float(lines.size() + foot.size()) + g * 6;
     const float x = (float(ow) - w) / 2, y = (float(oh) - h) / 2;
     panel(x, y, w, h, 230);
     SDL_SetRenderDrawColor(r_, 255, 210, 31, 255);
@@ -151,7 +169,11 @@ std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector
         }
         ly += lh;
     }
-    if (!footer.empty()) text(x + g * 2, ly + g * 0.6f, footer, {150, 155, 190, 255});
+    for (const auto& f : foot) {
+        text(x + g * 2, ly + g * 0.6f, f, {150, 155, 190, 255});
+        ly += lh;
+    }
+    fit_scale_ = 0;
     return rects;
 }
 

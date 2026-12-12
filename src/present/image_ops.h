@@ -1,0 +1,21 @@
+#pragma once
+// Pixel work for the presenter that needs no GPU: colour adjustment of the palette and the
+// CRT look. Kept apart from SDL so the tests can check it.
+#include <cstdint>
+#include <vector>
+
+#include "core/config.h"
+
+namespace offroad {
+
+// Brightness, contrast and saturation applied to one 0x00RRGGBB colour.
+std::uint32_t adjust_colour(std::uint32_t xrgb, const PresentSettings& s);
+
+// The CRT look at 3x: every source pixel becomes 3x3. Columns take the red, green and blue
+// stripes of an aperture grille; the third row of each line is the gap between scanlines,
+// darkened by `scanlines` (0..100) and lit a little by the lines either side. The mask fades
+// as a pixel gets brighter overall, the way a glowing phosphor spreads, so white stays white.
+constexpr int kCrtScale = 3;
+void crt_expand(const std::uint32_t* src, int w, int h, int scanlines, std::uint32_t* dst);
+
+} // namespace offroad

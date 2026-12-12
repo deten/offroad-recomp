@@ -96,6 +96,19 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
         case SDL_EVENT_GAMEPAD_REMOVED: remove_pad(e.gdevice.which); break;
 
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            last_pad_ = e.gbutton.which;
+            if (claiming_ >= 0) {
+                // Seat claim: move this pad to the chosen seat, swapping with whoever had it.
+                auto it = std::find_if(pads_.begin(), pads_.end(), [&](const PadInfo& p) { return p.id == e.gbutton.which; });
+                if (it != pads_.end()) {
+                    const std::size_t from = std::size_t(it - pads_.begin());
+                    const std::size_t to = std::min(std::size_t(claiming_), pads_.size() - 1);
+                    std::swap(pads_[from], pads_[to]);
+                    SDL_Log("Controller %s is now player %d", pads_[to].name.c_str(), int(to) + 1);
+                }
+                claiming_ = -1;
+                break;
+            }
             switch (e.gbutton.button) {
                 case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: actions->push_back(Action::ToggleView); break;
                 case SDL_GAMEPAD_BUTTON_START: actions->push_back(Action::Menu); break;
@@ -155,6 +168,8 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
 
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
+            last_pad_ = 0;
+            if (claiming_ >= 0 && e.key.key == SDLK_ESCAPE) { claiming_ = -1; break; }
             switch (e.key.key) {
                 case SDLK_F1: actions->push_back(Action::ToggleView); break;
                 case SDLK_F2: actions->push_back(Action::ToggleHud); break;
@@ -181,6 +196,35 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
             break;
         default: break;
     }
+}
+
+void Input::swap_seats(int player, int dir) {
+    const int other = player + dir;
+    if (player < 0 || other < 0 || player >= int(pads_.size()) || other >= int(pads_.size())) return;
+    std::swap(pads_[std::size_t(player)], pads_[std::size_t(other)]);
+}
+
+Input::ButtonNames Input::button_names() const {
+    const PadInfo* p = nullptr;
+    for (const auto& pi : pads_)
+        if (pi.id == last_pad_) p = &pi;
+    if (!p) return {"Enter", "Backspace", "Esc"};
+    auto label = [&](SDL_GamepadButton b) -> std::string {
+        switch (SDL_GetGamepadButtonLabel(p->pad, b)) {
+            case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+            case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+            case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+            case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+            case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
+            case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
+            case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
+            case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
+            default: return b == SDL_GAMEPAD_BUTTON_SOUTH ? "A" : "B";
+        }
+    };
+    const SDL_GamepadType t = SDL_GetGamepadType(p->pad);
+    const bool ps = t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5;
+    return {label(SDL_GAMEPAD_BUTTON_SOUTH), label(SDL_GAMEPAD_BUTTON_EAST), ps ? "Options" : "Start"};
 }
 
 void Input::begin_frames(int n) {

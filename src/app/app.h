@@ -58,10 +58,13 @@ private:
     void on_game_event(const leland::GameEvent& e);
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
-                      View, Scale, Scanlines, Blend, Filter, Vsync, Fullscreen, Speed, Volume,
-                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, GameVersion, Hud, Recompile, Back };
+                      ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay,
+                      View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
+                      Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
+                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
+                      GameVersion, Hud, Recompile, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -82,6 +85,7 @@ private:
     // rewind=N (held for N displayed frames), click=X/Y
     // (render pixels), shot=FILE.bmp. Frames count displayed frames.
     void run_ui_script(std::vector<Action>& actions);
+    bool ui_script_active() const { return !ui_script_.empty(); }
     void ui_script_shot();
     struct UiStep { long frame; std::string what; };
     std::vector<UiStep> ui_script_;

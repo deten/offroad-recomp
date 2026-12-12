@@ -5,18 +5,27 @@
 namespace offroad {
 
 enum class ScaleMode { Integer, Fit, Stretch };
+// Nearest: hard pixels. Sharp: pixels scaled up whole first, then smoothed only at their
+// edges, so any size stays crisp without uneven pixels. Smooth: plain bilinear.
+enum class FilterMode { Nearest, Sharp, Smooth };
 enum class SteerMode { Stick, Gyro, Trackpad };
 
 const char* scale_mode_name(ScaleMode m);
+const char* filter_mode_name(FilterMode m);
 const char* steer_mode_name(SteerMode m);
 
 // How the original 320x240 frame is turned into what's on screen.
 // Presentation only: nothing here can change the game.
 struct PresentSettings {
     ScaleMode scale = ScaleMode::Integer;
-    bool linear_filter = false;
+    FilterMode filter = FilterMode::Nearest;
     int scanlines = 0;          // 0..100 strength
     bool frame_blend = false;   // blend the last two emulated frames (smoother on 60 Hz, ~1 frame latency)
+    bool crt = false;           // CRT look: aperture-grille mask, with soft scanlines of the strength above
+    int brightness = 0;         // -50..50
+    int contrast = 100;         // 50..150 percent
+    int saturation = 100;       // 0..200 percent
+    bool neutral_colour() const { return brightness == 0 && contrast == 100 && saturation == 100; }
 
     // The built-in, read-only "Original View" profile: what the arcade showed.
     static PresentSettings original() { return {}; }
@@ -31,7 +40,9 @@ struct Settings {
     double speed_percent = 100.0;       // game speed; anything but 100 is "Casual" for achievements
     bool show_hud = false;
 
-    PresentSettings enhanced{ScaleMode::Fit, false, 35, false};
+    PresentSettings enhanced{ScaleMode::Fit, FilterMode::Sharp, 35, false};
+    int ui_scale = 100;                 // menus and text, 75..200 percent
+    bool pause_unfocused = true;        // open the pause menu when the window loses focus (Steam overlay, alt-tab)
 
     SteerMode steer_mode = SteerMode::Stick;
     int steer_sensitivity = 100;        // percent

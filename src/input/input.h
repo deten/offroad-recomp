@@ -71,12 +71,26 @@ public:
 
     const std::vector<PadInfo>& pads() const { return pads_; }
 
+    // Seats: pad n plays player n+1. Swap a player's pad with the next or previous seat's.
+    void swap_seats(int player, int dir);
+    // The next controller to press a button takes this seat (-1: cancel). That press does
+    // nothing else.
+    void claim_seat(int player) { claiming_ = player; }
+    int claiming_seat() const { return claiming_; }
+
+    // Names for the confirm, back and menu buttons, for the device used last: keys after
+    // the keyboard, or the face-button labels of the controller (A/B, Cross/Circle...).
+    struct ButtonNames { std::string confirm, back, menu; };
+    ButtonNames button_names() const;
+
 private:
     PadInfo* find(SDL_JoystickID id);
     void add_pad(SDL_JoystickID id);
     void remove_pad(SDL_JoystickID id);
 
     std::vector<PadInfo> pads_;  // index = player (first 3 pads play)
+    int claiming_ = -1;
+    SDL_JoystickID last_pad_ = 0;  // 0: the keyboard was used last
     SteerMode steer_mode_ = SteerMode::Stick;
     float sensitivity_ = 1.0f;
     bool invert_gyro_ = false;

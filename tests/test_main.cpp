@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <utility>
@@ -31,6 +32,7 @@
 #include "machine/leland/offroad_machine.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
+#include "present/image_ops.h"
 
 using namespace offroad;
 
@@ -155,6 +157,14 @@ static void test_settings_roundtrip() {
     a.enhanced.scale = ScaleMode::Stretch;
     a.enhanced.scanlines = 70;
     a.steer_mode = SteerMode::Gyro;
+    a.enhanced.filter = FilterMode::Sharp;
+    a.enhanced.crt = true;
+    a.enhanced.brightness = -15;
+    a.enhanced.contrast = 120;
+    a.enhanced.saturation = 0;
+    a.ui_scale = 150;
+    a.pause_unfocused = false;
+    a.game_version = "offroad3";
     CHECK(save_settings(file, a));
     Settings b;
     CHECK(load_settings(file, &b));
@@ -168,7 +178,45 @@ static void test_settings_roundtrip() {
     CHECK(b.rewind == a.rewind);
     CHECK(b.run_ahead == 2);
     CHECK(b.rumble == 40);
+    CHECK(b.enhanced.filter == FilterMode::Sharp && b.enhanced.crt);
+    CHECK(b.enhanced.brightness == -15 && b.enhanced.contrast == 120 && b.enhanced.saturation == 0);
+    CHECK(b.ui_scale == 150 && !b.pause_unfocused && b.game_version == "offroad3");
+    // An older file with the on/off smooth filter.
+    {
+        std::ofstream f(file, std::ios::trunc);
+        f << "enhanced.linear_filter = 1\n";
+    }
+    Settings c;
+    CHECK(load_settings(file, &c) && c.enhanced.filter == FilterMode::Smooth);
     std::filesystem::remove(file);
+}
+
+static void test_image_ops() {
+    PresentSettings s;
+    for (std::uint32_t c : {0x000000u, 0xffffffu, 0x123456u, 0xff8000u}) CHECK(adjust_colour(c, s) == c);  // neutral
+    s.saturation = 0;
+    const std::uint32_t grey = adjust_colour(0xff0000u, s);
+    CHECK(((grey >> 16) & 0xff) == ((grey >> 8) & 0xff) && ((grey >> 8) & 0xff) == (grey & 0xff));
+    s = PresentSettings{};
+    s.brightness = 50;
+    CHECK(adjust_colour(0x000000u, s) == 0x7f7f7fu || adjust_colour(0x000000u, s) == 0x808080u);
+    CHECK(adjust_colour(0xffffffu, s) == 0xffffffu);  // clamps
+
+    // CRT: black stays black; white keeps every stripe bright; red lights only its own stripe fully.
+    const std::uint32_t src[4] = {0x000000u, 0xffffffu, 0xff0000u, 0xffffffu};
+    std::vector<std::uint32_t> dst(std::size_t(2 * 2) * kCrtScale * kCrtScale);
+    crt_expand(src, 2, 2, 0, dst.data());
+    const int dw = 2 * kCrtScale;
+    for (int c = 0; c < kCrtScale; ++c) CHECK(dst[std::size_t(c)] == 0);
+    for (int c = 0; c < kCrtScale; ++c) CHECK((dst[std::size_t(kCrtScale + c)] & 0xff) >= 0xe0 && ((dst[std::size_t(kCrtScale + c)] >> 16) & 0xff) >= 0xe0);
+    const std::uint32_t red_row = std::size_t(kCrtScale) * std::size_t(dw);  // row 3: source row 1, red pixel
+    CHECK(dst[red_row] == 0xff0000u);
+    CHECK(((dst[red_row + 1] >> 16) & 0xff) < 0xff);
+    // Scanlines darken the gap row and nothing else.
+    std::vector<std::uint32_t> lines(dst.size());
+    crt_expand(src, 2, 2, 100, lines.data());
+    CHECK(lines[std::size_t(dw) + kCrtScale] == dst[std::size_t(dw) + kCrtScale]);
+    CHECK((lines[std::size_t(2 * dw) + kCrtScale] & 0xff) < (dst[std::size_t(2 * dw) + kCrtScale] & 0xff));
 }
 
 // --- Z80: timing and interrupts (ZEXDOC/ZEXALL cover results and flags) -------------
@@ -1082,6 +1130,7 @@ int main(int argc, char** argv) {
     test_bgr233();
     test_machine_runs();
     test_settings_roundtrip();
+    test_image_ops();
     test_z80_timing();
     test_args();
     test_z80_next_is_io();

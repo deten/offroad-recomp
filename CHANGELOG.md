@@ -10,6 +10,14 @@ Notable changes, newest first.
 - Other arcade versions: MAME's rev 3 (offroad3), Track-Pak (offroadt) and two-player Track-Pak (offroadt2p) sets are recognised and run with their board differences, each keeping its own saves; with more than one in the romset folder, Options has a Game Version choice. Untested until someone runs them with those romsets
 - Split and merged MAME romsets: clone zips are read together with the parent zip next to them
 - Recomp Achievements: the library is built in, sending events, a prize-money leaderboard and rich presence to RecompLauncher; the list (docs/achievements.md, packaging/achievements.json) is a draft for review
+- Options split into Display, Sound, Controls, Players and Gameplay pages
+- CRT Look: an arcade monitor's colour stripes with soft scanlines; Brightness, Contrast and Colour controls
+- Sharp pixel filter, now the default: crisp pixels that stay even at any window size (Nearest and Smooth remain)
+- Menu Size setting; menus that would not fit the screen shrink to fit, and hints wrap
+- Players page: pick which controller is player 1, 2 or 3 by pressing a button on it, or swap seats
+- Menu hints name the buttons of the controller in use (A/B, Cross/Circle) or the keys
+- Pause in Background: the pause menu opens when the game loses focus (Steam overlay, Quick Access menu, alt-tab, sleep)
+- Steam Deck and Steam Machine guide: docs/steam-deck.md
 
 ## [0.2.0-beta.1] - 2026-12-12
 

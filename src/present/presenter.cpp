@@ -3,32 +3,64 @@
 #include <algorithm>
 #include <cmath>
 
+#include "present/image_ops.h"
+
 namespace offroad {
 
 namespace {
 constexpr int W = FrameBuffer::kWidth;
 constexpr int H = FrameBuffer::kHeight;
 constexpr float kAspect = 4.0f / 3.0f;  // 320x240 on a 4:3 monitor: square pixels
+
+std::uint64_t settings_key(const PresentSettings& s) {
+    return std::uint64_t(s.crt) | std::uint64_t(s.crt ? s.scanlines : 0) << 1 | std::uint64_t(s.brightness + 64) << 8 |
+           std::uint64_t(s.contrast) << 16 | std::uint64_t(s.saturation) << 24;
+}
 } // namespace
 
-Presenter::Presenter(SDL_Renderer* r) : r_(r), staging_(size_t(W) * H) {
-    for (auto& t : tex_) {
-        t = SDL_CreateTexture(r_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
-        if (!t) SDL_Log("SDL_CreateTexture failed: %s", SDL_GetError());
+Presenter::Presenter(SDL_Renderer* r) : r_(r), pixels_(size_t(W) * H), crt_pixels_(size_t(W) * H * kCrtScale * kCrtScale) {
+    for (auto& s : slot_) {
+        s.pens.assign(size_t(W) * H, 0);
+        s.tex = SDL_CreateTexture(r_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
+        if (!s.tex) SDL_Log("SDL_CreateTexture failed: %s", SDL_GetError());
     }
     scanline_rects_.resize(H);
 }
 
 Presenter::~Presenter() {
-    for (auto* t : tex_)
+    for (auto& s : slot_) {
+        if (s.tex) SDL_DestroyTexture(s.tex);
+        if (s.crt) SDL_DestroyTexture(s.crt);
+    }
+    for (auto* t : sharp_)
         if (t) SDL_DestroyTexture(t);
 }
 
 void Presenter::submit(const FrameBuffer& fb) {
-    for (size_t i = 0; i < staging_.size(); ++i) staging_[i] = fb.palette[fb.pens[i] & 0x3ff];
     cur_ ^= 1;
-    have_prev_ = true;
-    SDL_UpdateTexture(tex_[cur_], nullptr, staging_.data(), W * int(sizeof(std::uint32_t)));
+    Slot& s = slot_[cur_];
+    std::copy(fb.pens.begin(), fb.pens.end(), s.pens.begin());
+    s.palette = fb.palette;
+    s.serial = ++serial_;
+}
+
+void Presenter::build(Slot& slot, const PresentSettings& s) {
+    const std::uint64_t key = settings_key(s);
+    if (slot.built_serial == slot.serial && slot.built_key == key) return;
+    slot.built_serial = slot.serial;
+    slot.built_key = key;
+    // Colour adjustment works on the palette: 1024 colours, not 76,800 pixels.
+    std::array<std::uint32_t, 1024> pal = slot.palette;
+    if (!s.neutral_colour())
+        for (auto& c : pal) c = adjust_colour(c, s);
+    for (size_t i = 0; i < pixels_.size(); ++i) pixels_[i] = pal[slot.pens[i] & 0x3ff];
+    SDL_UpdateTexture(slot.tex, nullptr, pixels_.data(), W * int(sizeof(std::uint32_t)));
+    if (s.crt) {
+        if (!slot.crt)
+            slot.crt = SDL_CreateTexture(r_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W * kCrtScale, H * kCrtScale);
+        crt_expand(pixels_.data(), W, H, s.scanlines, crt_pixels_.data());
+        if (slot.crt) SDL_UpdateTexture(slot.crt, nullptr, crt_pixels_.data(), W * kCrtScale * int(sizeof(std::uint32_t)));
+    }
 }
 
 SDL_FRect Presenter::compute_rect(ScaleMode mode, int out_w, int out_h) const {
@@ -58,37 +90,65 @@ SDL_FRect Presenter::compute_rect(ScaleMode mode, int out_w, int out_h) const {
     return d;
 }
 
+void Presenter::blit(SDL_Texture* src, int src_w, int src_h, const SDL_FRect& dst, FilterMode f, float alpha) {
+    SDL_Texture* from = src;
+    if (f == FilterMode::Sharp) {
+        // Scale up by whole pixels to at least the shown size with nearest, then smooth the rest.
+        const int k = std::max(1, int(std::ceil(std::max(dst.w / float(src_w), dst.h / float(src_h)))));
+        const int i = sharp_next_;
+        sharp_next_ ^= 1;
+        if (!sharp_[i] || sharp_w_[i] != src_w * k || sharp_h_[i] != src_h * k) {
+            if (sharp_[i]) SDL_DestroyTexture(sharp_[i]);
+            sharp_[i] = SDL_CreateTexture(r_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_TARGET, src_w * k, src_h * k);
+            sharp_w_[i] = src_w * k;
+            sharp_h_[i] = src_h * k;
+        }
+        if (sharp_[i]) {
+            SDL_Texture* old = SDL_GetRenderTarget(r_);
+            SDL_SetRenderTarget(r_, sharp_[i]);
+            SDL_SetTextureScaleMode(src, SDL_SCALEMODE_NEAREST);
+            SDL_SetTextureBlendMode(src, SDL_BLENDMODE_NONE);
+            SDL_SetTextureAlphaModFloat(src, 1.0f);
+            SDL_RenderTexture(r_, src, nullptr, nullptr);
+            SDL_SetRenderTarget(r_, old);
+            from = sharp_[i];
+        }
+    }
+    SDL_SetTextureScaleMode(from, f == FilterMode::Nearest ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
+    SDL_SetTextureBlendMode(from, alpha < 1.0f ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+    SDL_SetTextureAlphaModFloat(from, alpha);
+    SDL_RenderTexture(r_, from, nullptr, &dst);
+    SDL_SetTextureAlphaModFloat(from, 1.0f);
+}
+
 void Presenter::draw(const PresentSettings& s, double blend_t) {
     int out_w = 0, out_h = 0;
     SDL_GetCurrentRenderOutputSize(r_, &out_w, &out_h);
     const SDL_FRect dst = compute_rect(s.scale, out_w, out_h);
     last_rect_ = dst;
 
-    const SDL_ScaleMode sm = s.linear_filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
-    SDL_Texture* cur = tex_[cur_];
-    SDL_Texture* prev = tex_[cur_ ^ 1];
-    SDL_SetTextureScaleMode(cur, sm);
-    SDL_SetTextureScaleMode(prev, sm);
-
-    if (s.frame_blend && have_prev_) {
+    Slot& cur = slot_[cur_];
+    Slot& prev = slot_[cur_ ^ 1];
+    const bool blend = s.frame_blend && prev.serial != 0;
+    build(cur, s);
+    if (blend) build(prev, s);
+    // The CRT image is already 3x with its own pixel structure: always smooth it the rest of the way.
+    auto image = [&](Slot& sl, float alpha) {
+        if (s.crt && sl.crt) blit(sl.crt, W * kCrtScale, H * kCrtScale, dst, FilterMode::Smooth, alpha);
+        else blit(sl.tex, W, H, dst, s.filter, alpha);
+    };
+    if (blend) {
         // Show prev -> cur as time advances toward the next emulated frame.
         // Smooths motion on displays that aren't a multiple of 65.956 Hz,
         // at the cost of up to one emulated frame of latency.
-        const float t = float(std::clamp(blend_t, 0.0, 1.0));
-        SDL_SetTextureBlendMode(prev, SDL_BLENDMODE_NONE);
-        SDL_RenderTexture(r_, prev, nullptr, &dst);
-        SDL_SetTextureBlendMode(cur, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureAlphaModFloat(cur, t);
-        SDL_RenderTexture(r_, cur, nullptr, &dst);
-        SDL_SetTextureAlphaModFloat(cur, 1.0f);
+        image(prev, 1.0f);
+        image(cur, float(std::clamp(blend_t, 0.0, 1.0)));
     } else {
-        SDL_SetTextureBlendMode(cur, SDL_BLENDMODE_NONE);
-        SDL_RenderTexture(r_, cur, nullptr, &dst);
+        image(cur, 1.0f);
     }
 
-    if (s.scanlines > 0) {
-        // Darken the lower part of each source line. A placeholder until the GPU
-        // shader pipeline (CRT masks, curvature, bloom) lands in phase 5.
+    if (s.scanlines > 0 && !s.crt) {
+        // Plain scanlines: darken the lower part of each source line.
         const float line_h = dst.h / float(H);
         for (int y = 0; y < H; ++y)
             scanline_rects_[size_t(y)] = SDL_FRect{dst.x, dst.y + line_h * (float(y) + 0.55f), dst.w, line_h * 0.45f};

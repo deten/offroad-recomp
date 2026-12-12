@@ -16,7 +16,7 @@ This project is not affiliated with or endorsed by the game's rights holders.
 
 ## Status
 
-**Status: Phase 4 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and the title screen has Options and Exit buttons. Rewind and run-ahead work; phase 3 waits only on a hands-on playtest. Phase 4 reads the game's RAM for events: rumble on nitro, jump landings, wall hits, bumps, laps and wins, rich presence, and Recomp Achievements through RecompLauncher's library, with the list drafted in [docs/achievements.md](docs/achievements.md) for review. Rev 3 and the Track-Pak sets are recognised, with a Game Version choice in Options; they still need a test with those romsets. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
+**Status: Phase 4 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and the title screen has Options and Exit buttons. Rewind and run-ahead work; phase 3 waits only on a hands-on playtest. Phase 4 reads the game's RAM for events: rumble on nitro, jump landings, wall hits, bumps, laps and wins, rich presence, and Recomp Achievements through RecompLauncher's library, with the list drafted in [docs/achievements.md](docs/achievements.md) for review. Rev 3 and the Track-Pak sets are recognised, with a Game Version choice in Options; they still need a test with those romsets. Phase 5 has begun: a CRT look, colour controls, a sharp pixel filter, a player assignment page and pausing in the background; [docs/steam-deck.md](docs/steam-deck.md) covers the Steam Deck and Steam Machine. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
 
 ## Running
 
@@ -30,7 +30,7 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 |---|---|
 | F1 / L1 (left shoulder) | Switch between Original View and Enhanced |
 | F2 | Stats overlay |
-| Esc / Start (Menu) | Pause menu: resume, save and load states (four slots), options, controller test, exit |
+| Esc / Start (Menu) | Pause menu: resume, save and load states (four slots), options (Display, Sound, Controls, Players, Gameplay), exit |
 | Arrows or D-pad, Enter or A, Backspace or B | Move, choose and go back in menus (the mouse works too) |
 | R / left trigger (hold) | Rewind, up to about 18 seconds |
 | F3 | Controller test (gyro, trackpads, Steam Input detection) |

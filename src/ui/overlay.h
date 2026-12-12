@@ -31,7 +31,8 @@ struct MenuLine {
 };
 
 // Text overlays drawn on top of the game, at window resolution.
-// Uses SDL's built-in 8x8 debug font for now; the real UI comes in phase 5.
+// Uses SDL's built-in 8x8 debug font, scaled to at least 24 px at 1080p (the Steam Deck and
+// Steam Machine guidance) times the Menu Size setting.
 class Overlay {
 public:
     explicit Overlay(SDL_Renderer* r) : r_(r) {}
@@ -48,12 +49,15 @@ public:
     std::vector<SDL_FRect> bottom_buttons(const std::vector<std::string>& labels, int hovered);
     // A short message near the bottom that fades out.
     void toast(const std::string& msg, double seconds_since);
+    void set_ui_scale(float k) { ui_scale_ = k; }
 
 private:
     float text_scale() const;
     void text(float x, float y, const std::string& s, SDL_Color c = {255, 255, 255, 255});
     void panel(float x, float y, float w, float h, Uint8 alpha = 200);
     SDL_Renderer* r_;
+    float ui_scale_ = 1.0f;
+    float fit_scale_ = 0;  // while drawing a menu that had to shrink to fit: its text scale
 };
 
 } // namespace offroad

@@ -11,20 +11,23 @@ game	Play	High scores kept between sessions	works	EEPROM and battery RAM are sav
 game	Recompiler	Static recompilation of the game code	works	Translated to C and compiled on your PC at start; identical to the interpreter over a scripted two-minute race.
 port	Display	Arcade speed (65.96 Hz) on any display	available	60 Hz, 144 Hz and variable refresh all play at the same speed.
 port	Display	Original View button (F1 or L1)	available	Switches instantly between the arcade picture and the enhanced one.
-port	Display	Enhanced view: fit 4:3, integer or stretch, scanlines, frame blending, smooth filter	available	
+port	Display	Enhanced view: fit 4:3, integer or stretch, sharp, nearest or smooth filter, scanlines, frame blending	available	
+port	Display	CRT look (colour stripes and soft scanlines), brightness, contrast and colour	available	
 port	Display	Game speed: arcade, locked to 60 Hz, half	available	
 port	Controls	Controllers through SDL3, up to three players	available	
+port	Controls	Players page: choose which controller is each player	available	Press a button on the controller, or swap seats.
+port	Launcher	Steam Deck and Steam Machine: fullscreen in Gaming Mode, controller-only menus, pause in background	available	See docs/steam-deck.md. Not yet tried on a Deck.
 port	Controls	Gyro and trackpad steering for the Steam Controller	available	Prototype; tuning comes in phase 5.
 port	Launcher	RecompLauncher Easy Setup, settings page and saves	available	
 port	Launcher	Windows and Linux builds	available	
 port	Play	Save states: four slots in the pause menu	available	
 port	Play	Rewind (hold R or the left trigger), about 18 seconds	available	
 port	Play	Run-ahead of one or two frames for lower input lag	available	Off by default; in Options and the launcher.
-port	Play	Home menu with Options and Exit, and a pause menu	available	Simple text menus for now; the styled menus come in phase 5.
+port	Play	Home menu with Options and Exit, and a pause menu	available	Options has Display, Sound, Controls, Players and Gameplay pages; a Menu Size setting; hints name your controller's buttons.
 port	Play	Recomp Achievements, leaderboards and rich presence	available	The list is a draft awaiting RecompLauncher review (docs/achievements.md).
 port	Play	Track-Pak and rev 3 romsets, with a version picker	available	Rev 4 is tested; rev 3 and Track-Pak are built from MAME's description and wait for a test with those romsets. Rumble and achievements are rev 4 only for now.
 port	Controls	Rumble on nitro, laps, jump landings, wall hits, truck bumps and wins	available	Each player feels only their own truck. Harder landings rumble harder; a lap is a short buzz.
-port	Display	CRT shaders and full graphics and audio menus	planned	Phase 5. Music and effects sliders wait on decoding the sound board's program: it shares its channels between them.
+port	Display	Per-channel sound volumes	planned	Phase 5. Music and effects sliders wait on decoding the sound board's program: it shares its channels between them.
 port	Controls	Mouse steering and full remapping	planned	Phase 5
 port	Launcher	AppImage and a build for older Linux systems	planned	Phase 6
 port	Play	The SNES version as a third base	planned	Phase 7
