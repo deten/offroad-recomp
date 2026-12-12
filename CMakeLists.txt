@@ -67,6 +67,7 @@ add_library(offroad_core STATIC
     src/recomp/z80_decode.cpp
     src/recomp/codemap.cpp
     src/recomp/translate.cpp
+    src/recomp/runtime.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
 )
 add_custom_command(
@@ -122,6 +123,7 @@ if(OFFROAD_BUILD_TESTS)
 
     add_executable(offroad-headless tools/headless.cpp)
     target_link_libraries(offroad-headless PRIVATE offroad_core)
+    add_dependencies(offroad-headless tcc)
 
     # Z80 instruction exerciser (ZEXDOC/ZEXALL). The test programs are not in this
     # repository; set ZEX_DIR to a folder containing zexdoc.com / zexall.com.

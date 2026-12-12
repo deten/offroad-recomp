@@ -18,6 +18,7 @@
 
 #include "core/romset.h"
 #include "machine/leland/offroad_machine.h"
+#include "recomp/runtime.h"
 
 using namespace offroad;
 
@@ -130,6 +131,28 @@ int main(int argc, char** argv) {
             cv.was_known[n] = known;
         };
     }
+    // OFFROAD_RECOMP=<entries file>: run both CPUs on recompiled code. Entries found
+    // while running are written back to the file for the next run.
+    recomp::Compiler cc;
+    std::unique_ptr<recomp::Runtime> rt[2];
+    const char* rc_file = std::getenv("OFFROAD_RECOMP");
+    if (rc_file) {
+        if (!cc.load()) { std::printf("%s\n", cc.error().c_str()); return 1; }
+        std::ifstream f(rc_file);
+        std::string text[2], line;
+        while (std::getline(f, line))
+            if (line.size() > 2) text[line[0] == 's' ? 1 : 0] += line.substr(2) + "\n";
+        for (int n = 0; n < 2; ++n) {
+            const auto b0 = std::chrono::steady_clock::now();
+            rt[n] = std::make_unique<recomp::Runtime>(m.code_layout(n));
+            std::string err;
+            if (!rt[n]->build(cc, text[n], &err)) { std::printf("recompile failed: %.500s\n", err.c_str()); return 1; }
+            std::printf("%s: %zu instructions, %zu KB of C, compiled in %.0f ms\n", n ? "slave" : "master",
+                        rt[n]->instruction_count(), rt[n]->source_size() / 1024,
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - b0).count());
+            m.set_runtime(n, rt[n].get());
+        }
+    }
     std::vector<float> audio;
     const auto t0 = std::chrono::steady_clock::now();
     for (int f = 0; f < frames; ++f) {
@@ -167,6 +190,20 @@ int main(int argc, char** argv) {
     std::printf("audio: %zu samples, peak %.3f, rms %.4f\n", audio.size(), peak,
                 audio.empty() ? 0.0 : std::sqrt(sum2 / double(audio.size())));
     write_wav(out / "audio.wav", audio, Machine::kAudioRate);
+    if (rc_file) {
+        std::string out_text;
+        for (int n = 0; n < 2; ++n) {
+            const auto& st = rt[n]->stats();
+            std::printf("%s: %llu compiled calls, %llu interpreted steps, %llu idle steps skipped, %llu misses\n",
+                        n ? "slave" : "master", static_cast<unsigned long long>(st.compiled_calls),
+                        static_cast<unsigned long long>(st.interpreted_steps),
+                        static_cast<unsigned long long>(st.idle_steps), static_cast<unsigned long long>(st.misses));
+            std::istringstream lines(rt[n]->entries_text());
+            std::string line;
+            while (std::getline(lines, line)) out_text += (n ? "s " : "m ") + line + "\n";
+        }
+        std::ofstream(rc_file, std::ios::binary) << out_text;
+    }
     if (cov) {
         std::string out_text;
         for (int n = 0; n < 2; ++n) {

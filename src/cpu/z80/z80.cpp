@@ -48,9 +48,11 @@ extern "C" const std::uint8_t z80_szp[256] = {
 namespace offroad::z80 {
 
 void Bus::map_read(std::uint32_t start, std::uint32_t len, const std::uint8_t* mem) {
+    ++epoch;
     for (std::uint32_t off = 0; off < len; off += 256) rd[(start + off) >> 8 & 0xff] = mem ? mem + off : nullptr;
 }
 void Bus::map_write(std::uint32_t start, std::uint32_t len, std::uint8_t* mem) {
+    ++epoch;
     for (std::uint32_t off = 0; off < len; off += 256) wr[(start + off) >> 8 & 0xff] = mem ? mem + off : nullptr;
 }
 

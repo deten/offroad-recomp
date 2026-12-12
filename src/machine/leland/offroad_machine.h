@@ -8,6 +8,8 @@
 #include "core/romset.h"
 #include "cpu/z80/z80.h"
 #include "recomp/codemap.h"
+
+namespace offroad::recomp { class Runtime; }
 #include "machine/leland/ay8910.h"
 #include "machine/leland/eeprom_93c46.h"
 #include "machine/leland/sound_board.h"
@@ -53,7 +55,11 @@ public:
     void* io_trace_ctx = nullptr;
     // Where each CPU's code lives (0 = master, 1 = slave), for the recompiler.
     recomp::CpuLayout code_layout(int cpu) const;
-    // Called before every instruction or interrupt the interpreter runs, when set.
+    // Run a CPU on recompiled code (nullptr: interpreter only). Not owned. The result is
+    // the same either way; only the speed differs.
+    void set_runtime(int cpu, recomp::Runtime* r) { runtime_[cpu & 1] = r; }
+    // Called before every instruction or interrupt the interpreter runs, when set
+    // (only with no runtime attached).
     void (*step_hook)(void* ctx, int cpu, const z80::Cpu& c) = nullptr;
     void* step_hook_ctx = nullptr;
 
@@ -126,6 +132,7 @@ private:
 
     z80::Bus master_bus_, slave_bus_;
     z80::Cpu master_, slave_;
+    recomp::Runtime* runtime_[2] = {nullptr, nullptr};
     Eeprom93C46 eeprom_;
     Ay8910 ay_;
     audio::Mixer mixer_;

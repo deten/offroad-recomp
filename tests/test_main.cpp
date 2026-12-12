@@ -333,6 +333,7 @@ static void test_translator() {
     static recomp::Placement place{0, 0x4000, 0x4100, 0x4000};
     std::vector<recomp::Insn> insns;
     std::string src = recomp::z80_sem_source();
+    src += recomp::translate_prelude();
     for (std::size_t i = 0; i < forms.size(); ++i) {
         std::uint8_t bytes[8] = {0, 0, 0, 0, 0x12, 0x34, 0x56, 0x78};
         for (std::size_t k = 0; k < forms[i].size(); ++k) bytes[k] = forms[i][k];
@@ -346,7 +347,7 @@ static void test_translator() {
     auto mod = cc.compile(src, {{"z80_sz", z80_sz}, {"z80_szp", z80_szp}});
     if (!mod) { std::printf("FAIL compile: %.400s\n", cc.error().c_str()); ++g_failures; return; }
 
-    using Fn = int (*)(z80_regs*, std::uint32_t, std::uint64_t);
+    using Fn = int (*)(z80_regs*, std::uint32_t, std::uint64_t, int);
     int bad = 0, ran = 0;
     for (std::size_t i = 0; i < forms.size(); ++i) {
         auto fn = reinterpret_cast<Fn>(mod->symbol(("form" + std::to_string(i)).c_str()));
@@ -361,14 +362,12 @@ static void test_translator() {
             a.cpu.pc = b.cpu.pc = at;
             a.cpu.step();
             // One instruction: the target is the next cycle, so a repeat stops after one round.
-            const int r = fn(&b.cpu, 0x4000, b.cpu.cycles + 1);
-            if (r == recomp::kExitIo || r == recomp::kExitStep) {
-                if (insns[i].io || insns[i].odd) break;
-                ++bad;
-                break;
-            }
+            const int r = fn(&b.cpu, 0, b.cpu.cycles + 1, 1);  // I/O allowed: the scheduler synced
+            if (r == recomp::kExitStep && insns[i].odd) break;
+            // A repeating block I/O instruction stops in front of its next round.
+            const bool io_repeat = r == recomp::kExitIo && insns[i].io && b.cpu.pc == at;
             ++ran;
-            if (r != recomp::kExitDispatch || !same_state(a, b)) {
+            if ((r != recomp::kExitDispatch && !io_repeat) || !same_state(a, b)) {
                 if (bad < 8)
                     std::printf("FAIL translate %02x %02x %02x %02x (seed %u): ret %d pc %04x/%04x cyc %llu/%llu f %02x/%02x\n",
                                 bytes[0], bytes[1], bytes[2], bytes[3], seed, r, a.cpu.pc, b.cpu.pc,

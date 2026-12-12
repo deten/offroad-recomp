@@ -1,5 +1,7 @@
 #include "machine/leland/offroad_machine.h"
 
+#include "recomp/runtime.h"
+
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -541,17 +543,28 @@ void OffroadMachine::run_cpus(std::uint64_t target) {
         if (step_hook) step_hook(step_hook_ctx, n, c);
         c.step();
     };
+    // Up to `until` or the next I/O instruction, whichever comes first.
+    auto run = [&](z80::Cpu& c, int n, std::uint64_t until) {
+        if (runtime_[n]) runtime_[n]->run(c, until);
+        else while (c.cycles < until && !c.next_is_io()) step(c, n);
+    };
+    // The I/O instruction a CPU stopped at. A runtime carries on after it up to `until`,
+    // which is what the loop below would ask of that CPU next anyway.
+    auto io_step = [&](z80::Cpu& c, int n, std::uint64_t until) {
+        if (runtime_[n]) runtime_[n]->run_after_io(c, until);
+        else step(c, n);
+    };
     for (;;) {
-        while (master_.cycles < target && !master_.next_is_io()) step(master_, 0);
+        run(master_, 0, target);
         const bool master_waiting = master_.cycles < target;
         const std::uint64_t limit = master_waiting ? master_.cycles : target;
-        while (slave_.cycles < limit && !slave_.next_is_io()) step(slave_, 1);
+        run(slave_, 1, limit);
         if (slave_.cycles < limit) {
-            step(slave_, 1);   // the slave's I/O comes strictly before the master's
+            io_step(slave_, 1, limit);   // the slave's I/O comes strictly before the master's
             continue;
         }
         if (!master_waiting) break;
-        step(master_, 0);      // the slave has caught up: run the master's I/O
+        io_step(master_, 0, target);     // the slave has caught up: run the master's I/O
     }
     sound_->run_until(target);
 }
