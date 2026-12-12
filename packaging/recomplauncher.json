@@ -241,6 +241,58 @@
       }
     },
     {
+      "id": "rewind",
+      "label": "Rewind",
+      "group": "Gameplay",
+      "help": "Hold R or the left trigger to go back in time, up to about 18 seconds.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "play.rewind": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "play.rewind": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "play.rewind": "1"
+      }
+    },
+    {
+      "id": "run_ahead",
+      "label": "Run-Ahead",
+      "group": "Gameplay",
+      "help": "Shows the picture one or two frames ahead of the game to cut input lag. Uses more CPU; Off keeps the arcade's own timing.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "play.run_ahead": "0"
+          }
+        },
+        {
+          "label": "1 Frame",
+          "set": {
+            "play.run_ahead": "1"
+          }
+        },
+        {
+          "label": "2 Frames",
+          "set": {
+            "play.run_ahead": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "play.run_ahead": "0"
+      }
+    },
+    {
       "id": "steer_mode",
       "label": "Steering",
       "group": "Controls",

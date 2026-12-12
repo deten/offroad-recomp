@@ -41,6 +41,9 @@ struct Settings {
     // Run the game's code recompiled to native code (compiled on this machine at start),
     // or on the interpreter only. Same game either way; only the speed differs.
     bool recompile = true;
+
+    bool rewind = true;                 // hold R or the left trigger to go back in time
+    int run_ahead = 0;                  // frames run ahead of the shown picture to cut input lag (0..2)
 };
 
 bool load_settings(const std::filesystem::path& file, Settings* s);

@@ -12,6 +12,7 @@
 
 #include "core/args.h"
 #include "core/config.h"
+#include "core/rewind.h"
 #include "core/romset.h"
 #include "core/sim_clock.h"
 #include "input/input.h"
@@ -52,7 +53,7 @@ private:
     enum class Page { Closed, Pause, Options };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       View, Scale, Scanlines, Blend, Filter, Vsync, Fullscreen, Speed, Volume,
-                      Steering, SteerSens, SteerInvert, Hud, Recompile, Back };
+                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Hud, Recompile, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -69,7 +70,8 @@ private:
     void handle_mouse(const SDL_Event& e);
 
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
-    // Steps: menu back up down left right confirm quit, coin (held 10 game frames), click=X/Y
+    // Steps: menu back up down left right confirm quit, coin (held 10 game frames),
+    // rewind=N (held for N displayed frames), click=X/Y
     // (render pixels), shot=FILE.bmp. Frames count displayed frames.
     void run_ui_script(std::vector<Action>& actions);
     void ui_script_shot();
@@ -78,6 +80,10 @@ private:
     long ui_frame_ = 0;
     std::string ui_shot_;
     int coin_frames_ = 0;
+    int rewind_ticks_ = 0;
+
+    RewindBuffer rewind_{600};  // a snapshot every second frame: about 18 seconds
+    std::vector<std::uint8_t> state_buf_, ahead_buf_;
 
     static void SDLCALL on_dialog(void* self, const char* const* files, int filter);
 

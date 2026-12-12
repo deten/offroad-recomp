@@ -196,6 +196,7 @@ void App::load_romset_from(const std::filesystem::path& p) {
     runtime_[0].reset();
     runtime_[1].reset();
     recomp_status_ = "interpreter";
+    rewind_.clear();
     machine_->load_nvram(data_dir_);
     clock_.reset();
     presenter_->submit(machine_->frame());
@@ -422,6 +423,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
         v.push_back({Item::Fullscreen, {"Fullscreen", on_off((SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0), true}});
         v.push_back({Item::Speed, {"Game Speed", speed, true}});
+        v.push_back({Item::Rewind, {"Rewind (hold R / left trigger)", on_off(settings_.rewind), true}});
+        static const char* ahead[] = {"Off", "1 Frame", "2 Frames"};
+        v.push_back({Item::RunAhead, {"Run-Ahead", ahead[std::clamp(settings_.run_ahead, 0, 2)], true}});
         v.push_back({Item::Volume, {"Volume", settings_.volume ? std::to_string(settings_.volume) + "%" : "Muted", true}});
         static const char* steer[] = {"Stick", "Gyro", "Trackpad"};
         v.push_back({Item::Steering, {"Steering", steer[int(settings_.steer_mode) % 3], true}});
@@ -509,6 +513,11 @@ void App::menu_activate(int dir) {
             input_.configure(settings_);
             break;
         case Item::Hud: settings_.show_hud = !settings_.show_hud; break;
+        case Item::Rewind:
+            settings_.rewind = !settings_.rewind;
+            if (!settings_.rewind) rewind_.clear();
+            break;
+        case Item::RunAhead: settings_.run_ahead = cycle(settings_.run_ahead, 3); break;
         case Item::Recompile: set_recompile(!settings_.recompile); break;
     }
     save();
@@ -609,6 +618,7 @@ void App::run_ui_script(std::vector<Action>& actions) {
             if (w == n) actions.push_back(a);
         if (w == "quit") running_ = false;
         if (w == "coin") coin_frames_ = 10;
+        if (w.rfind("rewind=", 0) == 0) rewind_ticks_ = std::atoi(w.c_str() + 7);
         if (w.rfind("shot=", 0) == 0) ui_shot_ = w.substr(5);
         if (w.rfind("click=", 0) == 0) {
             float x = float(std::atof(w.c_str() + 6)), y = float(std::atof(w.c_str() + w.find('/') + 1));
@@ -687,14 +697,42 @@ void App::tick() {
     // The game stands still while a menu is open.
     const int steps = machine_ && page_ == Page::Closed ? clock_.advance(std::int64_t(now - last_ns_)) : 0;
     last_ns_ = now;
-    input_.begin_frames(steps);
-    for (int i = 0; i < steps; ++i) {
+    // Rewind: while held, each game step goes back one snapshot (two frames), so time
+    // runs backwards at twice the speed it was played. No sound while rewinding.
+    const bool rewinding = steps > 0 && settings_.rewind && (input_.rewind_held() || rewind_ticks_ > 0);
+    if (rewind_ticks_ > 0) --rewind_ticks_;
+    if (rewinding) {
+        for (int i = 0; i < steps; ++i)
+            if (rewind_.pop(state_buf_)) machine_->load_state(state_buf_.data(), state_buf_.size());
+        presenter_->submit(machine_->frame());
+        audio_buf_.clear();
+        machine_->drain_audio(audio_buf_);
+        input_.begin_frames(0);
+    } else {
+        input_.begin_frames(steps);
+    }
+    for (int i = 0; i < steps && !rewinding; ++i) {
         MachineInputs in = input_.sample_frame();
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         machine_->run_frame(in);
-        presenter_->submit(machine_->frame());
+        if (settings_.rewind && (machine_->frame_number() & 1) == 0) {
+            machine_->save_state(state_buf_);
+            rewind_.push(state_buf_);
+        }
+        // Run-ahead: on the last step, show the picture from a few frames further on (with
+        // the same controls held), then go back. Only the real frames make sound.
+        if (i == steps - 1 && settings_.run_ahead > 0 && machine_->save_state(ahead_buf_)) {
+            pump_audio();
+            for (int k = 0; k < settings_.run_ahead; ++k) machine_->run_frame(in);
+            presenter_->submit(machine_->frame());
+            audio_buf_.clear();
+            machine_->drain_audio(audio_buf_);
+            machine_->load_state(ahead_buf_.data(), ahead_buf_.size());
+        } else {
+            presenter_->submit(machine_->frame());
+        }
     }
-    pump_audio();
+    if (!rewinding) pump_audio();
 
     // The game writes high scores and settings at its own pace; flush them every few seconds.
     if (machine_ && now - nvram_saved_ns_ >= 3'000'000'000ull) {

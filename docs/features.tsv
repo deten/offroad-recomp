@@ -18,7 +18,8 @@ port	Controls	Gyro and trackpad steering for the Steam Controller	available	Prot
 port	Launcher	RecompLauncher Easy Setup, settings page and saves	available	
 port	Launcher	Windows and Linux builds	available	
 port	Play	Save states: four slots in the pause menu	available	
-port	Play	Rewind and run-ahead	planned	Phase 3, built on save states
+port	Play	Rewind (hold R or the left trigger), about 18 seconds	available	
+port	Play	Run-ahead of one or two frames for lower input lag	available	Off by default; in Options and the launcher.
 port	Play	Home menu with Options and Exit, and a pause menu	available	Simple text menus for now; the styled menus come in phase 5.
 port	Play	Recomp Achievements, leaderboards and rich presence	planned	Phase 4
 port	Play	Track-Pak and rev 3 romsets, with a version picker	planned	Phase 4

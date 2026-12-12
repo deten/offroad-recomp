@@ -63,6 +63,8 @@ public:
     // emulated frames about to run, then call sample_frame() n times.
     void begin_frames(int n);
     MachineInputs sample_frame();
+    // Rewind is held: R on the keyboard, or the left trigger past halfway.
+    bool rewind_held() const;
 
     const std::vector<PadInfo>& pads() const { return pads_; }
 

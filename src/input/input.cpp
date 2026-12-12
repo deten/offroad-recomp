@@ -225,4 +225,12 @@ MachineInputs Input::sample_frame() {
     return in;
 }
 
+bool Input::rewind_held() const {
+    const bool* k = SDL_GetKeyboardState(nullptr);
+    if (k[SDL_SCANCODE_R]) return true;
+    for (const auto& p : pads_)
+        if (SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384) return true;
+    return false;
+}
+
 } // namespace offroad

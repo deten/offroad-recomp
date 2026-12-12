@@ -20,6 +20,7 @@
 #include <memory>
 #include <random>
 #include "core/config.h"
+#include "core/rewind.h"
 #include "core/romset.h"
 #include "core/sha1.h"
 #include "core/sim_clock.h"
@@ -139,6 +140,8 @@ static void test_settings_roundtrip() {
     a.romset = "C:/games/offroad.zip";
     a.original_view = true;
     a.recompile = false;
+    a.rewind = false;
+    a.run_ahead = 2;
     a.speed_percent = 90.97;
     a.enhanced.scale = ScaleMode::Stretch;
     a.enhanced.scanlines = 70;
@@ -153,6 +156,8 @@ static void test_settings_roundtrip() {
     CHECK(b.enhanced.scanlines == 70);
     CHECK(b.steer_mode == SteerMode::Gyro);
     CHECK(b.recompile == a.recompile);
+    CHECK(b.rewind == a.rewind);
+    CHECK(b.run_ahead == 2);
     std::filesystem::remove(file);
 }
 
@@ -779,6 +784,44 @@ static void test_leland_save_state() {
     CHECK(!other.load_state(st.data(), st.size()));
 }
 
+// Rewind: states come back newest first, byte for byte, and the oldest are dropped.
+static void test_rewind_buffer() {
+    RewindBuffer r(3);
+    std::vector<std::uint8_t> out;
+    CHECK(!r.pop(out));
+    for (int i = 0; i < 5; ++i) {
+        std::vector<std::uint8_t> st(10000 + std::size_t(i), std::uint8_t(i));
+        for (std::size_t k = 0; k < st.size(); k += 7) st[k] = std::uint8_t(k * 31 + std::size_t(i));
+        r.push(st);
+    }
+    CHECK(r.size() == 3);
+    CHECK(r.bytes() < 3 * 10000);
+    for (int i = 4; i >= 2; --i) {
+        CHECK(r.pop(out));
+        CHECK(out.size() == 10000 + std::size_t(i));
+        bool same = true;
+        for (std::size_t k = 0; k < out.size(); ++k)
+            if (out[k] != (k % 7 == 0 ? std::uint8_t(k * 31 + std::size_t(i)) : std::uint8_t(i))) same = false;
+        CHECK(same);
+    }
+    CHECK(!r.pop(out));
+    CHECK(r.bytes() == 0);
+
+    // A machine taken back through the buffer runs on exactly as before.
+    leland::OffroadMachine m(Romset::blank());
+    for (int f = 0; f < 10; ++f) m.run_frame({});
+    std::vector<std::uint8_t> st, a, b;
+    m.save_state(st);
+    r.push(st);
+    for (int f = 0; f < 5; ++f) m.run_frame({});
+    m.save_state(a);
+    CHECK(r.pop(out));
+    CHECK(m.load_state(out.data(), out.size()));
+    for (int f = 0; f < 5; ++f) m.run_frame({});
+    m.save_state(b);
+    CHECK(a == b);
+}
+
 // The runtime path with no game files: a blank romset (all NOPs, with the scanline
 // interrupts going through RST 38h) must run identically recompiled and interpreted.
 static void test_leland_recompiled_blank() {
@@ -909,6 +952,7 @@ int main(int argc, char** argv) {
     test_mixer();
     test_leland_blank_romset();
     test_leland_save_state();
+    test_rewind_buffer();
     test_leland_recompiled_blank();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;

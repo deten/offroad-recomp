@@ -16,7 +16,7 @@ This project is not affiliated with or endorsed by the game's rights holders.
 
 ## Status
 
-**Status: Phase 3 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and the title screen has Options and Exit buttons. Still to come in phase 3: rewind, run-ahead and a hands-on playtest. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
+**Status: Phase 3 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and the title screen has Options and Exit buttons. Rewind and run-ahead work. Still to come in phase 3: a hands-on playtest. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
 
 ## Running
 
@@ -32,6 +32,7 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 | F2 | Stats overlay |
 | Esc / Start (Menu) | Pause menu: resume, save and load states (four slots), options, controller test, exit |
 | Arrows or D-pad, Enter or A, Backspace or B | Move, choose and go back in menus (the mouse works too) |
+| R / left trigger (hold) | Rewind, up to about 18 seconds |
 | F3 | Controller test (gyro, trackpads, Steam Input detection) |
 | F4 / R1 | Steering mode: stick, gyro, trackpad |
 | F5 / F6 / F7 | Scaling, scanlines, frame blending (Enhanced view) |

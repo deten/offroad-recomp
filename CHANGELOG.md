@@ -12,6 +12,8 @@ Notable changes, newest first.
 - Pause menu (Esc or the controller's Start button): resume, save and load states in four slots, options, controller test, exit
 - Options menu with every setting from the F-keys, plus steering sensitivity, gyro inversion and recompiled code
 - Options and Exit buttons on the title screen, for the mouse
+- Rewind: hold R or the left trigger to go back up to about 18 seconds
+- Run-ahead of one or two frames to cut input lag (off by default)
 
 ## [0.1.0-beta.1] - 2026-12-12
 

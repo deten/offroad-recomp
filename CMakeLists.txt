@@ -54,6 +54,7 @@ add_library(offroad_core STATIC
     src/core/args.cpp
     src/core/config.cpp
     src/core/paths.cpp
+    src/core/rewind.cpp
     src/core/romset.cpp
     src/core/sha1.cpp
     src/machine/test_machine.cpp
