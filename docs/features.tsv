@@ -5,10 +5,10 @@ game	Machine	Sound board: 80186, timers, DACs and the AY-8910	works	Audio output
 game	Play	Title screen, racing hints, high scores and the demo race	works	
 game	Play	Coin, start and initials entry	works	
 game	Play	Speed Shop upgrades	partial	Reached; buying upgrades not yet played through.
-game	Play	A full race driven by a player	not yet	Phase 3 ends with a scripted full race and a hands-on playtest.
+game	Play	A full race driven by a player	partial	A scripted two-minute race runs identically recompiled and interpreted; a hands-on playtest is next.
 game	Play	Three players at once	not yet	Wired up for three controllers; not yet raced.
 game	Play	High scores kept between sessions	works	EEPROM and battery RAM are saved to your data folder.
-game	Recompiler	Static recompilation of the game code	not yet	Phase 3, in progress: translated to C on your PC, checked against the interpreter.
+game	Recompiler	Static recompilation of the game code	works	Translated to C and compiled on your PC at start; identical to the interpreter over a scripted two-minute race.
 port	Display	Arcade speed (65.96 Hz) on any display	available	60 Hz, 144 Hz and variable refresh all play at the same speed.
 port	Display	Original View button (F1 or L1)	available	Switches instantly between the arcade picture and the enhanced one.
 port	Display	Enhanced view: fit 4:3, integer or stretch, scanlines, frame blending, smooth filter	available	
@@ -17,7 +17,7 @@ port	Controls	Controllers through SDL3, up to three players	available
 port	Controls	Gyro and trackpad steering for the Steam Controller	available	Prototype; tuning comes in phase 5.
 port	Launcher	RecompLauncher Easy Setup, settings page and saves	available	
 port	Launcher	Windows and Linux builds	available	
-port	Play	Save states, rewind and run-ahead	planned	Phase 3
+port	Play	Save states, rewind and run-ahead	planned	Phase 3: the whole machine saves and loads; the menu and rewind come next.
 port	Play	Home menu with Options and Exit, and a pause menu	planned	Phase 3
 port	Play	Recomp Achievements, leaderboards and rich presence	planned	Phase 4
 port	Play	Track-Pak and rev 3 romsets, with a version picker	planned	Phase 4

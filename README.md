@@ -16,7 +16,7 @@ This project is not affiliated with or endorsed by the game's rights holders.
 
 ## Status
 
-**Status: Phase 3 in progress.** The game runs from your romset on an exact interpreter: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. Attract mode, the demo race and the coin/start flow work. Phase 3 adds the static recompiler, save states and a home menu. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
+**Status: Phase 3 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. Save states work for the whole machine. Still to come in phase 3: the home menu, the pause menu with save and load, and a hands-on playtest. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
 
 ## Running
 
