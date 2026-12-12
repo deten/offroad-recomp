@@ -45,6 +45,7 @@ FetchContent_MakeAvailable(SDL3 miniz)
 
 # --- Core library: everything except the window/main loop, so tests can link it
 add_library(offroad_core STATIC
+    src/cpu/z80/z80.cpp
     src/core/args.cpp
     src/core/config.cpp
     src/core/paths.cpp
@@ -87,6 +88,15 @@ if(OFFROAD_BUILD_TESTS)
     add_executable(offroad_tests tests/test_main.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
     add_test(NAME offroad_tests COMMAND offroad_tests)
+
+    # Z80 instruction exerciser (ZEXDOC/ZEXALL). The test programs are not in this
+    # repository; set ZEX_DIR to a folder containing zexdoc.com / zexall.com.
+    add_executable(z80_exerciser tests/z80_exerciser.cpp)
+    target_link_libraries(z80_exerciser PRIVATE offroad_core)
+    if(DEFINED ENV{ZEX_DIR})
+        add_test(NAME zexdoc COMMAND z80_exerciser "$ENV{ZEX_DIR}/zexdoc.com")
+        add_test(NAME zexall COMMAND z80_exerciser "$ENV{ZEX_DIR}/zexall.com")
+    endif()
     # Optional: verify a real romset if the developer points at one (never in CI).
     if(DEFINED ENV{OFFROAD_ROMSET})
         add_test(NAME romset_verify COMMAND offroad_tests --romset "$ENV{OFFROAD_ROMSET}")

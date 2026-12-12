@@ -7,6 +7,7 @@
 
 #include <miniz.h>
 
+#include "cpu/z80/z80.h"
 #include "core/config.h"
 #include "core/romset.h"
 #include "core/sha1.h"
@@ -137,6 +138,109 @@ static void test_settings_roundtrip() {
     std::filesystem::remove(file);
 }
 
+// --- Z80: timing and interrupts (ZEXDOC/ZEXALL cover results and flags) -------------
+namespace {
+struct TestZ80 {
+    std::uint8_t mem[0x10000]{};
+    z80::Bus bus;
+    z80::Cpu cpu;
+    TestZ80() {
+        bus.map_read(0, 0x10000, mem);
+        bus.map_write(0, 0x10000, mem);
+        bus.in = [](void*, std::uint16_t) -> std::uint8_t { return 0xff; };
+        bus.out = [](void*, std::uint16_t, std::uint8_t) {};
+        cpu.bus = &bus;
+        cpu.reset();
+        cpu.sp = 0xf000;
+    }
+    void load(std::uint16_t at, std::initializer_list<std::uint8_t> bytes) {
+        for (auto b : bytes) mem[at++] = b;
+    }
+};
+} // namespace
+
+static void test_z80_timing() {
+    struct Case { std::initializer_list<std::uint8_t> code; int t; };
+    const Case cases[] = {
+        {{0x00}, 4},                        // NOP
+        {{0x01, 0x34, 0x12}, 10},           // LD BC,nn
+        {{0xdd, 0x7e, 0x05}, 19},           // LD A,(IX+5)
+        {{0xdd, 0x36, 0x05, 0x99}, 19},     // LD (IX+5),n
+        {{0xdd, 0x34, 0x05}, 23},           // INC (IX+5)
+        {{0xdd, 0x21, 0x00, 0x80}, 14},     // LD IX,nn
+        {{0xdd, 0x24}, 8},                  // INC IXH
+        {{0xdd, 0xcb, 0x05, 0x06}, 23},     // RLC (IX+5)
+        {{0xdd, 0xcb, 0x05, 0x46}, 20},     // BIT 0,(IX+5)
+        {{0xcb, 0x46}, 12},                 // BIT 0,(HL)
+        {{0xcb, 0x06}, 15},                 // RLC (HL)
+        {{0xcd, 0x00, 0x20}, 17},           // CALL nn
+        {{0xed, 0xb0}, 21},                 // LDIR with BC=2 (repeats)
+        {{0xed, 0x4b, 0x00, 0x30}, 20},     // LD BC,(nn)
+        {{0xe3}, 19},                       // EX (SP),HL
+        {{0x10, 0xfe}, 13},                 // DJNZ taken (B=2)
+    };
+    for (const auto& k : cases) {
+        TestZ80 m;
+        m.load(0x100, k.code);
+        m.cpu.pc = 0x100;
+        m.cpu.set_bc(0x0202);
+        const int t = m.cpu.step();
+        if (t != k.t) std::printf("  opcode %02x: %d T-states, expected %d\n", *k.code.begin(), t, k.t);
+        CHECK(t == k.t);
+    }
+}
+
+static void test_z80_interrupts() {
+    {   // IM 1 + HOLD_LINE: taken once, 13 T-states, then released
+        TestZ80 m;
+        m.load(0x100, {0xed, 0x56, 0xfb, 0x00, 0x00});  // IM 1; EI; NOP; NOP
+        m.cpu.pc = 0x100;
+        m.cpu.step(); m.cpu.step();
+        m.cpu.hold_irq();
+        CHECK(m.cpu.step() == 4);           // EI shadow: NOP runs first
+        CHECK(m.cpu.pc == 0x104);
+        CHECK(m.cpu.step() == 13);          // then the interrupt
+        CHECK(m.cpu.pc == 0x0038);
+        CHECK(!m.cpu.irq_hold && !m.cpu.iff1);
+    }
+    {   // IM 2 vectoring
+        TestZ80 m;
+        m.load(0x100, {0xed, 0x5e, 0xfb, 0x00});  // IM 2; EI; NOP
+        m.cpu.i = 0x30;
+        m.cpu.irq_vector = 0x10;
+        m.mem[0x3010] = 0x34; m.mem[0x3011] = 0x12;
+        m.cpu.pc = 0x100;
+        m.cpu.step(); m.cpu.step(); m.cpu.step();
+        m.cpu.set_irq(true);
+        CHECK(m.cpu.step() == 19);
+        CHECK(m.cpu.pc == 0x1234);
+    }
+    {   // HALT resumes after the HALT; NMI is edge-triggered
+        TestZ80 m;
+        m.load(0x100, {0x76});
+        m.cpu.pc = 0x100;
+        m.cpu.step();
+        CHECK(m.cpu.halted);
+        CHECK(m.cpu.step() == 4 && m.cpu.pc == 0x101);
+        m.cpu.set_nmi(true);
+        CHECK(m.cpu.step() == 11);
+        CHECK(m.cpu.pc == 0x0066 && !m.cpu.halted);
+        CHECK(m.mem[0xefff] == 0x01 && m.mem[0xeffe] == 0x01);  // pushed 0x0101
+        m.mem[0x66] = 0x00;
+        CHECK(m.cpu.step() == 4);           // line still high: no second NMI
+    }
+    {   // reset line holds the CPU, release restarts at 0
+        TestZ80 m;
+        m.cpu.pc = 0x1234;
+        m.cpu.set_reset(true);
+        m.cpu.step();
+        CHECK(m.cpu.pc == 0);
+        m.cpu.set_reset(false);
+        m.cpu.step();
+        CHECK(m.cpu.pc == 1);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;
@@ -155,6 +259,8 @@ int main(int argc, char** argv) {
     test_bgr233();
     test_machine_runs();
     test_settings_roundtrip();
+    test_z80_timing();
+    test_z80_interrupts();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }
