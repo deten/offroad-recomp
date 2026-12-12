@@ -52,7 +52,7 @@ App::~App() {
     ach_.stop();
     stop_recompile();
     save_codemap();
-    if (machine_) machine_->save_nvram(data_dir_);
+    if (machine_) machine_->save_nvram(game_dir_);
     if (offroad_) { offroad_->set_runtime(0, nullptr); offroad_->set_runtime(1, nullptr); }
     runtime_[0].reset();
     runtime_[1].reset();
@@ -77,6 +77,7 @@ int App::run(int argc, char** argv) {
     }
 
     data_dir_ = resolve_data_dir(args_.data_dir);
+    game_dir_ = data_dir_;
     config_file_ = data_dir_ / "config.ini";
     open_log(data_dir_);
     SDL_GetLogOutputFunction(&g_default_log, &g_default_log_userdata);
@@ -182,15 +183,23 @@ void App::pump_audio() {
 
 void App::load_romset_from(const std::filesystem::path& p) {
     Romset loaded;
-    RomsetReport rep = load_romset(p, &loaded);
+    std::optional<GameVersion> want;
+    if (const GameSet* g = find_game_set(settings_.game_version)) want = g->version;
+    RomsetReport rep = load_romset(p, &loaded, want);
     SDL_Log("%s", rep.details().c_str());
     report_ = rep;
     if (!rep.ok()) return;
 
-    if (machine_) machine_->save_nvram(data_dir_);
+    if (machine_) machine_->save_nvram(game_dir_);
     stop_recompile();
     save_codemap();
     romset_ = std::move(loaded);
+    // Rev 4 keeps its files in the data folder itself (as before other versions were
+    // supported); every other version gets its own folder for NVRAM, code map and states.
+    game_dir_ = romset_.version == GameVersion::Rev4 ? data_dir_ : data_dir_ / "versions" / game_set(romset_.version).id;
+    std::error_code ec;
+    std::filesystem::create_directories(game_dir_, ec);
+    watcher_.resync();
     settings_.romset = path_to_utf8(std::filesystem::absolute(p));
     save();
     auto m = std::make_unique<leland::OffroadMachine>(romset_);
@@ -200,7 +209,7 @@ void App::load_romset_from(const std::filesystem::path& p) {
     runtime_[1].reset();
     recomp_status_ = "interpreter";
     rewind_.clear();
-    machine_->load_nvram(data_dir_);
+    machine_->load_nvram(game_dir_);
     clock_.reset();
     presenter_->submit(machine_->frame());
     start_recompile();
@@ -232,7 +241,7 @@ void App::start_recompile() {
     if (!compiler_.loaded()) return;
 
     std::string entries[2];
-    std::ifstream f(data_dir_ / "codemap.txt", std::ios::binary);
+    std::ifstream f(game_dir_ / "codemap.txt", std::ios::binary);
     split_codemap(std::string(std::istreambuf_iterator<char>(f), {}), entries);
     for (int n = 0; n < 2; ++n)
         if (runtime_[n]) entries[n] += runtime_[n]->entries_text();
@@ -286,7 +295,7 @@ void App::save_codemap() {
             pos = end + 1;
         }
     }
-    const auto file = data_dir_ / "codemap.txt";
+    const auto file = game_dir_ / "codemap.txt";
     const auto tmp = std::filesystem::path(file).concat(".tmp");
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
@@ -435,6 +444,8 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::SteerSens, {"Steering Sensitivity", std::to_string(settings_.steer_sensitivity) + "%", true}});
         v.push_back({Item::SteerInvert, {"Invert Gyro Steering", on_off(settings_.steer_invert), true}});
         v.push_back({Item::Rumble, {"Rumble", settings_.rumble ? std::to_string(settings_.rumble) + "%" : "Off", true}});
+        if (report_ && report_->available.size() > 1)
+            v.push_back({Item::GameVersion, {"Game Version (restarts)", game_set(romset_.version).title, true}});
         v.push_back({Item::Hud, {"Stats Overlay", on_off(settings_.show_hud), true}});
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
@@ -528,6 +539,18 @@ void App::menu_activate(int dir) {
             break;
         case Item::RunAhead: settings_.run_ahead = cycle(settings_.run_ahead, 3); break;
         case Item::Recompile: set_recompile(!settings_.recompile); break;
+        case Item::GameVersion: {
+            if (!report_) break;
+            const auto& av = report_->available;
+            if (av.size() < 2) break;
+            const auto at = std::find(av.begin(), av.end(), romset_.version);
+            const int i = at == av.end() ? 0 : int(at - av.begin());
+            settings_.game_version = game_set(av[std::size_t(cycle(i, int(av.size())))]).id;
+            save();
+            load_romset_from(path_from_utf8(settings_.romset));
+            close_menu();
+            return;
+        }
     }
     save();
 }
@@ -551,6 +574,12 @@ void App::set_recompile(bool on) {
 void App::watch_game() {
     ach_.frame();
     if (!offroad_) return;
+    // The RAM map was worked out on rev 4. Other versions get presence by name only until
+    // their own maps are checked: no rumble or achievement events read from the wrong place.
+    if (romset_.version != GameVersion::Rev4) {
+        ach_.presence(std::string("Playing ") + game_set(romset_.version).title);
+        return;
+    }
     if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
     events_.clear();
     watcher_.update(offroad_->master_ram(), events_);
@@ -575,6 +604,18 @@ void App::on_game_event(const leland::GameEvent& e) {
             // Harder landings rumble harder: from the game's own thud threshold (64) up.
             const float k = std::clamp(float(e.value - 40) / 100.0f, 0.3f, 1.0f);
             input_.rumble(e.truck, k, k * 0.6f, 160 + int(k * 120));
+            break;
+        }
+        case K::WallHit:
+        case K::Bump: {
+            // Scraping along a wall or another truck starts contact over and over: one knock
+            // per player every 300 ms is enough.
+            if (e.truck < 0 || e.truck >= 3) break;
+            const Uint64 now = SDL_GetTicks();
+            if (now - last_knock_[std::size_t(e.truck)] < 300) break;
+            last_knock_[std::size_t(e.truck)] = now;
+            if (e.kind == K::WallHit) input_.rumble(e.truck, 0.55f, 0.35f, 150);
+            else input_.rumble(e.truck, 0.35f, 0.45f, 110);
             break;
         }
         case K::RaceResult: {
@@ -602,7 +643,7 @@ void App::on_game_event(const leland::GameEvent& e) {
 // --- save states ---------------------------------------------------------------------------
 
 std::filesystem::path App::slot_path(int slot) const {
-    return data_dir_ / "states" / ("slot" + std::to_string(slot) + ".state");
+    return game_dir_ / "states" / ("slot" + std::to_string(slot) + ".state");
 }
 
 std::string App::slot_label(int slot) const {
@@ -804,7 +845,7 @@ void App::tick() {
 
     // The game writes high scores and settings at its own pace; flush them every few seconds.
     if (machine_ && now - nvram_saved_ns_ >= 3'000'000'000ull) {
-        machine_->save_nvram(data_dir_);
+        machine_->save_nvram(game_dir_);
         nvram_saved_ns_ = now;
         // Code found while playing: keep it, and compile it in the background.
         if (runtime_[0] && (runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries())) {

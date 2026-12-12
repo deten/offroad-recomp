@@ -1,5 +1,5 @@
 kind	area	feature	status	note
-game	Machine	Romset check: all 24 files of MAME set offroad (rev 4)	works	A report names any missing or wrong file.
+game	Machine	Romset check: every file of MAME sets offroad (rev 4), offroad3, offroadt and offroadt2p	works	A report names any missing or wrong file. Split, merged and renamed sets work.
 game	Machine	Main board: both Z80 CPUs, video, EEPROM, battery RAM	works	The two CPUs run in exact instruction order.
 game	Machine	Sound board: 80186, timers, DACs and the AY-8910	works	Audio output is byte-identical on Windows and Linux.
 game	Play	Title screen, racing hints, high scores and the demo race	works	
@@ -22,9 +22,9 @@ port	Play	Rewind (hold R or the left trigger), about 18 seconds	available
 port	Play	Run-ahead of one or two frames for lower input lag	available	Off by default; in Options and the launcher.
 port	Play	Home menu with Options and Exit, and a pause menu	available	Simple text menus for now; the styled menus come in phase 5.
 port	Play	Recomp Achievements, leaderboards and rich presence	available	The list is a draft awaiting RecompLauncher review (docs/achievements.md).
-port	Play	Track-Pak and rev 3 romsets, with a version picker	planned	Phase 4
-port	Controls	Rumble on nitro, laps, jump landings and wins	available	Harder landings rumble harder; a lap is a short buzz.
-port	Display	CRT shaders and full graphics and audio menus	planned	Phase 5
+port	Play	Track-Pak and rev 3 romsets, with a version picker	available	Rev 4 is tested; rev 3 and Track-Pak are built from MAME's description and wait for a test with those romsets. Rumble and achievements are rev 4 only for now.
+port	Controls	Rumble on nitro, laps, jump landings, wall hits, truck bumps and wins	available	Each player feels only their own truck. Harder landings rumble harder; a lap is a short buzz.
+port	Display	CRT shaders and full graphics and audio menus	planned	Phase 5. Music and effects sliders wait on decoding the sound board's program: it shares its channels between them.
 port	Controls	Mouse steering and full remapping	planned	Phase 5
 port	Launcher	AppImage and a build for older Linux systems	planned	Phase 6
 port	Play	The SNES version as a third base	planned	Phase 7

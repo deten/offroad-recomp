@@ -35,6 +35,13 @@ public:
     // Move produced samples out (appends).
     void drain(std::vector<float>& out);
     std::uint64_t now() const { return now_; }
+    int source_count() const { return count_; }
+    // How much each source has moved since the last call (sum of |level steps|, before gain):
+    // 0 for a silent source. For telling the sound channels apart; not part of save states.
+    void take_activity(std::array<float, kMaxSources>& out) {
+        out = activity_;
+        activity_.fill(0.0f);
+    }
     void set_master_volume(float v) { master_ = v; }
 
     // Source levels, filter memory and position. Gains and the master volume are settings,
@@ -47,6 +54,7 @@ public:
 private:
     struct Source { float gain = 0, level = 0; };
     std::array<Source, kMaxSources> src_{};
+    std::array<float, kMaxSources> activity_{};
     int count_ = 0;
     double sum_ = 0;           // current mixed level
     double acc_ = 0;           // integral within the current output sample

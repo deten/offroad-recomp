@@ -40,7 +40,10 @@ OffroadMachine::OffroadMachine(const Romset& roms, std::unique_ptr<SoundBoard> s
       bg_prom_(roms.region(Region::BgProm)),
       battery_(0x4000, 0),
       vram_(0x10000, 0),
-      sound_(std::move(sound)) {
+      sound_(std::move(sound)),
+      version_(roms.version),
+      track_pak_(game_set(roms.version).track_pak),
+      two_player_(game_set(roms.version).two_player) {
     // Master board DACs (ls374 + binary-weighted resistors), fed from VRAM each scanline.
     mix_master_dac_[0] = mixer_.add_source(0.0625f);
     mix_master_dac_[1] = mixer_.add_source(0.0625f);
@@ -258,8 +261,15 @@ std::uint8_t OffroadMachine::master_in(void* ctx, std::uint16_t port) {
         return v;
     }
     const int p = port & 0xff;
-    if (p < 0x20 || (p >= 0x40 && p < 0x60)) return m->vram_port_r(p & 0x1f, 0);
-    if ((p >= 0x80 && p < 0xa0) || (p >= 0xc0 && p < 0xe0)) return m->input_r(p & 0x1f);
+    // MAME init_offroad: VRAM ports at 0x00 and 0x40, I/O at 0xc0 and 0x80.
+    // init_offroadt (Track-Pak): VRAM ports at 0x80, I/O at 0x40.
+    if (m->track_pak_) {
+        if (p >= 0x80 && p < 0xa0) return m->vram_port_r(p & 0x1f, 0);
+        if (p >= 0x40 && p < 0x60) return m->input_r(p & 0x1f);
+    } else {
+        if (p < 0x20 || (p >= 0x40 && p < 0x60)) return m->vram_port_r(p & 0x1f, 0);
+        if ((p >= 0x80 && p < 0xa0) || (p >= 0xc0 && p < 0xe0)) return m->input_r(p & 0x1f);
+    }
     switch (p) {
     case 0xf2:
         m->sound_->run_until(m->master_.cycles);
@@ -278,8 +288,13 @@ void OffroadMachine::master_out(void* ctx, std::uint16_t port, std::uint8_t v) {
     auto* m = static_cast<OffroadMachine*>(ctx);
     if (m->io_trace) m->io_trace(m->io_trace_ctx, m->master_.pc, std::uint8_t(port), v, true);
     const int p = port & 0xff;
-    if (p < 0x20 || (p >= 0x40 && p < 0x60)) { m->vram_port_w(p & 0x1f, v, 0); return; }
-    if ((p >= 0x80 && p < 0x90) || (p >= 0xc0 && p < 0xd0)) { m->output_w(p & 0x0f, v); return; }
+    if (m->track_pak_) {
+        if (p >= 0x80 && p < 0xa0) { m->vram_port_w(p & 0x1f, v, 0); return; }
+        if (p >= 0x40 && p < 0x50) { m->output_w(p & 0x0f, v); return; }
+    } else {
+        if (p < 0x20 || (p >= 0x40 && p < 0x60)) { m->vram_port_w(p & 0x1f, v, 0); return; }
+        if ((p >= 0x80 && p < 0x90) || (p >= 0xc0 && p < 0xd0)) { m->output_w(p & 0x0f, v); return; }
+    }
     switch (p) {
     case 0xf0:
         m->alt_bank_ = v & 0x0f;
@@ -486,8 +501,15 @@ void OffroadMachine::vram_port_w(int offset, std::uint8_t data, int num) {
 void OffroadMachine::run_frame(const MachineInputs& in) {
     // Inputs, as the cabinet's switches and encoders present them for this frame.
     in0_ = 0xff;
-    for (int p = 0; p < 3; ++p)
-        if (in.player[p].nitro) in0_ = std::uint8_t(in0_ & ~(0x10 << p));
+    if (two_player_) {
+        // Two-player Track-Pak (MAME offroadt2p): start buttons on bits 0 and 2, player 2's
+        // button on bit 6. A player's nitro button also presses their start button.
+        if (in.player[0].nitro) in0_ = std::uint8_t(in0_ & ~(0x10 | 0x01));
+        if (in.player[1].nitro) in0_ = std::uint8_t(in0_ & ~(0x40 | 0x04));
+    } else {
+        for (int p = 0; p < 3; ++p)
+            if (in.player[p].nitro) in0_ = std::uint8_t(in0_ & ~(0x10 << p));
+    }
     in1_ = 0xff;
     if (in.coin[0]) in1_ &= std::uint8_t(~0x08);
     if (in.coin[1]) in1_ &= std::uint8_t(~0x04);
@@ -648,7 +670,7 @@ void OffroadMachine::serialize(StateIO& s) {
 bool OffroadMachine::save_state(std::vector<std::uint8_t>& out) {
     StateIO s = StateIO::saver();
     std::uint32_t magic = state_tag("ORST"), version = kStateVersion;
-    std::uint32_t rom_size = std::uint32_t(master_rom_.size() + slave_rom_.size());
+    std::uint32_t rom_size = rom_id();
     s.io(magic, version, rom_size);
     serialize(s);
     out = std::move(s.buffer());
@@ -662,7 +684,7 @@ bool OffroadMachine::load_state(const std::uint8_t* data, std::size_t size) {
     std::uint32_t magic = 0, version = 0, rom_size = 0;
     check.io(magic, version, rom_size);
     if (!check.ok() || magic != state_tag("ORST") || version != kStateVersion ||
-        rom_size != master_rom_.size() + slave_rom_.size())
+        rom_size != rom_id())
         return false;
 
     std::vector<std::uint8_t> undo;

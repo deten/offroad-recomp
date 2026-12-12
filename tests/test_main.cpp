@@ -100,16 +100,23 @@ static void test_sim_clock_stall_and_speed() {
 }
 
 static void test_romset_table() {
-    const auto& t = offroad_rev4_entries();
-    CHECK(t.size() == 24);
-    std::set<std::string> names;
-    for (const auto& e : t) {
-        names.insert(e.name);
-        const std::uint32_t span = e.kind == LoadKind::Plain ? e.size : e.size * 2 - 1;
-        CHECK(e.offset + span <= region_size(e.region));
-        CHECK(std::strlen(e.sha1) == 40);
+    CHECK(offroad_rev4_entries().size() == 24);
+    for (int v = 0; v < int(GameVersion::Count); ++v) {
+        const GameSet& g = game_set(GameVersion(v));
+        CHECK(g.version == GameVersion(v));
+        CHECK(find_game_set(g.id) == &g);
+        const Romset blank = Romset::blank(g.version);
+        std::set<std::string> names;
+        for (const auto& e : *g.entries) {
+            names.insert(e.name);
+            const std::uint32_t span = e.kind == LoadKind::Plain ? e.size : e.size * 2 - 1;
+            CHECK(e.offset + span <= blank.region(e.region).size());
+            CHECK(std::strlen(e.sha1) == 40);
+        }
+        CHECK(names.size() == g.entries->size());
     }
-    CHECK(names.size() == t.size());
+    CHECK(game_set(GameVersion::TrackPak).entries->size() == 26);
+    CHECK(find_game_set("offroadx") == nullptr);
 }
 
 static void test_romset_missing_source() {
@@ -866,6 +873,19 @@ static void test_game_watcher() {
     set_vz(20);
     w.update(m.data(), ev);
     CHECK(ev.empty());
+    // A wall: the contact counter starting reports once, counting up doesn't.
+    m[R::truck(0) + R::kWallContact] = 1;
+    w.update(m.data(), ev);
+    m[R::truck(0) + R::kWallContact] = 2;
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 1 && ev[0].kind == leland::GameEventKind::WallHit && ev[0].truck == 0);
+    ev.clear();
+    // Red and grey touch (pair 2): only the red truck has a player.
+    m[R::kBumpPairs + 2] = 1;
+    w.update(m.data(), ev);
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 1 && ev[0].kind == leland::GameEventKind::Bump && ev[0].truck == 0 && ev[0].value == 3);
+    ev.clear();
     m[R::truck(0) + R::kPlace] = 2;
     set_racing(false);
     w.update(m.data(), ev);
@@ -901,14 +921,16 @@ static bool game_events_check(const Romset& r) {
         w.update(m.master_ram(), ev);
     }
     std::string got;
-    int landings = 0;
+    int landings = 0, walls = 0, bumps = 0;
     for (const auto& e : ev) {
         if (e.kind == leland::GameEventKind::Landing) { ++landings; continue; }
+        if (e.kind == leland::GameEventKind::WallHit) { ++walls; continue; }
+        if (e.kind == leland::GameEventKind::Bump) { ++bumps; continue; }
         got += std::to_string(int(e.kind)) + ":" + std::to_string(e.truck) + ":" + std::to_string(e.value) + " ";
     }
     const std::string want = "0:-1:0 2:0:19 2:0:18 2:0:17 1:0:1 3:0:4 ";
-    const bool ok = got == want && landings >= 3;
-    std::printf("Game events (race start, nitros, a lap, %d landings, result): %s\n", landings,
+    const bool ok = got == want && landings >= 3 && walls >= 1;
+    std::printf("Game events (race start, nitros, a lap, %d landings, %d walls, %d bumps, result): %s\n", landings, walls, bumps,
                 ok ? "as expected" : ("DIFFERENT: " + got).c_str());
     return ok;
 }
@@ -1006,6 +1028,34 @@ static bool recomp_check(const Romset& r, int frames) {
     return ok && same;
 }
 
+// How the loader finds and picks versions, using the real rev 4 files: a romset named
+// differently, a MAME clone folder that holds nothing of its own (the parent zip next to it
+// supplies every file), and asking for a version that isn't there.
+static bool romset_lookup_check(const std::filesystem::path& zip) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path dir = fs::temp_directory_path() / "offroad-romset-lookup";
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "offroad3", ec);
+    fs::copy_file(zip, dir / "offroad.zip", ec);
+    fs::copy_file(zip, dir / "my game.zip", ec);
+    bool ok = !ec;
+    Romset r;
+    auto rep = load_romset(dir / "my game.zip", &r);
+    ok = ok && rep.ok() && rep.version == GameVersion::Rev4 && r.version == GameVersion::Rev4 &&
+         rep.available.size() == 1 && rep.unexpected_files.empty();
+    rep = load_romset(dir / "offroad3", &r);  // rev 3 asked for by name, only rev 4 present
+    ok = ok && rep.ok() && rep.version == GameVersion::Rev4;
+    rep = load_romset(dir / "offroad.zip", &r, GameVersion::TrackPak);
+    ok = ok && rep.ok() && rep.version == GameVersion::Rev4;
+    fs::remove(dir / "offroad.zip", ec);
+    rep = load_romset(dir / "offroad3", &r);  // nothing left to find
+    ok = ok && !rep.ok() && rep.opened;
+    fs::remove_all(dir, ec);
+    std::printf("Romset lookup (renamed zip, clone folder, sibling zips): %s\n", ok ? "as expected" : "WRONG");
+    return ok;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;
@@ -1018,7 +1068,8 @@ int main(int argc, char** argv) {
         std::printf("Save state check (coin, start, 20 s of racing): %s\n", ok ? "identical" : "DIFFERENT");
         const bool rc_ok = recomp_check(r, 7200);
         const bool ev_ok = game_events_check(r);
-        return ok && rc_ok && ev_ok ? 0 : 1;
+        const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
+        return ok && rc_ok && ev_ok && lookup_ok ? 0 : 1;
     }
     test_sha1();
     test_crc32();

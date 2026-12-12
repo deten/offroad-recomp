@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <SDL3/SDL.h>
 
 #include <atomic>
@@ -60,7 +61,7 @@ private:
     enum class Page { Closed, Pause, Options };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       View, Scale, Scanlines, Blend, Filter, Vsync, Fullscreen, Speed, Volume,
-                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Hud, Recompile, Back };
+                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, GameVersion, Hud, Recompile, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -91,6 +92,7 @@ private:
 
     leland::GameWatcher watcher_;
     std::vector<leland::GameEvent> events_;
+    std::array<Uint64, 3> last_knock_{};  // last wall or bump rumble, per player (SDL ticks)
     int race_track_ = -1;
     Achievements ach_;
 
@@ -102,6 +104,7 @@ private:
     Args args_;
     Settings settings_;
     std::filesystem::path data_dir_;
+    std::filesystem::path game_dir_;  // the playing version's NVRAM, code map and states (rev 4: data_dir_)
     std::filesystem::path config_file_;
 
     SDL_Window* window_ = nullptr;

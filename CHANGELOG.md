@@ -5,8 +5,10 @@ Notable changes, newest first.
 ## [Unreleased]
 
 - Game events read from the game's RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)
-- Rumble on nitro, jump landings (harder landings rumble harder), laps (a short buzz) and wins, with a strength setting
+- Rumble on nitro, jump landings (harder landings rumble harder), wall hits, truck bumps, laps (a short buzz) and wins, with a strength setting; each player feels only their own truck
 - Rich presence text (track, lap and place), shown in the stats overlay
+- Other arcade versions: MAME's rev 3 (offroad3), Track-Pak (offroadt) and two-player Track-Pak (offroadt2p) sets are recognised and run with their board differences, each keeping its own saves; with more than one in the romset folder, Options has a Game Version choice. Untested until someone runs them with those romsets
+- Split and merged MAME romsets: clone zips are read together with the parent zip next to them
 - Recomp Achievements: the library is built in, sending events, a prize-money leaderboard and rich presence to RecompLauncher; the list (docs/achievements.md, packaging/achievements.json) is a draft for review
 
 ## [0.2.0-beta.1] - 2026-12-12

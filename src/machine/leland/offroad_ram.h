@@ -15,6 +15,11 @@ constexpr int kAttract = 0x03e;               // 1 in attract mode, 0 from a coi
 constexpr int kTrackA = 0x00e, kTrackB = 0x010;  // per-track values while racing
 constexpr int kTrucks = 4;                    // red, yellow, blue (players 1-3), grey (Ironman)
 constexpr int truck(int t) { return 0x100 + 0x100 * t; }
+// One byte per pair of trucks, 1 while those two are touching (the game's collision loop
+// at 0x4586 sets it, with the bump sound, and clears it when they part).
+constexpr int kBumpPairs = 0x676;
+constexpr int kPairCount = 6;
+constexpr int kPair[kPairCount][2] = {{0, 1}, {0, 2}, {0, 3}, {1, 3}, {2, 3}, {2, 1}};
 // Fields of a truck's record.
 constexpr int kVerticalSpeed = 0x34;  // 16-bit signed; negative while falling
 constexpr int kNitro = 0x68;     // nitros left
@@ -23,6 +28,7 @@ constexpr int kPlace = 0x74;     // finishing place, 1-4, set when the race ends
 constexpr int kHuman = 0x76;     // 1 when a player drives this truck (during a race)
 constexpr int kLaps = 0x86;      // laps completed
 constexpr int kPosition = 0x8f;  // place in the running order, 0 = leading
+constexpr int kWallContact = 0xaf;  // frames in contact with a wall (0 when clear; the wall sound starts it)
 constexpr int kLapsPerRace = 4;
 // The game plays its landing thud when a truck comes down faster than this.
 constexpr int kHardLanding = -64;
@@ -32,6 +38,7 @@ struct TruckView {
     bool human = false;
     int laps = 0, position = 0, place = 0, nitro = 0, money = 0;
     int vertical_speed = 0;
+    int wall_contact = 0;
 };
 
 struct GameView {
@@ -39,6 +46,7 @@ struct GameView {
     bool racing = false;  // a race is on screen (in attract mode, the demo race)
     int track = -1;       // index into track_name(), -1 when not racing or not known
     TruckView truck[ram::kTrucks];
+    bool touching[ram::kPairCount] = {};
     int humans() const;
     static GameView read(const std::uint8_t* master_ram);
 };
@@ -52,6 +60,8 @@ enum class GameEventKind {
     Nitro,       // a player used a nitro; value: nitros left
     RaceResult,  // a player's finishing place when the race ends; value: 1-4
     Landing,     // a player's truck landed hard; value: speed it came down at (64 and up)
+    WallHit,     // a player's truck hit a wall
+    Bump,        // a player's truck bumped another truck; value: the other truck
 };
 
 struct GameEvent {

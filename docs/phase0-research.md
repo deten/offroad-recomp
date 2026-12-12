@@ -400,8 +400,8 @@ A player may own any of three versions of Super Off-Road. Any of them should be 
 
 | Version | What the player supplies | Hardware | Work |
 |---|---|---|---|
-| Arcade (rev 4, rev 3) | MAME `offroad` / `offroad3` romset | Leland | Rev 4 done; rev 3 needs its hashes added and a check |
-| Arcade Track-Pak | MAME `offroadt` / `offroadt2p` romset | Same Leland board | Detection, the driver differences MAME lists, its own RAM map |
+| Arcade (rev 4, rev 3) | MAME `offroad` / `offroad3` romset | Leland | Rev 4 done; rev 3 recognised, needs a check with the romset |
+| Arcade Track-Pak | MAME `offroadt` / `offroadt2p` romset | Same Leland board | Detection and the driver differences MAME lists done; needs a check with the romsets, then its own RAM map |
 | SNES | Cartridge dump (`.sfc` / `.smc`, any region) | 65816 CPU, SNES PPU, SPC700 sound | New CPU cores, recompiler front end and renderer: about the size of phases 1–3 again |
 
 - **Detection:** by file hashes, as the romset check does now. SNES dumps with a 512-byte copier header are recognised by size. Unknown files are refused with a clear message.

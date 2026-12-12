@@ -24,6 +24,7 @@ struct PresentSettings {
 
 struct Settings {
     std::string romset;                 // remembered romset path (UTF-8)
+    std::string game_version;           // MAME set id to play when several are found ("" = automatic)
     bool original_view = false;         // which profile is active (remembered across sessions)
     bool fullscreen = false;
     bool vsync = true;

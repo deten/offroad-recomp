@@ -6,8 +6,8 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your Super Off-Road arcade romset: MAME set 'offroad' (rev 4), as offroad.zip.",
-      "help": "Pick the zip as MAME keeps it, or its unzipped folder. The game checks all 24 files when it starts.",
+      "label": "Your Super Off-Road arcade romset, as MAME keeps it: offroad.zip (rev 4), offroad3.zip (rev 3), offroadt.zip (Track-Pak) or offroadt2p.zip (Track-Pak, 2 players).",
+      "help": "Pick the zip, or its unzipped folder. Every file is checked when the game starts. Split sets work when the parent offroad.zip sits next to the clone. With more than one version in the folder, Options has a Game Version choice.",
       "formats": [
         {
           "type": "file",
@@ -33,7 +33,8 @@
   },
   "saves": [
     "{data}/eeprom.bin",
-    "{data}/battery.bin"
+    "{data}/battery.bin",
+    "{data}/versions"
   ],
   "config": [
     {

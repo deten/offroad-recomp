@@ -4,6 +4,7 @@
 // OFFROAD_INPUTS="from-to:what[=value],..." adds scripted controls for frames from..to
 // (inclusive), for player 1 unless what ends in 2 or 3: pedal[=0..255], nitro, steer=counts,
 // coin, service. Example: "600-605:coin,700-705:nitro,760-9999:pedal,800-860:steer=2".
+#include <array>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -102,6 +103,15 @@ int main(int argc, char** argv) {
             .write(reinterpret_cast<const char*>(m.master_rom().data()), std::streamsize(m.master_rom().size()));
         std::ofstream(std::string(d) + ".slave", std::ios::binary)
             .write(reinterpret_cast<const char*>(m.slave_rom().data()), std::streamsize(m.slave_rom().size()));
+    }
+    // OFFROAD_MIXLOG=1: per frame, how much each mixer source moved (main-board DACs 0-1,
+    // sound board DACs 2-7, its 10-bit DAC 8), for telling the channels apart.
+    const bool mixlog = std::getenv("OFFROAD_MIXLOG") != nullptr;
+    // OFFROAD_SOLO=<source>: mute every other mixer source, to hear one channel alone in audio.wav.
+    if (const char* solo = std::getenv("OFFROAD_SOLO")) {
+        const int keep = std::atoi(solo);
+        for (int s = 0; s < m.mixer().source_count(); ++s)
+            if (s != keep) m.mixer().set_gain(s, 0.0f);
     }
     // OFFROAD_RAMDUMP=<file>: master then slave RAM (4 KB each) after every frame.
     std::ofstream ram_dump;
@@ -237,6 +247,13 @@ int main(int argc, char** argv) {
         }
         m.run_frame(in);
         m.drain_audio(audio);
+        if (mixlog) {
+            std::array<float, audio::Mixer::kMaxSources> act{};
+            m.mixer().take_activity(act);
+            std::printf("mix %d", f + 1);
+            for (int s = 0; s < m.mixer().source_count(); ++s) std::printf(" %.1f", act[std::size_t(s)]);
+            std::printf("\n");
+        }
         if (ram_dump.is_open()) {
             ram_dump.write(reinterpret_cast<const char*>(m.master_ram()), 0x1000);
             ram_dump.write(reinterpret_cast<const char*>(m.slave_ram()), 0x1000);

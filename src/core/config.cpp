@@ -89,6 +89,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
         return it == kv.end() ? nullptr : &it->second;
     };
     if (auto v = get("romset")) s->romset = *v;
+    if (auto v = get("game.version")) s->game_version = *v;
     if (auto v = get("view")) s->original_view = (*v == "original");
     if (auto v = get("fullscreen")) s->fullscreen = parse_bool(*v, s->fullscreen);
     if (auto v = get("vsync")) s->vsync = parse_bool(*v, s->vsync);
@@ -117,6 +118,7 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
         f.imbue(std::locale::classic());
         f << "# offroad-recomp settings\n"
           << "romset = " << s.romset << "\n"
+          << "game.version = " << s.game_version << "\n"
           << "view = " << (s.original_view ? "original" : "enhanced") << "\n"
           << "fullscreen = " << (s.fullscreen ? 1 : 0) << "\n"
           << "vsync = " << (s.vsync ? 1 : 0) << "\n"

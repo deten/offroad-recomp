@@ -58,6 +58,100 @@ const std::vector<RomEntry> kOffroadRev4 = {
     {"eeprom-offroad.bin", Region::Eeprom, 0x0000, 0x0080, 0x57955248, "d8cc09ff57c9de01c1b247a3f1d4555fcb0c2e45", LoadKind::Plain},
 };
 
+// The other versions, generated from MAME leland.cpp's ROM_STARTs (the same generator
+// reproduces the rev 4 table above exactly). Not yet checked against real files.
+const std::vector<RomEntry> kOffroadRev3 = {
+    {"03-22121-03.u58t", Region::Master, 0x00000, 0x10000, 0x8e3d0da1, "777f0c35f46d0c341ea535b36077e198da82d3c2", LoadKind::Plain},
+    {"03-22122-02.u59t", Region::Master, 0x10000, 0x10000, 0x37b8a0bd, "676cee4d9feb217ca6fd9eb500478802a7ea0343", LoadKind::Plain},
+    {"03-22120-01.u57t", Region::Master, 0x20000, 0x10000, 0xe9f0f175, "db8c55015d1e8230f1fb27dfac6b8b364b0718a2", LoadKind::Plain},
+    {"03-22119-01.u56t", Region::Master, 0x30000, 0x10000, 0xe7d144a8, "04befee17aa7e941c68d5f42356f370879ce4e51", LoadKind::Plain},
+    {"03-22100-01.u3", Region::Slave, 0x00000, 0x02000, 0x7c959be9, "3073ba8e282f82983e95807f63f82d714a26c6f2", LoadKind::Plain},
+    {"03-22108-01.u4t", Region::Slave, 0x30000, 0x10000, 0x7219f9ed, "5b0e7e8b92d6e4d4bf1af5bf1d6e3be36e0e410e", LoadKind::Plain},
+    {"03-22109-01.u5t", Region::Slave, 0x40000, 0x10000, 0x3d670117, "c5bf531605a49b991a5533c54698d60a2503bab2", LoadKind::Plain},
+    {"03-22110-01.u6t", Region::Slave, 0x50000, 0x10000, 0x22b4dc64, "7f07c42715f1277b2468649e2c7d660237349645", LoadKind::Plain},
+    {"03-22111-01.u7t", Region::Slave, 0x60000, 0x10000, 0xf79157a1, "a5731aa92f805123cb00c6ef93a0aed3dc84dae4", LoadKind::Plain},
+    {"03-22112-01.u8t", Region::Slave, 0x70000, 0x10000, 0x3eef38d3, "9131960592a44c8567ab483f72955d2cc8898445", LoadKind::Plain},
+    {"03-22116-02.u25t", Region::AudioCpu, 0x40001, 0x10000, 0x1d906569, "070641606eda45b2b3b8e20db37c8a35eba3674f", LoadKind::Byte16},
+    {"03-22113-02.u13t", Region::AudioCpu, 0x40000, 0x10000, 0xde8a047b, "9cddcb809346737f4ce4d3c9943b4bc502321e27", LoadKind::Byte16},
+    {"03-22117-02.u26t", Region::AudioCpu, 0x60001, 0x10000, 0x45f18abd, "9d4ef37398d0a080f2b7daeec1be37b5564983a8", LoadKind::Byte16},
+    {"03-22114-02.u14t", Region::AudioCpu, 0x60000, 0x10000, 0xa0257c5a, "92f794fd4f92f1c1f61051fce437f5e715c506ff", LoadKind::Byte16},
+    {"03-22118-02.u27t", Region::AudioCpu, 0xe0001, 0x10000, 0xfa62ad6f, "6361b437a3e8c6816e90d3ecb473a52aa75e638c", LoadKind::Byte16},
+    {"03-22115-02.u15t", Region::AudioCpu, 0xe0000, 0x10000, 0x448648ae, "d9600fe080e10a7e6ebf7e83a1fe89c6047549a5", LoadKind::Byte16},
+    {"03-22105-01.u93", Region::BgGfx, 0x00000, 0x08000, 0xe8af0080, "dc8b20dee75f0d35a63631dec40d1f463213004a", LoadKind::Plain},
+    {"03-22106-01.u94", Region::BgGfx, 0x08000, 0x08000, 0x858f27b3, "756e19892961a177549789198daaffb1d10be75c", LoadKind::Plain},
+    {"03-22107-01.u95", Region::BgGfx, 0x10000, 0x08000, 0x48059b20, "a76bd28ddf1a5236455f2b18da82b10f22c19827", LoadKind::Plain},
+    {"03-22104-01.u92", Region::BgProm, 0x04000, 0x04000, 0x03e0497d, "bffd870251d51cce262961b77f1953f360f9607b", LoadKind::Plain},
+    {"03-22102-01.u69", Region::BgProm, 0x08000, 0x04000, 0xc3f2e443, "82f22dabc99b3aaa94acaa303735a155ac13e592", LoadKind::Plain},
+    {"03-22103-01.u90", Region::BgProm, 0x14000, 0x04000, 0x0ad8c061, "b55bdb75a5eb73448ae2c730db6380ec144188e2", LoadKind::Plain},
+    {"03-22101-01.u67", Region::BgProm, 0x18000, 0x04000, 0x19b46990, "fbf1323d1eab8564ab7b0b0bd369809cca26c38a", LoadKind::Plain},
+    {"eeprom-offroad.bin", Region::Eeprom, 0x00000, 0x00080, 0x57955248, "d8cc09ff57c9de01c1b247a3f1d4555fcb0c2e45", LoadKind::Plain},
+};
+
+const std::vector<RomEntry> kOffroadTrackPak = {
+    {"03-25016-0x.u58t", Region::Master, 0x00000, 0x10000, 0xadbc6211, "cb3181a0dd64754d9a65a7a557e4a183b8d539a2", LoadKind::Plain},
+    {"03-25017-0x.u59t", Region::Master, 0x10000, 0x10000, 0x296dd3b6, "01ae1f2976e2fecc8237fc7b4cf4fb86dd170a70", LoadKind::Plain},
+    {"03-22120-01.u57t", Region::Master, 0x20000, 0x10000, 0xe9f0f175, "db8c55015d1e8230f1fb27dfac6b8b364b0718a2", LoadKind::Plain},
+    {"03-25015-01.u56t", Region::Master, 0x30000, 0x10000, 0x2c1a22b3, "fb18af5ec873968beab47d163d9ef23532c40771", LoadKind::Plain},
+    {"03-25000-01.u3", Region::Slave, 0x00000, 0x02000, 0x95abb9f1, "98e9e8f388047d6992a664ae87c50ca65a5db0b1", LoadKind::Plain},
+    {"03-25001-01.u2t", Region::Slave, 0x10000, 0x10000, 0xc46c1627, "1e911bc774cbc0a66b2feb68b600aa5ad272daa6", LoadKind::Plain},
+    {"03-25002-01.u3t", Region::Slave, 0x20000, 0x10000, 0x2276546f, "d19335504a71ccf74864c8e9896347709bf794e4", LoadKind::Plain},
+    {"03-25003-01.u4t", Region::Slave, 0x30000, 0x10000, 0xaa4b5975, "7d695957c283aae4c7e6fb90dab117add65571b4", LoadKind::Plain},
+    {"03-25004-01.u5t", Region::Slave, 0x40000, 0x10000, 0x69100b06, "c25d1273d08fd20651d1873ce412bb1e18eff06f", LoadKind::Plain},
+    {"03-25005-01.u6t", Region::Slave, 0x50000, 0x10000, 0xb75015b8, "2bb6b4422e087502cfeb9bce0d3e3ffe18192fe0", LoadKind::Plain},
+    {"03-25006-01.u7t", Region::Slave, 0x60000, 0x10000, 0xa5af5b4f, "e4992bfbf628d034a879bf9317377348ee4c24e9", LoadKind::Plain},
+    {"03-25007-01.u8t", Region::Slave, 0x70000, 0x10000, 0x0f735078, "cb59b11fbed672cb372759384e5916418e6c3dc7", LoadKind::Plain},
+    {"03-25021-01.u25t", Region::AudioCpu, 0x40001, 0x10000, 0xf952f800, "0f1fc837b0b5f5495a666b0a42adb6068e58a57a", LoadKind::Byte16},
+    {"03-25018-01.u13t", Region::AudioCpu, 0x40000, 0x10000, 0x7beec9fc, "b03b4a28217a8c7c02dc0314db97fef1d4ab6f20", LoadKind::Byte16},
+    {"03-25022-01.u26t", Region::AudioCpu, 0x60001, 0x10000, 0x6227ea94, "26384af82f73452b7be8a0eeac9f8a3b464068f6", LoadKind::Byte16},
+    {"03-25019-01.u14t", Region::AudioCpu, 0x60000, 0x10000, 0x0a44331d, "1a52da64c44bc91c2fc9499d1c41191725f9f2be", LoadKind::Byte16},
+    {"03-25023-01.u27t", Region::AudioCpu, 0xe0001, 0x10000, 0xb80c5f99, "6b0657db870fb4e14e20cbd955655d0990dd7bda", LoadKind::Byte16},
+    {"03-25020-01.u15t", Region::AudioCpu, 0xe0000, 0x10000, 0x2a1a1c3c, "990328240a2dba7264bb5add5ea8cae2752327d9", LoadKind::Byte16},
+    {"03-25012-01.u93", Region::BgGfx, 0x00000, 0x08000, 0xf0c1d8b0, "aa6e53b56474fa97b17b60ef1123a28442482b80", LoadKind::Plain},
+    {"03-25013-01.u94", Region::BgGfx, 0x08000, 0x08000, 0x7460d8c0, "9e3560056da89108c58b320125deeed0e009d0a8", LoadKind::Plain},
+    {"03-25014-01.u95", Region::BgGfx, 0x10000, 0x08000, 0x081ee7a8, "2b884a8ed4173b64f7890edf9a6954c62b5ba012", LoadKind::Plain},
+    {"03-25011-01.u92", Region::BgProm, 0x04000, 0x04000, 0xf9988e28, "250071f4a26782266303331ddbef5479cc241220", LoadKind::Plain},
+    {"03-25009-01.u69", Region::BgProm, 0x08000, 0x04000, 0xfe5f8d8f, "5e520da33f30a594c8f37e8e214d0d257ba5c801", LoadKind::Plain},
+    {"03-25010-01.u90", Region::BgProm, 0x14000, 0x04000, 0xbda2ecb1, "c7a70ed794cf1655aebdf4538ab25f74be38cda3", LoadKind::Plain},
+    {"03-25008-01.u67", Region::BgProm, 0x18000, 0x04000, 0x38c9bf29, "aa681f0a3eb5d31f2b01116939162d296e113428", LoadKind::Plain},
+    {"eeprom-offroad.bin", Region::Eeprom, 0x00000, 0x00080, 0x57955248, "d8cc09ff57c9de01c1b247a3f1d4555fcb0c2e45", LoadKind::Plain},
+};
+
+const std::vector<RomEntry> kOffroadTrackPak2P = {
+    {"03-27000-04.u58t", Region::Master, 0x00000, 0x10000, 0x8a785b66, "a9e369d446eec658294c81223399acc99e4198c2", LoadKind::Plain},
+    {"03-27001-03.u59t", Region::Master, 0x10000, 0x10000, 0xff553895, "8d91b46306fa680ea96ebbb76418d7a82ed19568", LoadKind::Plain},
+    {"03-22120-01.u57t", Region::Master, 0x20000, 0x10000, 0xe9f0f175, "db8c55015d1e8230f1fb27dfac6b8b364b0718a2", LoadKind::Plain},
+    {"03-25015-01.u56t", Region::Master, 0x30000, 0x10000, 0x2c1a22b3, "fb18af5ec873968beab47d163d9ef23532c40771", LoadKind::Plain},
+    {"03-25000-01.u3", Region::Slave, 0x00000, 0x02000, 0x95abb9f1, "98e9e8f388047d6992a664ae87c50ca65a5db0b1", LoadKind::Plain},
+    {"03-25001-01.u2t", Region::Slave, 0x10000, 0x10000, 0xc46c1627, "1e911bc774cbc0a66b2feb68b600aa5ad272daa6", LoadKind::Plain},
+    {"03-25002-01.u3t", Region::Slave, 0x20000, 0x10000, 0x2276546f, "d19335504a71ccf74864c8e9896347709bf794e4", LoadKind::Plain},
+    {"03-25003-01.u4t", Region::Slave, 0x30000, 0x10000, 0xaa4b5975, "7d695957c283aae4c7e6fb90dab117add65571b4", LoadKind::Plain},
+    {"03-25004-01.u5t", Region::Slave, 0x40000, 0x10000, 0x69100b06, "c25d1273d08fd20651d1873ce412bb1e18eff06f", LoadKind::Plain},
+    {"03-25005-01.u6t", Region::Slave, 0x50000, 0x10000, 0xb75015b8, "2bb6b4422e087502cfeb9bce0d3e3ffe18192fe0", LoadKind::Plain},
+    {"03-25006-01.u7t", Region::Slave, 0x60000, 0x10000, 0xa5af5b4f, "e4992bfbf628d034a879bf9317377348ee4c24e9", LoadKind::Plain},
+    {"03-25007-01.u8t", Region::Slave, 0x70000, 0x10000, 0x0f735078, "cb59b11fbed672cb372759384e5916418e6c3dc7", LoadKind::Plain},
+    {"03-25021-01.u25t", Region::AudioCpu, 0x40001, 0x10000, 0xf952f800, "0f1fc837b0b5f5495a666b0a42adb6068e58a57a", LoadKind::Byte16},
+    {"03-25018-01.u13t", Region::AudioCpu, 0x40000, 0x10000, 0x7beec9fc, "b03b4a28217a8c7c02dc0314db97fef1d4ab6f20", LoadKind::Byte16},
+    {"03-25022-01.u26t", Region::AudioCpu, 0x60001, 0x10000, 0x6227ea94, "26384af82f73452b7be8a0eeac9f8a3b464068f6", LoadKind::Byte16},
+    {"03-25019-01.u14t", Region::AudioCpu, 0x60000, 0x10000, 0x0a44331d, "1a52da64c44bc91c2fc9499d1c41191725f9f2be", LoadKind::Byte16},
+    {"03-25023-01.u27t", Region::AudioCpu, 0xe0001, 0x10000, 0xb80c5f99, "6b0657db870fb4e14e20cbd955655d0990dd7bda", LoadKind::Byte16},
+    {"03-25020-01.u15t", Region::AudioCpu, 0xe0000, 0x10000, 0x2a1a1c3c, "990328240a2dba7264bb5add5ea8cae2752327d9", LoadKind::Byte16},
+    {"03-25012-01.u93", Region::BgGfx, 0x00000, 0x08000, 0xf0c1d8b0, "aa6e53b56474fa97b17b60ef1123a28442482b80", LoadKind::Plain},
+    {"03-25013-01.u94", Region::BgGfx, 0x08000, 0x08000, 0x7460d8c0, "9e3560056da89108c58b320125deeed0e009d0a8", LoadKind::Plain},
+    {"03-25014-01.u95", Region::BgGfx, 0x10000, 0x08000, 0x081ee7a8, "2b884a8ed4173b64f7890edf9a6954c62b5ba012", LoadKind::Plain},
+    {"03-25011-01.u92", Region::BgProm, 0x04000, 0x04000, 0xf9988e28, "250071f4a26782266303331ddbef5479cc241220", LoadKind::Plain},
+    {"03-25009-01.u69", Region::BgProm, 0x08000, 0x04000, 0xfe5f8d8f, "5e520da33f30a594c8f37e8e214d0d257ba5c801", LoadKind::Plain},
+    {"03-25010-01.u90", Region::BgProm, 0x14000, 0x04000, 0xbda2ecb1, "c7a70ed794cf1655aebdf4538ab25f74be38cda3", LoadKind::Plain},
+    {"03-25008-01.u67", Region::BgProm, 0x18000, 0x04000, 0x38c9bf29, "aa681f0a3eb5d31f2b01116939162d296e113428", LoadKind::Plain},
+    {"eeprom-offroad.bin", Region::Eeprom, 0x00000, 0x00080, 0x57955248, "d8cc09ff57c9de01c1b247a3f1d4555fcb0c2e45", LoadKind::Plain},
+};
+
+const GameSet kSets[] = {
+    {GameVersion::Rev4, "offroad", "Super Off-Road (rev 4)", &kOffroadRev4, 0x80000, false, false},
+    {GameVersion::Rev3, "offroad3", "Super Off-Road (rev 3)", &kOffroadRev3, 0x80000, false, false},
+    {GameVersion::TrackPak, "offroadt", "Super Off-Road Track-Pak", &kOffroadTrackPak, 0x90000, true, false},
+    {GameVersion::TrackPak2P, "offroadt2p", "Super Off-Road Track-Pak (2 players)", &kOffroadTrackPak2P, 0x90000, true, true},
+};
+
 constexpr std::uintmax_t kMaxZipBytes = 64ull * 1024 * 1024;
 constexpr std::uintmax_t kMaxMemberBytes = 4ull * 1024 * 1024;
 
@@ -162,6 +256,14 @@ std::uint32_t region_size(Region r) { return kRegionSizes[size_t(r)]; }
 
 const std::vector<RomEntry>& offroad_rev4_entries() { return kOffroadRev4; }
 
+const GameSet& game_set(GameVersion v) { return kSets[size_t(v)]; }
+
+const GameSet* find_game_set(const std::string& id) {
+    for (const auto& g : kSets)
+        if (id == g.id) return &g;
+    return nullptr;
+}
+
 const char* rom_status_text(RomStatus s) {
     switch (s) {
         case RomStatus::Ok: return "OK";
@@ -182,7 +284,7 @@ std::string RomsetReport::summary() const {
     int good = 0;
     for (const auto& c : checks) good += c.status == RomStatus::Ok;
     std::ostringstream s;
-    if (ok()) s << "Romset OK: all " << checks.size() << " files verified (offroad rev 4)";
+    if (ok()) s << "Romset OK: all " << checks.size() << " files verified (" << game_set(version).title << ")";
     else s << "Romset problem: " << good << " of " << checks.size() << " files verified";
     return s.str();
 }
@@ -200,64 +302,93 @@ std::string RomsetReport::details() const {
         s << "Files not part of this set:";
         for (const auto& n : unexpected_files) s << " " << n;
         s << "\n";
-        s << "Only MAME's 'offroad' (rev 4) set is supported for now.\n";
+        s << "Closest set: MAME '" << game_set(version).id << "'. Supported: offroad (rev 4), offroad3 (rev 3), "
+             "offroadt (Track-Pak), offroadt2p (Track-Pak, 2 players).\n";
     }
     return s.str();
 }
 
-Romset Romset::blank() {
+Romset Romset::blank(GameVersion v) {
     Romset r;
+    r.version = v;
     for (size_t i = 0; i < size_t(Region::Count); ++i) r.regions[i].assign(kRegionSizes[i], 0);
+    r.region(Region::Slave).assign(game_set(v).slave_size, 0);
     return r;
 }
 
-RomsetReport load_romset(const std::filesystem::path& source, Romset* out) {
+RomsetReport load_romset(const std::filesystem::path& source, Romset* out, std::optional<GameVersion> want) {
     RomsetReport rep;
     rep.source = source;
 
-    std::vector<FoundFile> files;
+    std::vector<FoundFile> files;  // the source's own files first, then its MAME siblings'
     std::error_code ec;
     bool gathered = false;
     if (std::filesystem::is_directory(source, ec)) gathered = gather_dir(source, &files, &rep.open_error);
     else gathered = gather_zip(source, &files, &rep.open_error);
     if (!gathered) return rep;
     rep.opened = true;
-
-    std::map<std::string, size_t> by_name;
-    for (size_t i = 0; i < files.size(); ++i) by_name[lower(files[i].name)] = i;
-    std::vector<bool> used(files.size(), false);
-
-    std::vector<const FoundFile*> matched;
-    for (const auto& e : kOffroadRev4) {
-        RomCheck chk{&e, RomStatus::Missing, {}};
-        const FoundFile* hit = nullptr;
-        // 1) by name, 2) by content (renamed files are fine, like MAME)
-        if (auto it = by_name.find(lower(e.name)); it != by_name.end()) {
-            hit = &files[it->second];
-            used[it->second] = true;
-        } else {
-            for (size_t i = 0; i < files.size(); ++i) {
-                if (!used[i] && files[i].data.size() == e.size && files[i].crc == e.crc32) {
-                    hit = &files[i]; used[i] = true; break;
-                }
+    const size_t own = files.size();
+    const std::string stem = lower(to_utf8(source.filename().replace_extension()));
+    for (const auto& g : kSets) {
+        for (const char* ext : {".zip", ""}) {
+            const auto sib = source.parent_path() / (std::string(g.id) + ext);
+            if (std::filesystem::equivalent(sib, source, ec) || !std::filesystem::exists(sib, ec)) continue;
+            std::string ignored;
+            if (*ext) {
+                if (!std::filesystem::is_directory(sib, ec)) gather_zip(sib, &files, &ignored);
+            } else if (std::filesystem::is_directory(sib, ec)) {
+                gather_dir(sib, &files, &ignored);
             }
         }
-        if (hit) {
-            chk.found_as = hit->name;
-            if (hit->data.size() != e.size) chk.status = RomStatus::WrongSize;
-            else if (hit->crc != e.crc32 || hit->sha1 != e.sha1) chk.status = RomStatus::WrongChecksum;
-            else chk.status = RomStatus::Ok;
-        }
-        rep.checks.push_back(chk);
-        matched.push_back(chk.status == RomStatus::Ok ? hit : nullptr);
     }
-    for (size_t i = 0; i < files.size(); ++i)
+
+    // Which file holds each entry of a set, by content (nullptr: not found).
+    auto find = [&](const RomEntry& e) -> const FoundFile* {
+        for (const auto& f : files)
+            if (f.data.size() == e.size && f.crc == e.crc32 && f.sha1 == e.sha1) return &f;
+        return nullptr;
+    };
+    int best_found = -1;
+    for (const auto& g : kSets) {
+        int found = 0;
+        for (const auto& e : *g.entries) found += find(e) != nullptr;
+        if (found == int(g.entries->size())) rep.available.push_back(g.version);
+        if (found > best_found) { best_found = found; rep.version = g.version; }
+    }
+    auto has = [&](GameVersion v) { return std::find(rep.available.begin(), rep.available.end(), v) != rep.available.end(); };
+    if (want && has(*want)) rep.version = *want;
+    else if (const GameSet* named = find_game_set(stem); named && has(named->version)) rep.version = named->version;
+    else if (!rep.available.empty()) rep.version = rep.available.front();
+    const GameSet& set = game_set(rep.version);
+
+    std::map<std::string, size_t> by_name;
+    for (size_t i = 0; i < own; ++i) by_name[lower(files[i].name)] = i;
+    std::vector<bool> used(own, false);
+    std::vector<const FoundFile*> matched;
+    for (const auto& e : *set.entries) {
+        RomCheck chk{&e, RomStatus::Missing, {}};
+        const FoundFile* hit = find(e);
+        if (hit) {
+            chk.status = RomStatus::Ok;
+            chk.found_as = hit->name;
+        } else if (auto it = by_name.find(lower(e.name)); it != by_name.end()) {
+            // Named right but not the right contents: say what is wrong with it.
+            const FoundFile& f = files[it->second];
+            chk.found_as = f.name;
+            chk.status = f.data.size() != e.size ? RomStatus::WrongSize : RomStatus::WrongChecksum;
+        }
+        if (hit && hit >= files.data() && hit < files.data() + own) used[size_t(hit - files.data())] = true;
+        if (!hit) if (auto it = by_name.find(lower(e.name)); it != by_name.end()) used[it->second] = true;
+        rep.checks.push_back(chk);
+        matched.push_back(hit);
+    }
+    for (size_t i = 0; i < own; ++i)
         if (!used[i]) rep.unexpected_files.push_back(files[i].name);
 
     if (rep.ok() && out) {
-        *out = Romset::blank();
-        for (size_t k = 0; k < kOffroadRev4.size(); ++k) {
-            const auto& e = kOffroadRev4[k];
+        *out = Romset::blank(rep.version);
+        for (size_t k = 0; k < set.entries->size(); ++k) {
+            const auto& e = (*set.entries)[k];
             auto& reg = out->region(e.region);
             const auto& src = matched[k]->data;
             if (e.kind == LoadKind::Plain) {

@@ -1,5 +1,7 @@
 #include "audio/mixer.h"
 
+#include <cmath>
+
 namespace offroad::audio {
 
 namespace {
@@ -24,6 +26,7 @@ void Mixer::set_level(int source, std::uint64_t tick, float level) {
     if (s.level == level) return;
     advance_to(tick);
     sum_ += double(s.gain) * (double(level) - double(s.level));
+    activity_[std::size_t(source)] += std::abs(level - s.level);
     s.level = level;
 }
 

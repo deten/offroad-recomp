@@ -37,8 +37,15 @@ Four records of 0x100 bytes from E100: red (player 1), yellow (player 2), blue (
 | +77 | 1 when that player has pressed a button to join | 0 for a player who put a coin in but never pressed nitro |
 | +86 | Laps completed | Steps at the moment of the lap sound for each truck; the winner reaches 4 |
 | +8F | Running order, 0 = leading | Always a permutation of 0–3 across the four trucks; ends matching +74 − 1 |
+| +AF | Frames in contact with a wall (0 when clear) | The game's collision code counts it up while a truck rubs a wall and frees the truck at 16 (B74F–B771); it starts within 2 frames of the wall sound (0x21) 207 times out of 234 |
 | +09 | Truck number, 0–3 | Constant |
 | +34–35 | Vertical speed (16-bit signed, negative while falling) | Copied into the physics workspace at E6A8 while the truck is worked on; the game sends its landing thud (sound 0x20) when this is below −64 and the truck hits the ground (code at B881–B893). The port's landing event uses the same threshold: 8 landings in the test race, each on a 0x20 thud |
+
+## Truck against truck
+
+| Address | Meaning | How it was confirmed |
+|---|---|---|
+| E676–E67B | One byte per pair of trucks, 1 while those two touch | The collision loop at 4586 walks the pairs in this order: red–yellow, red–blue, red–grey, yellow–grey, blue–grey, blue–yellow. It sets a pair's byte with the bump sound (0x22) and clears it when the trucks part; 58 bumps and 58 bump sounds in the test race |
 
 ## Sound commands
 
@@ -50,14 +57,23 @@ The master sends 16-bit commands to the sound board on ports F2 (low byte) and F
 | 0x13 | Lap completed (same frame as a truck's +86 stepping) |
 | 0x1C–0x1E | Engines, sent continuously while racing |
 | 0x20 | Landing thud (truck came down faster than 64) |
-| 0x21, 0x22, 0x24 | Other impacts and bumps (sent from the same collision code) |
+| 0x21 | A truck hits a wall |
+| 0x22 | Two trucks bump |
+| 0x24 | Another impact from the same collision code, not yet tied to a field |
 | 0x5E | Menu blip (coin, initials) |
 | 0x03, 0x12, 0x51 | Around the finish |
 | 0x28 | Set off by a countdown at E713, a timed track effect |
 
+## Sound channels
+
+The sound board mixes six 8-bit DACs and a 10-bit DAC. Logging each one over a race with the gas held and the same race with it released showed that no channel has a fixed role: music and effects take whichever channel is free, and even the 10-bit DAC changes with the driving only part of the time. Sliders for music and effects need the sound board's own program decoded first (its command table and voice allocation). The headless runner's `OFFROAD_MIXLOG` and `OFFROAD_SOLO` options are the tools for that.
+
+## Other versions
+
+Rev 3 and the Track-Pak load and run with the machine differences MAME lists, but nobody has compared their RAM with this map yet. Until then the port reads events only on rev 4.
+
 ## Still to find
 
-- Crashes into walls and other trucks (sounds 0x21, 0x22 and 0x24 come from the collision code; which is which isn't settled yet).
 - Upgrade levels bought in the Speed Shop (tyres, shocks, acceleration, top speed).
 - The race time shown on the results screen, for time leaderboards.
 - The Track-Pak and rev 3 sets, once those romsets are supported.

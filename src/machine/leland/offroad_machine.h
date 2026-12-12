@@ -74,6 +74,8 @@ public:
     const std::uint8_t* master_ram() const { return master_ram_.data(); }
     const std::uint8_t* slave_ram() const { return slave_ram_.data(); }
     const std::vector<std::uint8_t>& master_rom() const { return master_rom_; }  // for research tools
+    audio::Mixer& mixer() { return mixer_; }
+    GameVersion version() const { return version_; }
     const std::vector<std::uint8_t>& slave_rom() const { return slave_rom_; }
     const std::uint8_t* palette_ram() const { return palette_ram_.data(); }
     std::uint16_t xscroll() const { return xscroll_; }
@@ -123,7 +125,7 @@ private:
 
     // ROM
     std::vector<std::uint8_t> master_rom_;   // 0x40000, rotated
-    std::vector<std::uint8_t> slave_rom_;    // 0x80000, rotated twice
+    std::vector<std::uint8_t> slave_rom_;    // 0x80000 (Track-Pak 0x90000), rotated twice
     std::vector<std::uint8_t> bg_prom_;      // 0x20000 tilemap
     std::vector<std::uint8_t> tiles_;        // 4096 tiles x 64 pixels (0..7)
 
@@ -144,6 +146,14 @@ private:
     audio::Mixer mixer_;
     int mix_master_dac_[2] = {};
     std::unique_ptr<SoundBoard> sound_;
+    GameVersion version_ = GameVersion::Rev4;
+    bool track_pak_ = false;
+    bool two_player_ = false;
+    // Which game a save state belongs to: the ROM size, with the version in the top bits
+    // (0 for rev 4, so its states from before other versions existed still load).
+    std::uint32_t rom_id() const {
+        return std::uint32_t(master_rom_.size() + slave_rom_.size()) | (std::uint32_t(version_) << 28);
+    }
 
     // board state
     std::uint8_t alt_bank_ = 0;

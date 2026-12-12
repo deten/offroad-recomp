@@ -4,19 +4,19 @@
 
 An unofficial native PC runtime for the 1989 Leland arcade game *Ironman Ivan Stewart's Super Off-Road*, for Windows, Linux and Steam Machine / SteamOS.
 
-**Bring your own files.** This project contains no game code, graphics, sound or data. You need your own copy of the arcade romset (MAME set `offroad`, rev 4). The game is rebuilt from your files on your machine.
+**Bring your own files.** This project contains no game code, graphics, sound or data. You need your own copy of the arcade romset (MAME set `offroad`, rev 4; rev 3 and the Track-Pak sets are recognised too). The game is rebuilt from your files on your machine.
 
 This project is not affiliated with or endorsed by the game's rights holders.
 
 ## How to play
 
-1. You need the arcade romset `offroad.zip` (MAME set `offroad`, rev 4), as MAME keeps it.
+1. You need the arcade romset `offroad.zip` (MAME set `offroad`, rev 4), as MAME keeps it. `offroad3.zip`, `offroadt.zip` and `offroadt2p.zip` work as well; keep `offroad.zip` next to a split clone.
 2. In RecompLauncher, install Offroad Recomp and pick your `offroad.zip` when Easy Setup asks.
 3. Or download a release yourself and run `offroad-recomp --game path/to/offroad.zip`, or drop `offroad.zip` onto the window.
 
 ## Status
 
-**Status: Phase 4 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and the title screen has Options and Exit buttons. Rewind and run-ahead work; phase 3 waits only on a hands-on playtest. Phase 4 reads the game's RAM for events: rumble on nitro, jump landings, laps and wins, rich presence, and Recomp Achievements through RecompLauncher's library, with the list drafted in [docs/achievements.md](docs/achievements.md) for review. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
+**Status: Phase 4 in progress.** The game runs from your romset: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and the title screen has Options and Exit buttons. Rewind and run-ahead work; phase 3 waits only on a hands-on playtest. Phase 4 reads the game's RAM for events: rumble on nitro, jump landings, wall hits, bumps, laps and wins, rich presence, and Recomp Achievements through RecompLauncher's library, with the list drafted in [docs/achievements.md](docs/achievements.md) for review. Rev 3 and the Track-Pak sets are recognised, with a Game Version choice in Options; they still need a test with those romsets. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
 
 ## Running
 

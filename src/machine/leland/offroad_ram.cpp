@@ -43,7 +43,9 @@ GameView GameView::read(const std::uint8_t* m) {
         tv.nitro = r[ram::kNitro];
         tv.money = r[ram::kMoney] | (r[ram::kMoney + 1] << 8);
         tv.vertical_speed = std::int16_t(r[ram::kVerticalSpeed] | (r[ram::kVerticalSpeed + 1] << 8));
+        tv.wall_contact = r[ram::kWallContact];
     }
+    for (int p = 0; p < ram::kPairCount; ++p) v.touching[p] = m[ram::kBumpPairs + p] == 1;
     return v;
 }
 
@@ -71,6 +73,15 @@ void GameWatcher::update(const std::uint8_t* master_ram, std::vector<GameEvent>&
         // Coming down hard, then bouncing back: the moment the game plays its landing thud.
         if (now_.racing && a.vertical_speed <= ram::kHardLanding && b.vertical_speed > a.vertical_speed + 32)
             out.push_back({GameEventKind::Landing, t, -a.vertical_speed});
+        if (now_.racing && a.wall_contact == 0 && b.wall_contact > 0) out.push_back({GameEventKind::WallHit, t, 0});
+    }
+    if (now_.racing) {
+        for (int p = 0; p < ram::kPairCount; ++p) {
+            if (prev_.touching[p] || !now_.touching[p]) continue;
+            const int t0 = ram::kPair[p][0], t1 = ram::kPair[p][1];
+            if (now_.truck[t0].human) out.push_back({GameEventKind::Bump, t0, t1});
+            if (now_.truck[t1].human) out.push_back({GameEventKind::Bump, t1, t0});
+        }
     }
 }
 
