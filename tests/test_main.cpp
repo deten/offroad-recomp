@@ -11,6 +11,8 @@
 #include <miniz.h>
 
 #include "cpu/z80/z80.h"
+#include "cpu/z80/z80_ops.h"
+#include "recomp/tcc.h"
 #include "core/config.h"
 #include "core/romset.h"
 #include "core/sha1.h"
@@ -166,6 +168,73 @@ struct TestZ80 {
     }
 };
 } // namespace
+
+// --- Embedded compiler: z80_sem.h compiled by TinyCC must match the interpreter ------
+static void test_tcc_semantics() {
+    recomp::Compiler cc;
+    CHECK(!cc.load("no-such-folder/"));
+    if (!cc.load()) {
+        std::printf("FAIL embedded compiler: %s\n", cc.error().c_str());
+        ++g_failures;
+        return;
+    }
+    std::string src = recomp::z80_sem_source();
+    src += R"(
+void alu_sweep(z80_regs* c, uint8_t* out) {
+    int op, a, v, carry;
+    for (op = 0; op < 8; ++op)
+        for (carry = 0; carry < 2; ++carry)
+            for (a = 0; a < 256; ++a)
+                for (v = 0; v < 256; ++v) {
+                    c->a = (uint8_t)a; c->f = (uint8_t)(carry ? 0xd5 : 0x2a);
+                    z80_alu(c, op, (uint8_t)v);
+                    *out++ = c->a; *out++ = c->f;
+                }
+}
+uint16_t through_bus(z80_regs* c) {
+    z80_push16(c, 0xbeef);
+    z80_wr8(c, 0x8000, 0x12);           /* unmapped: goes through the callback */
+    return (uint16_t)(z80_pop16(c) + z80_rd8(c, 0x8001));
+}
+)";
+    auto bad = cc.compile("int f( {", {});
+    CHECK(!bad && !cc.error().empty());
+    auto mod = cc.compile(src, {{"z80_sz", z80_sz}, {"z80_szp", z80_szp}});
+    if (!mod) {
+        std::printf("FAIL compile: %s\n", cc.error().c_str());
+        ++g_failures;
+        return;
+    }
+    auto sweep = reinterpret_cast<void (*)(z80_regs*, std::uint8_t*)>(mod->symbol("alu_sweep"));
+    auto bus_fn = reinterpret_cast<std::uint16_t (*)(z80_regs*)>(mod->symbol("through_bus"));
+    CHECK(sweep && bus_fn);
+    if (!sweep || !bus_fn) return;
+
+    std::vector<std::uint8_t> got(8 * 2 * 256 * 256 * 2);
+    z80::Cpu c;
+    sweep(&c, got.data());
+    std::size_t n = 0, bad_count = 0;
+    for (int op = 0; op < 8; ++op)
+        for (int carry = 0; carry < 2; ++carry)
+            for (int a = 0; a < 256; ++a)
+                for (int v = 0; v < 256; ++v) {
+                    c.a = std::uint8_t(a); c.f = std::uint8_t(carry ? 0xd5 : 0x2a);
+                    z80::alu(c, op, std::uint8_t(v));
+                    if (got[n] != c.a || got[n + 1] != c.f) ++bad_count;
+                    n += 2;
+                }
+    CHECK(bad_count == 0);
+
+    TestZ80 m;
+    m.bus.map_write(0x8000, 0x100, nullptr);
+    m.bus.map_read(0x8000, 0x100, nullptr);
+    static std::uint8_t last_write[2];
+    m.bus.write = [](void*, std::uint16_t a, std::uint8_t v) { last_write[0] = std::uint8_t(a); last_write[1] = v; };
+    m.bus.read = [](void*, std::uint16_t a) -> std::uint8_t { return std::uint8_t(a); };
+    CHECK(bus_fn(&m.cpu) == 0xbeef + 0x01);
+    CHECK(m.cpu.sp == 0xf000);
+    CHECK(last_write[0] == 0x00 && last_write[1] == 0x12);
+}
 
 static void test_z80_timing() {
     struct Case { std::initializer_list<std::uint8_t> code; int t; };
@@ -531,6 +600,7 @@ int main(int argc, char** argv) {
     test_args();
     test_z80_next_is_io();
     test_z80_interrupts();
+    test_tcc_semantics();
     test_eeprom();
     test_pit8254();
     test_mixer();

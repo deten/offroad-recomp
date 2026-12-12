@@ -8,6 +8,16 @@ https://github.com/libsdl-org/SDL
 MIT License. Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC.
 https://github.com/richgel999/miniz
 
+## TinyCC
+GNU Lesser General Public License 2.1 (`LICENSE-TinyCC.txt`). Copyright (C) 2001-2004 Fabrice Bellard and the TinyCC contributors.
+https://repo.or.cz/tinycc.git
+
+Shipped as a separate library (`libtcc.dll` on Windows, `libtcc.so` on Linux) that the
+game loads at start-up to compile recompiled game code on your machine. Its complete
+source, the exact upstream commit and the build file are in this project's repository
+under `third_party/tinycc`. You may replace the library with your own build of it; if it
+is missing, the game uses its interpreter instead.
+
 ## MAME
 Parts of this program are adapted from MAME (https://github.com/mamedev/mame), BSD-3-Clause:
 

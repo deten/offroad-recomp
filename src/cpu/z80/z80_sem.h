@@ -23,6 +23,14 @@ typedef unsigned long long uint64_t;
 #include <stdint.h>
 #endif
 
+/* Host data seen from code the embedded compiler builds into memory on Windows has to be
+ * declared as imported; functions need nothing. */
+#if defined(OFFROAD_SEM_NO_STDINT) && defined(_WIN32)
+#define Z80_HOST_DATA __declspec(dllimport)
+#else
+#define Z80_HOST_DATA
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -54,8 +62,8 @@ typedef struct z80_regs {
     uint8_t irq_level, irq_hold, nmi_line, nmi_pending, reset_line;
 } z80_regs;
 
-extern const uint8_t z80_sz[256];   /* S, Z, X, Y for a result byte */
-extern const uint8_t z80_szp[256];  /* ... plus parity */
+Z80_HOST_DATA extern const uint8_t z80_sz[256];   /* S, Z, X, Y for a result byte */
+Z80_HOST_DATA extern const uint8_t z80_szp[256];  /* ... plus parity */
 
 /* --- bus --------------------------------------------------------------------------- */
 static inline uint8_t z80_rd8(z80_regs* c, uint16_t a) {

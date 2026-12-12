@@ -43,6 +43,9 @@ FetchContent_Declare(miniz
 
 FetchContent_MakeAvailable(SDL3 miniz)
 
+# --- TinyCC (shared, loaded at run time) ------------------------------------------
+add_subdirectory(third_party/tinycc)
+
 # --- Core library: everything except the window/main loop, so tests can link it
 add_library(offroad_core STATIC
     src/cpu/z80/z80.cpp
@@ -60,7 +63,16 @@ add_library(offroad_core STATIC
     src/machine/leland/pit8254.cpp
     src/machine/leland/leland_sound.cpp
     src/audio/mixer.cpp
+    src/recomp/tcc.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
 )
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/src/cpu/z80/z80_sem.h
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp -DNAME=offroad::recomp::z80_sem_source
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_text.cmake
+    DEPENDS src/cpu/z80/z80_sem.h cmake/embed_text.cmake
+    VERBATIM)
 target_include_directories(offroad_core PUBLIC src)
 target_link_libraries(offroad_core PUBLIC SDL3::SDL3 miniz)
 target_compile_definitions(offroad_core PUBLIC
@@ -82,12 +94,15 @@ add_executable(offroad-recomp
     src/ui/overlay.cpp
 )
 target_link_libraries(offroad-recomp PRIVATE offroad_core)
+add_dependencies(offroad-recomp tcc)
 if(WIN32)
     set_target_properties(offroad-recomp PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
 # Keep the release folder layout flat: exe + recomplauncher.json + notices.
 install(TARGETS offroad-recomp RUNTIME DESTINATION .)
+install(TARGETS tcc RUNTIME DESTINATION . LIBRARY DESTINATION .)
+install(FILES third_party/tinycc/COPYING DESTINATION . RENAME LICENSE-TinyCC.txt)
 install(FILES packaging/recomplauncher.json THIRD_PARTY_NOTICES.md README.md DESTINATION .)
 
 # --- Tests -------------------------------------------------------------------------
@@ -95,6 +110,7 @@ if(OFFROAD_BUILD_TESTS)
     enable_testing()
     add_executable(offroad_tests tests/test_main.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
+    add_dependencies(offroad_tests tcc)
     add_test(NAME offroad_tests COMMAND offroad_tests)
 
     add_executable(i186_tests tests/i186_tests.cpp)
