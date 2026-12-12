@@ -52,6 +52,15 @@ public:
     const z80::Cpu& slave() const { return slave_; }
     int vpos() const { return line_; }
     const std::uint8_t* vram() const { return vram_.data(); }
+    const std::uint8_t* master_ram() const { return master_ram_.data(); }
+    const std::uint8_t* slave_ram() const { return slave_ram_.data(); }
+    const std::uint8_t* palette_ram() const { return palette_ram_.data(); }
+    std::uint16_t xscroll() const { return xscroll_; }
+    std::uint16_t yscroll() const { return yscroll_; }
+    std::uint8_t gfxbank() const { return gfxbank_; }
+    // Called at the start of vblank (line 240), where MAME ends a video frame.
+    void (*vblank_hook)(void* ctx, const OffroadMachine& m) = nullptr;
+    void* vblank_hook_ctx = nullptr;
 
 private:
     struct VramPort {

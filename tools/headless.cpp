@@ -72,6 +72,22 @@ int main(int argc, char** argv) {
     static std::map<std::tuple<int, int, int>, int> hist;
     int trace_first = -1, trace_count = 0;
     if (const char* t = std::getenv("OFFROAD_IOTRACE")) std::sscanf(t, "%d,%d", &trace_first, &trace_count);
+    // OFFROAD_STATEDUMP=<file>: per-vblank state in the same layout as the MAME dump script.
+    std::ofstream state_dump;
+    if (const char* d = std::getenv("OFFROAD_STATEDUMP")) {
+        state_dump.open(d, std::ios::binary);
+        m.vblank_hook_ctx = &state_dump;
+        m.vblank_hook = [](void* ctx, const leland::OffroadMachine& mm) {
+            auto& f = *static_cast<std::ofstream*>(ctx);
+            f.write(reinterpret_cast<const char*>(mm.master_ram()), 0x1000);
+            f.write(reinterpret_cast<const char*>(mm.slave_ram()), 0x1000);
+            f.write(reinterpret_cast<const char*>(mm.vram()), 0x10000);
+            f.write(reinterpret_cast<const char*>(mm.palette_ram()), 0x400);
+            const char tail[5] = {char(mm.xscroll() & 0xff), char(mm.xscroll() >> 8), char(mm.yscroll() & 0xff),
+                                  char(mm.yscroll() >> 8), char(mm.gfxbank())};
+            f.write(tail, 5);
+        };
+    }
     std::vector<float> audio;
     const auto t0 = std::chrono::steady_clock::now();
     for (int f = 0; f < frames; ++f) {

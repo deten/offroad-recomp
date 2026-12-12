@@ -12,7 +12,11 @@ namespace offroad::leland {
 
 namespace {
 
-constexpr int kSlicesPerLine = 8;
+// The two Z80s run truly in parallel on the board and talk through video RAM, so the
+// interleave has to be fine. 64 slices per line is about 5.5 cycles (one instruction).
+// Coarser settings change the outcome of the game's inter-CPU handshakes and,
+// through them, which bonus items appear in a race.
+constexpr int kSlicesPerLine = 64;
 constexpr int kVisibleLines = timing::kScreenHeight;          // 240
 constexpr int kTotalLines = int(timing::kVTotal);             // 256
 constexpr int kVblankStart = kVisibleLines;
@@ -525,6 +529,7 @@ void OffroadMachine::begin_line(int line) {
     // INT on VA10: every 16 lines starting at 8, held until acknowledged.
     if ((line & 15) == 8) master_.hold_irq();
     if (line == kVblankStart) {
+        if (vblank_hook) vblank_hook(vblank_hook_ctx, *this);
         snapshot_palette();
         if ((in1_ & 0x0e) != 0x0e) master_.set_nmi(true);  // coin NMI
     }
