@@ -3,8 +3,13 @@ name: build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+env:
+  # Tag name for tag builds, commit hash otherwise.
+  PKG_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.sha }}
 
 jobs:
   windows:
@@ -26,7 +31,7 @@ jobs:
         shell: pwsh
         run: |
           cmake --install build/windows-release --prefix dist/OffroadRecomp
-          Compress-Archive -Path dist/OffroadRecomp/* -DestinationPath OffroadRecomp-${{ github.sha }}-Windows-x64.zip
+          Compress-Archive -Path dist/OffroadRecomp/* -DestinationPath OffroadRecomp-${{ env.PKG_VERSION }}-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: OffroadRecomp-Windows-x64
@@ -59,8 +64,37 @@ jobs:
       - name: Package
         run: |
           cmake --install build/linux-release --prefix dist/OffroadRecomp
-          tar -C dist -czf OffroadRecomp-${{ github.sha }}-Linux-x64.tar.gz OffroadRecomp
+          tar -C dist -czf OffroadRecomp-${{ env.PKG_VERSION }}-Linux-x64.tar.gz OffroadRecomp
       - uses: actions/upload-artifact@v4
         with:
           name: OffroadRecomp-Linux-x64
           path: OffroadRecomp-*-Linux-x64.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=""
+          case "$TAG" in *-*) flags="--prerelease" ;; esac
+          cat > notes.md <<'NOTES'
+          Unofficial native runtime for Ironman Ivan Stewart's Super Off-Road. Bring your own files:
+          you need the MAME `offroad` (rev 4) romset as `offroad.zip`. No game data is included.
+
+          Run `offroad-recomp --romset path/to/offroad.zip`, or install through RecompLauncher.
+
+          Pre-release builds are for testing: the game runs with sound, while the recompiler,
+          enhancements and achievements are still in progress.
+          NOTES
+          gh release create "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag $flags
