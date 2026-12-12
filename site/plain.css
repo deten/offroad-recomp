@@ -1,0 +1,16 @@
+/* Offroad Recomp plain page: one readable column, no script. */
+body { max-width: 52em; margin: 0 auto; padding: 1em 1.2em 3em; font: 17px/1.6 system-ui, "Segoe UI", Roboto, Arial, sans-serif; color: #1b1b1b; background: #fbfaf7; }
+@media (prefers-color-scheme: dark) { body { color: #e8e8ea; background: #111318; } a { color: #ffd21f; } }
+h1 { margin-bottom: .2em; }
+h2 { border-bottom: 3px solid #e0242a; padding-bottom: .2em; margin-top: 2em; }
+.lede { font-style: italic; }
+code { font-family: ui-monospace, Consolas, monospace; }
+img { max-width: 100%; height: auto; image-rendering: pixelated; }
+.gallery figure { margin: 0 0 1em; }
+table { border-collapse: collapse; }
+th, td { text-align: left; padding: .3em .6em; border-bottom: 1px solid #8884; vertical-align: top; }
+.rows, .road, .clog { padding-left: 1.2em; }
+.tag, .ps, .ver, .pn { font-weight: 700; margin-right: .5em; }
+.blurb, .area { display: block; font-size: .9em; opacity: .8; }
+.btns a { margin-right: 1em; }
+.small, .note { font-size: .92em; opacity: .85; }

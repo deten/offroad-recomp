@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<!-- Built by tools/website/website.py from docs/features.tsv, CHANGELOG.md and docs/phase0-research.md. Do not edit by hand. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Offroad Recomp</title>
+<meta name="description" content="A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset. Bring your own romset.">
+<meta property="og:title" content="Offroad Recomp">
+<meta property="og:description" content="A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.">
+<meta property="og:image" content="https://deten.github.io/offroad-recomp/screens/race.png">
+<meta property="og:url" content="https://deten.github.io/offroad-recomp/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+<script src="hero.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#panel">Skip to the content</a>
+<div id="app">
+<header id="head">
+<div class="logo"><span class="flag" aria-hidden="true"></span><div class="wm"><p class="tag">Super Off-Road, native on Windows, Linux and SteamOS</p><h1>Offroad<span>Recomp</span></h1></div><span class="sticker">WIP</span></div>
+<ul class="util"><li><a href="https://github.com/deten/offroad-recomp">GitHub</a></li><li><a href="https://github.com/deten/offroad-recomp/releases">Releases</a></li><li><a href="https://recomplauncher.com">RecompLauncher</a></li><li><a href="plain.html">Plain page</a></li></ul>
+</header>
+<div class="hero" aria-hidden="true"><canvas id="replay"></canvas><p class="hero-note">A race replay drawn live in text glyphs: an illustration, not game footage</p></div>
+<p class="divider" aria-hidden="true"><span>Start your engines</span></p>
+<div class="frontend">
+<nav id="menu" aria-label="Sections">
+<ol>
+<li><a href="#top" data-detail="A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&amp;#x27;s Super Off-Road, built from your own arcade romset."><span class="mi-n">01</span><span class="mi-l">Home</span></a></li>
+<li><a href="#screens" data-detail="5 screenshots of the port running the arcade game."><span class="mi-n">02</span><span class="mi-l">Screens</span></a></li>
+<li><a href="#status" data-detail="Phase 3 in progress. 6 of 10 arcade features work."><span class="mi-n">03</span><span class="mi-l">Status</span></a></li>
+<li><a href="#features" data-detail="What the port adds: 8 available, 9 planned."><span class="mi-n">04</span><span class="mi-l">Features</span></a></li>
+<li><a href="#install" data-detail="RecompLauncher sets it up for you, or download it yourself."><span class="mi-n">05</span><span class="mi-l">Install</span></a></li>
+<li><a href="#progress" data-detail="The roadmap, phase by phase, and the newest changes. Now: phase 3."><span class="mi-n">06</span><span class="mi-l">Progress</span></a></li>
+<li><a href="#about" data-detail="How it works: an exact model of the arcade board, then static recompilation."><span class="mi-n">07</span><span class="mi-l">About</span></a></li>
+<li><a href="#links" data-detail="Source, releases, problem reports and RecompLauncher."><span class="mi-n">08</span><span class="mi-l">Links</span></a></li>
+<li><a href="#legal" data-detail="No game content is distributed."><span class="mi-n">09</span><span class="mi-l">Legal</span></a></li>
+</ol>
+<div id="detail" class="detail" aria-live="polite"></div>
+</nav>
+<main id="panel" tabindex="-1">
+<section id="top" class="sec" aria-labelledby="h-top">
+<h2 id="h-top">Home</h2>
+<p class="lede">A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.</p>
+<p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
+<p class="what">Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. It plays at the arcade&#x27;s exact 65.96 Hz on any display, one button flips between the original picture and an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.</p>
+<p class="headline">Status: <strong>Phase 3 in progress</strong> · 6 of 10 arcade features work</p>
+<p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of the arcade romset.</p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.1.0-beta.1">Download v0.1.0-beta.1</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
+</section>
+<section id="screens" class="sec" aria-labelledby="h-screens">
+<h2 id="h-screens">Screens</h2>
+<p class="lede">5 screenshots of the port running the arcade game.</p>
+<div class="gallery">
+<figure class="tile" id="shot-1"><a class="shot" href="screens/title.png" data-title="Title screen" data-caption="The attract loop&#x27;s title screen"><img src="screens/title.png" alt="The attract loop&#x27;s title screen" width="320" height="240" loading="lazy"></a><figcaption><b>Title screen</b> The attract loop&#x27;s title screen</figcaption></figure>
+<figure class="tile" id="shot-2"><a class="shot" href="screens/racing-hints.png" data-title="Racing hints" data-caption="Ironman&#x27;s racing hints, part of the attract loop"><img src="screens/racing-hints.png" alt="Ironman&#x27;s racing hints, part of the attract loop" width="320" height="240" loading="lazy"></a><figcaption><b>Racing hints</b> Ironman&#x27;s racing hints, part of the attract loop</figcaption></figure>
+<figure class="tile" id="shot-3"><a class="shot" href="screens/initials.png" data-title="Initials and Speed Shop" data-caption="After a coin and start: initials entry, players 2 and 3 waiting for a coin"><img src="screens/initials.png" alt="After a coin and start: initials entry, players 2 and 3 waiting for a coin" width="320" height="240" loading="lazy"></a><figcaption><b>Initials and Speed Shop</b> After a coin and start: initials entry, players 2 and 3 waiting for a coin</figcaption></figure>
+<figure class="tile" id="shot-4"><a class="shot" href="screens/race.png" data-title="Race" data-caption="A race on the first track"><img src="screens/race.png" alt="A race on the first track" width="320" height="240" loading="lazy"></a><figcaption><b>Race</b> A race on the first track</figcaption></figure>
+<figure class="tile" id="shot-5"><a class="shot" href="screens/race-2.png" data-title="Race, later" data-caption="The same race a few laps later"><img src="screens/race-2.png" alt="The same race a few laps later" width="320" height="240" loading="lazy"></a><figcaption><b>Race, later</b> The same race a few laps later</figcaption></figure>
+</div>
+<p class="small">Screenshots of the port running the developer's own romset, at the arcade's 320×240 in Original View. The game content in them belongs to its rights holders.</p>
+</section>
+<section id="status" class="sec" aria-labelledby="h-status">
+<h2 id="h-status">Status</h2>
+<p class="lede">Phase 3 in progress. 6 of 10 arcade features work.</p>
+<p>From the repository's own records (<a href="https://github.com/deten/offroad-recomp/blob/main/docs/features.tsv">features.tsv</a>). <em>Works</em> means it has been seen working in the port.</p>
+<ul class="rows">
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Romset check: all 24 files of MAME set offroad (rev 4)</b><span class="blurb">A report names any missing or wrong file.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Main board: both Z80 CPUs, video, EEPROM, battery RAM</b><span class="blurb">The two CPUs run in exact instruction order.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Sound board: 80186, timers, DACs and the AY-8910</b><span class="blurb">Audio output is byte-identical on Windows and Linux.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Title screen, racing hints, high scores and the demo race</b></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Coin, start and initials entry</b></div></li>
+<li class="row"><span class="tag t-part">WIP</span><div class="rt"><b>Speed Shop upgrades</b><span class="blurb">Reached; buying upgrades not yet played through.</span></div></li>
+<li class="row"><span class="tag t-no">NO</span><div class="rt"><b>A full race driven by a player</b><span class="blurb">Phase 3 ends with a scripted full race and a hands-on playtest.</span></div></li>
+<li class="row"><span class="tag t-no">NO</span><div class="rt"><b>Three players at once</b><span class="blurb">Wired up for three controllers; not yet raced.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>High scores kept between sessions</b><span class="blurb">EEPROM and battery RAM are saved to your data folder.</span></div></li>
+<li class="row"><span class="tag t-no">NO</span><div class="rt"><b>Static recompilation of the game code</b><span class="blurb">Phase 3, in progress: translated to C on your PC, checked against the interpreter.</span></div></li>
+</ul>
+</section>
+<section id="features" class="sec" aria-labelledby="h-features">
+<h2 id="h-features">Features</h2>
+<p class="lede">What the port adds: 8 available, 9 planned.</p>
+<p>8 available now, 9 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
+<ul class="rows">
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Arcade speed (65.96 Hz) on any display</b><span class="blurb">60 Hz, 144 Hz and variable refresh all play at the same speed.</span></div><span class="area">Display</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Original View button (F1 or L1)</b><span class="blurb">Switches instantly between the arcade picture and the enhanced one.</span></div><span class="area">Display</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Enhanced view: fit 4:3, integer or stretch, scanlines, frame blending, smooth filter</b></div><span class="area">Display</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Game speed: arcade, locked to 60 Hz, half</b></div><span class="area">Display</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Controllers through SDL3, up to three players</b></div><span class="area">Controls</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Gyro and trackpad steering for the Steam Controller</b><span class="blurb">Prototype; tuning comes in phase 5.</span></div><span class="area">Controls</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>RecompLauncher Easy Setup, settings page and saves</b></div><span class="area">Launcher</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Windows and Linux builds</b></div><span class="area">Launcher</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Save states, rewind and run-ahead</b><span class="blurb">Phase 3</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Home menu with Options and Exit, and a pause menu</b><span class="blurb">Phase 3</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Recomp Achievements, leaderboards and rich presence</b><span class="blurb">Phase 4</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Track-Pak and rev 3 romsets, with a version picker</b><span class="blurb">Phase 4</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Rumble on crashes, nitro and landings</b><span class="blurb">Phase 4</span></div><span class="area">Controls</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>CRT shaders and full graphics and audio menus</b><span class="blurb">Phase 5</span></div><span class="area">Display</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Mouse steering and full remapping</b><span class="blurb">Phase 5</span></div><span class="area">Controls</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>AppImage and a build for older Linux systems</b><span class="blurb">Phase 6</span></div><span class="area">Launcher</span></li>
+<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>The SNES version as a third base</b><span class="blurb">Phase 7</span></div><span class="area">Play</span></li>
+</ul>
+</section>
+<section id="install" class="sec" aria-labelledby="h-install">
+<h2 id="h-install">Install</h2>
+<p class="lede">RecompLauncher sets it up for you, or download it yourself.</p>
+<h3>With RecompLauncher</h3>
+<ol class="steps">
+<li>Install <a href="https://recomplauncher.com">RecompLauncher</a> and add Offroad Recomp.</li>
+<li>Easy Setup asks for your romset: pick <code>offroad.zip</code> (MAME set <code>offroad</code>, rev 4).</li>
+<li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
+</ol>
+<h3>By hand</h3>
+<p>Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>, unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
+<h3>What you need</h3>
+<div class="tw"><table>
+<thead><tr><th></th><th>Needed</th></tr></thead>
+<tbody>
+<tr><td>Your romset</td><td><code>offroad.zip</code>, MAME set <code>offroad</code> (rev 4), as MAME keeps it</td></tr>
+<tr><td>Windows</td><td>Windows 10 or 11, 64-bit</td></tr>
+<tr><td>Linux</td><td>64-bit, glibc 2.39 or newer (Ubuntu 24.04 and later); an AppImage for older systems is planned</td></tr>
+<tr><td>Controls</td><td>Keyboard, or up to three controllers; the Steam Controller's gyro and trackpads work for steering</td></tr>
+</tbody></table></div>
+<h3>What goes online</h3>
+<p>Nothing. The game has no update check, no telemetry and no network code. This page loads nothing from other sites.</p>
+</section>
+<section id="progress" class="sec" aria-labelledby="h-progress">
+<h2 id="h-progress">Progress</h2>
+<p class="lede">The roadmap, phase by phase, and the newest changes. Now: phase 3.</p>
+<ol class="road">
+<li class="ph ph-done"><span class="pn">0</span><div><b>This research doc</b><span class="blurb">Achievements, enhancements and the Original View button defined</span></div><span class="ps">Done</span></li>
+<li class="ph ph-done"><span class="pn">1</span><div><b>Skeleton: CMake + SDL3, romset verifier, <code>{data}</code> handling, Windows/Linux CI, gyro/trackpad prototype</b><span class="blurb">Fixed-timestep simulation clock decoupled from display FPS; presentation-layer architecture (original frame → passes); Original/Enhanced switch on F1 / L1 — all from day one</span></div><span class="ps">Done</span></li>
+<li class="ph ph-done"><span class="pn">2</span><div><b>Interpreter build reaches attract mode and gameplay; MAME frame-by-frame comparison</b><span class="blurb">Basic integer scaling and the Original View button working</span></div><span class="ps">Done</span></li>
+<li class="ph ph-now"><span class="pn">3</span><div><b>Static recompiler + interpreter fallback, verified against the interpreter</b><span class="blurb">Save states (also enable run-ahead and rewind). Home menu: <strong>Exit</strong> and <strong>Options</strong> buttons on the title screen, pause menu, Options menu holding today&#x27;s F-key settings. <strong>Exit test:</strong> a full race driven by scripted inputs, recompiled vs interpreter identical; then a hands-on playtest</span></div><span class="ps">Now</span></li>
+<li class="ph ph-next"><span class="pn">4</span><div><b>Game research: RAM map, events, audio channel roles. <strong>Track-Pak</strong> support and the game-version picker</b><span class="blurb">RAM watcher, event list, rumble triggers, Recomp Achievements integration + drafting the list for review, leaderboards, rich presence, mixer sliders</span></div><span class="ps">Planned</span></li>
+<li class="ph ph-next"><span class="pn">5</span><div><b>Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player</b><span class="blurb">Full graphics/audio menus, CRT shaders, VRR/frame pacing, Steam Input template</span></div><span class="ps">Planned</span></li>
+<li class="ph ph-next"><span class="pn">6</span><div><b>Packaging: zip, tarball, AppImage, <code>recomplauncher.json</code>, listing</b><span class="blurb">Achievement list submitted and approved; claim the recomp in the developer hub</span></div><span class="ps">Planned</span></li>
+<li class="ph ph-next"><span class="pn">7</span><div><b><strong>SNES version</strong> as a third base: 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map</b><span class="blurb">Every game-independent feature carries over; RAM-driven features get SNES maps</span></div><span class="ps">Planned</span></li>
+<li class="ph ph-next"><span class="pn">8+</span><div><b>Post-1.0</b><span class="blurb">HD tile packs, slang shaders, mods, netplay, optional RetroAchievements</span></div><span class="ps">Planned</span></li>
+</ol>
+<p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
+<h3>Changelog</h3>
+<ul class="clog">
+<li><span class="ver">Unreleased</span><span>Project page at deten.github.io/offroad-recomp</span></li>
+<li><span class="ver">Unreleased</span><span>RecompLauncher support: Easy Setup for your romset, a settings page, saves and logs</span></li>
+<li><span class="ver">Unreleased</span><span><code>--game</code> names the romset; logs move to a <code>logs</code> folder that keeps the last five runs</span></li>
+<li><span class="ver">Unreleased</span><span>The two Z80 CPUs now run in exact instruction order, and faster than before</span></li>
+<li><span class="ver">0.1.0-beta.1</span><span>First test release, for Windows and Linux</span></li>
+<li><span class="ver">0.1.0-beta.1</span><span>Sound board: 80186 CPU, timers, DACs and the AY-8910; the game runs at full speed with sound</span></li>
+<li><span class="ver">0.1.0-beta.1</span><span>Frame-by-frame comparison tools against MAME</span></li>
+<li><span class="ver">0.0.0</span><span>Main board: the game boots to attract mode and plays the demo race</span></li>
+</ul>
+<p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
+</section>
+<section id="about" class="sec" aria-labelledby="h-about">
+<h2 id="h-about">About</h2>
+<p class="lede">How it works: an exact model of the arcade board, then static recompilation.</p>
+<p>The arcade board has two Z80 CPUs for the game and an 80186 for sound. Offroad Recomp models the board exactly: both Z80s run in true instruction order, and video, sound, the EEPROM and battery RAM are built to match the hardware. The game's timing comes from the arcade, not your monitor, so it plays at the same speed on any display.</p>
+<p>Static recompilation is next: the first time you play, the game code in your romset is translated to C and compiled on your own machine, so no translated game code is ever shipped. The interpreter stays as a fallback, and the two are checked against each other frame by frame.</p>
+<p>Every enhancement works on the finished arcade picture and sound, never inside the game, so none of them can change how it plays, and the Original View button turns them all off at once.</p>
+<p class="more"><a href="https://github.com/deten/offroad-recomp#readme">The README<span aria-hidden="true"> &gt;</span></a></p>
+</section>
+<section id="links" class="sec" aria-labelledby="h-links">
+<h2 id="h-links">Links</h2>
+<p class="lede">Source, releases, problem reports and RecompLauncher.</p>
+<ul class="links">
+<li><a href="https://github.com/deten/offroad-recomp">Source on GitHub</a></li>
+<li><a href="https://github.com/deten/offroad-recomp/releases">Releases</a></li>
+<li><a href="https://github.com/deten/offroad-recomp/issues">Report a problem</a></li>
+<li><a href="https://recomplauncher.com">RecompLauncher</a></li>
+</ul>
+</section>
+<section id="legal" class="sec" aria-labelledby="h-legal">
+<h2 id="h-legal">Legal</h2>
+<p class="lede">No game content is distributed.</p>
+<p>Ironman Ivan Stewart's Super Off-Road and its names belong to their respective owners. This project is not affiliated with or endorsed by them; the names are used only to say which game it runs. No game content is distributed: no ROMs, no game code (original or translated), no graphics and no sound. Players supply their own romset.</p>
+<p>Third-party components and credits: <a href="https://github.com/deten/offroad-recomp/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>
+</section>
+</main>
+</div>
+<footer id="foot">
+<p class="legend" aria-hidden="true"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> select</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> back</span></p>
+<p class="fl"><a href="#legal">Legal</a> <a href="https://github.com/deten/offroad-recomp/blob/main/THIRD_PARTY_NOTICES.md">Credits</a> <a href="plain.html">Plain page</a></p>
+</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Project page: docs/features.tsv + CHANGELOG.md + the roadmap in docs/phase0-research.md -> site/index.html.
+
+The page is built from the same records as the README and the docs, so its status can't drift from them;
+site/style.css, site/plain.css and site/site.js are hand-written. plain.html (same sections, no script) is
+written next to index.html. The page loads nothing from anywhere but itself: no fonts, trackers or embeds.
+
+    python3 tools/website/website.py           # rebuild site/index.html and site/plain.html
+    python3 tools/website/website.py --check   # exit 1 when a page is stale, a screenshot or record is missing,
+                                               # or a page would load a script or resource from elsewhere
+"""
+import argparse
+import html
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+OUT_DIR = "site"
+FEATURES = "docs/features.tsv"
+CHANGELOG = "CHANGELOG.md"
+RESEARCH = "docs/phase0-research.md"
+README = "README.md"
+
+NAME = "Offroad Recomp"
+REPO = "https://github.com/deten/offroad-recomp"
+PAGE_URL = "https://deten.github.io/offroad-recomp/"
+LAUNCHER = "https://recomplauncher.com"
+TAGLINE = "Super Off-Road, native on Windows, Linux and SteamOS"
+DESC = ("A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart's Super Off-Road, "
+        "built from your own arcade romset.")
+GAME = ("Super Off-Road is Leland Corporation's 1989 arcade racer: up to three players race off-road trucks around "
+        "dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in "
+        "Ironman's Speed Shop on nitro, tires, shocks, acceleration and top speed.")
+WHAT = ("Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. "
+        "It plays at the arcade's exact 65.96 Hz on any display, one button flips between the original picture and "
+        "an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.")
+HEADER = "<!-- Built by tools/website/website.py from docs/features.tsv, CHANGELOG.md and docs/phase0-research.md. Do not edit by hand. -->"
+
+# Screenshots: (file in site/screens/, title, caption). Taken from the port running the developer's own romset.
+SHOTS = (
+    ("title.png", "Title screen", "The attract loop's title screen"),
+    ("racing-hints.png", "Racing hints", "Ironman's racing hints, part of the attract loop"),
+    ("initials.png", "Initials and Speed Shop", "After a coin and start: initials entry, players 2 and 3 waiting for a coin"),
+    ("race.png", "Race", "A race on the first track"),
+    ("race-2.png", "Race, later", "The same race a few laps later"),
+)
+# Status words: css class, short tag shown in the block beside a row.
+GAME_STATUS = {"works": ("ok", "OK"), "partial": ("part", "WIP"), "not yet": ("no", "NO")}
+PORT_STATUS = {"available": ("ok", "Available"), "planned": ("plan", "Planned")}
+CHANGELOG_N = 8
+
+
+def esc(s):
+    return html.escape(s, quote=True)
+
+
+def inline(text):
+    """Markdown cell text -> HTML: `code`, **bold** and [links](url) (relative links point at the repository)."""
+    out, pos = [], 0
+    for m in re.finditer(r"\[([^\]]+)\]\(([^)\s]+)\)", text):
+        out.append(esc(text[pos:m.start()]))
+        url = m.group(2)
+        if not re.match(r"(https?:|mailto:|#)", url):
+            url = f"{REPO}/blob/main/{url.lstrip('./')}"
+        out.append(f'<a href="{esc(url)}">{esc(m.group(1))}</a>')
+        pos = m.end()
+    out.append(esc(text[pos:]))
+    s = "".join(out)
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+    return re.sub(r"§\s?[\d.–-]+", "", s).replace(" ()", "").replace("( ", "(")
+
+
+def read_features(root, problems):
+    p = root / FEATURES
+    if not p.exists():
+        problems.append(f"{FEATURES} missing")
+        return []
+    lines = p.read_text(encoding="utf-8").splitlines()
+    head = lines[0].split("\t")
+    rows = []
+    for n, line in enumerate(lines[1:], 2):
+        if not line.strip():
+            continue
+        cells = line.split("\t")
+        if len(cells) != len(head):
+            problems.append(f"{FEATURES}:{n}: {len(cells)} cells, expected {len(head)}")
+            continue
+        r = dict(zip(head, cells))
+        allowed = GAME_STATUS if r["kind"] == "game" else PORT_STATUS
+        if r["status"] not in allowed:
+            problems.append(f"{FEATURES}:{n}: status '{r['status']}' not one of {', '.join(allowed)}")
+            continue
+        rows.append(r)
+    return rows
+
+
+def read_changelog(root, n=CHANGELOG_N):
+    """Newest-first [(version, date or '', text)] from the '- item' lines under each '## [version]' heading."""
+    p = root / CHANGELOG
+    if not p.exists():
+        return []
+    out, ver, day = [], None, ""
+    for line in p.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"##\s+\[([^\]]+)\](?:\s+-\s+(\d{4}-\d\d-\d\d))?", line)
+        if m:
+            ver, day = m.group(1), m.group(2) or ""
+        elif ver and line.startswith("- "):
+            out.append((ver, day, line[2:].strip()))
+            if len(out) == n:
+                break
+    return out
+
+
+def latest_release(root):
+    """The newest dated version in the changelog that isn't 0.0.0."""
+    for ver, day, _ in read_changelog(root, 1000):
+        if day and ver != "0.0.0":
+            return ver
+    return None
+
+
+def read_roadmap(root, problems):
+    """[(phase, deliverable, extras)] from the roadmap table in the research doc."""
+    p = root / RESEARCH
+    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    m = re.search(r"^## \d+\. Roadmap.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not m:
+        problems.append(f"{RESEARCH}: roadmap section not found")
+        return []
+    rows = []
+    for line in m.group(1).splitlines():
+        if not line.startswith("|") or set(line) <= set("|-: "):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells[0] == "Phase" or len(cells) < 3:
+            continue
+        rows.append(tuple(cells[:3]))
+    return rows
+
+
+def current_phase(root, problems):
+    """The phase the README's status line names: '**Status: Phase 3 in progress.**'."""
+    p = root / README
+    m = re.search(r"\*\*Status: Phase (\d+)[^*]*\*\*", p.read_text(encoding="utf-8") if p.exists() else "")
+    if not m:
+        problems.append(f"{README}: no '**Status: Phase N ...**' line")
+        return 0
+    return int(m.group(1))
+
+
+def more(href, label):
+    return f'<p class="more"><a href="{esc(href)}">{esc(label)}<span aria-hidden="true"> &gt;</span></a></p>\n'
+
+
+def divider(label):
+    return f'<p class="divider" aria-hidden="true"><span>{esc(label)}</span></p>\n'
+
+
+def sections(root, problems):
+    """The page's content, once, for both pages: [(id, menu label, detail line, inner html)]."""
+    rows = read_features(root, problems)
+    game = [r for r in rows if r["kind"] == "game"]
+    port = [r for r in rows if r["kind"] == "port"]
+    phase = current_phase(root, problems)
+    release = latest_release(root)
+    works = sum(1 for r in game if r["status"] == "works")
+    shots = []
+    for f, title, caption in SHOTS:
+        if not (root / OUT_DIR / "screens" / f).is_file():
+            problems.append(f"screenshot {OUT_DIR}/screens/{f} missing")
+            continue
+        shots.append((f"screens/{f}", title, caption))
+    secs = []
+
+    # Home.
+    rel = (f'<a class="btn alt" href="{REPO}/releases/tag/v{esc(release)}">Download v{esc(release)}</a>' if release else "")
+    secs.append(("top", "Home", esc(DESC),
+                 f'<p class="what">{esc(GAME)}</p>\n<p class="what">{esc(WHAT)}</p>\n'
+                 f'<p class="headline">Status: <strong>Phase {phase} in progress</strong> · '
+                 f'{works} of {len(game)} arcade features work</p>\n'
+                 '<p class="note">Bring your own files. This project ships no game code, graphics, sound or data: '
+                 'you need your own copy of the arcade romset.</p>\n'
+                 f'<p class="btns"><a class="btn" href="{LAUNCHER}">Get it on RecompLauncher</a>{rel}'
+                 f'<a class="btn alt" href="{REPO}">Source on GitHub</a></p>\n'))
+
+    # Screens.
+    g = ['<div class="gallery">\n']
+    for i, (src, title, caption) in enumerate(shots):
+        g.append(f'<figure class="tile" id="shot-{i + 1}"><a class="shot" href="{esc(src)}" data-title="{esc(title)}" '
+                 f'data-caption="{esc(caption)}"><img src="{esc(src)}" alt="{esc(caption)}" width="320" height="240" '
+                 f'loading="lazy"></a><figcaption><b>{esc(title)}</b> {esc(caption)}</figcaption></figure>\n')
+    g.append('</div>\n<p class="small">Screenshots of the port running the developer\'s own romset, at the arcade\'s '
+             '320×240 in Original View. The game content in them belongs to its rights holders.</p>\n')
+    secs.append(("screens", "Screens", f"{len(shots)} screenshots of the port running the arcade game.", "".join(g)))
+
+    # Status.
+    w = ['<p>From the repository\'s own records (<a href="' + REPO + '/blob/main/docs/features.tsv">features.tsv</a>). '
+         '<em>Works</em> means it has been seen working in the port.</p>\n<ul class="rows">\n']
+    for r in game:
+        cls, tag = GAME_STATUS[r["status"]]
+        note = f'<span class="blurb">{inline(r["note"])}</span>' if r["note"] else ""
+        w.append(f'<li class="row"><span class="tag t-{cls}">{tag}</span><div class="rt"><b>{esc(r["feature"])}</b>'
+                 f'{note}</div></li>\n')
+    w.append("</ul>\n")
+    secs.append(("status", "Status", f"Phase {phase} in progress. {works} of {len(game)} arcade features work.", "".join(w)))
+
+    # Features the port adds.
+    avail = [r for r in port if r["status"] == "available"]
+    planned = [r for r in port if r["status"] == "planned"]
+    w = [f'<p>{len(avail)} available now, {len(planned)} planned. Everything that changes how the game looks or sounds '
+         'can be switched off in one press with the Original View button.</p>\n<ul class="rows">\n']
+    for r in avail + planned:
+        cls, tag = PORT_STATUS[r["status"]]
+        note = f'<span class="blurb">{inline(r["note"])}</span>' if r["note"] else ""
+        w.append(f'<li class="row"><span class="tag t-{cls}">{tag}</span><div class="rt"><b>{esc(r["feature"])}</b>'
+                 f'{note}</div><span class="area">{esc(r["area"])}</span></li>\n')
+    w.append("</ul>\n")
+    secs.append(("features", "Features", f"What the port adds: {len(avail)} available, {len(planned)} planned.", "".join(w)))
+
+    # Install.
+    secs.append(("install", "Install", "RecompLauncher sets it up for you, or download it yourself.",
+        '<h3>With RecompLauncher</h3>\n<ol class="steps">\n'
+        f'<li>Install <a href="{LAUNCHER}">RecompLauncher</a> and add Offroad Recomp.</li>\n'
+        '<li>Easy Setup asks for your romset: pick <code>offroad.zip</code> (MAME set <code>offroad</code>, rev 4).</li>\n'
+        '<li>Press Play. Settings, saves and logs are on the game\'s page in the launcher.</li>\n</ol>\n'
+        '<h3>By hand</h3>\n'
+        f'<p>Download the Windows zip or the Linux tarball from the <a href="{REPO}/releases">releases page</a>, unpack it '
+        'and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> '
+        'onto the window. The game checks all 24 files of the romset when it starts.</p>\n'
+        '<h3>What you need</h3>\n<div class="tw"><table>\n<thead><tr><th></th><th>Needed</th></tr></thead>\n<tbody>\n'
+        '<tr><td>Your romset</td><td><code>offroad.zip</code>, MAME set <code>offroad</code> (rev 4), as MAME keeps it</td></tr>\n'
+        '<tr><td>Windows</td><td>Windows 10 or 11, 64-bit</td></tr>\n'
+        '<tr><td>Linux</td><td>64-bit, glibc 2.39 or newer (Ubuntu 24.04 and later); an AppImage for older systems is planned</td></tr>\n'
+        '<tr><td>Controls</td><td>Keyboard, or up to three controllers; the Steam Controller\'s gyro and trackpads work for steering</td></tr>\n'
+        '</tbody></table></div>\n'
+        '<h3>What goes online</h3>\n<p>Nothing. The game has no update check, no telemetry and no network code. '
+        'This page loads nothing from other sites.</p>\n'))
+
+    # Progress: roadmap and changelog.
+    w = ['<ol class="road">\n']
+    for ph, deliverable, extras in read_roadmap(root, problems):
+        try:
+            n = int(re.match(r"\d+", ph).group(0))
+        except AttributeError:
+            n = 99
+        state = "done" if n < phase else "now" if n == phase else "next"
+        label = {"done": "Done", "now": "Now", "next": "Planned"}[state]
+        w.append(f'<li class="ph ph-{state}"><span class="pn">{esc(ph)}</span><div><b>{inline(deliverable)}</b>'
+                 f'<span class="blurb">{inline(extras)}</span></div><span class="ps">{label}</span></li>\n')
+    w.append("</ol>\n" + more(f"{REPO}/blob/main/docs/phase0-research.md", "The full plan and hardware reference")
+             + '<h3>Changelog</h3>\n<ul class="clog">\n')
+    log = read_changelog(root)
+    for ver, day, text in log:
+        w.append(f'<li><span class="ver">{esc(ver)}</span><span>{inline(text)}</span></li>\n')
+    if not log:
+        w.append("<li>No entries yet.</li>\n")
+    w.append("</ul>\n" + more(f"{REPO}/blob/main/CHANGELOG.md", "The full changelog"))
+    secs.append(("progress", "Progress", f"The roadmap, phase by phase, and the newest changes. Now: phase {phase}.", "".join(w)))
+
+    # About.
+    secs.append(("about", "About", "How it works: an exact model of the arcade board, then static recompilation.",
+        '<p>The arcade board has two Z80 CPUs for the game and an 80186 for sound. Offroad Recomp models the board '
+        'exactly: both Z80s run in true instruction order, and video, sound, the EEPROM and battery RAM are built to '
+        'match the hardware. The game\'s timing comes from the arcade, not your monitor, so it plays at the same '
+        'speed on any display.</p>\n'
+        '<p>Static recompilation is next: the first time you play, the game code in your romset is translated to C '
+        'and compiled on your own machine, so no translated game code is ever shipped. The interpreter stays as a '
+        'fallback, and the two are checked against each other frame by frame.</p>\n'
+        '<p>Every enhancement works on the finished arcade picture and sound, never inside the game, so none of them '
+        'can change how it plays, and the Original View button turns them all off at once.</p>\n'
+        + more(f"{REPO}#readme", "The README")))
+
+    # Links.
+    secs.append(("links", "Links", "Source, releases, problem reports and RecompLauncher.",
+        '<ul class="links">\n'
+        f'<li><a href="{REPO}">Source on GitHub</a></li>\n<li><a href="{REPO}/releases">Releases</a></li>\n'
+        f'<li><a href="{REPO}/issues">Report a problem</a></li>\n<li><a href="{LAUNCHER}">RecompLauncher</a></li>\n'
+        '</ul>\n'))
+
+    # Legal.
+    secs.append(("legal", "Legal", "No game content is distributed.",
+        '<p>Ironman Ivan Stewart\'s Super Off-Road and its names belong to their respective owners. This project is '
+        'not affiliated with or endorsed by them; the names are used only to say which game it runs. No game content '
+        'is distributed: no ROMs, no game code (original or translated), no graphics and no sound. Players supply '
+        'their own romset.</p>\n'
+        f'<p>Third-party components and credits: <a href="{REPO}/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>\n'))
+    return secs, phase
+
+
+def head(title_extra, css, script):
+    return ("<!DOCTYPE html>\n" + HEADER + '\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            '<meta name="color-scheme" content="dark">\n'
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; '
+            'style-src \'self\'; img-src \'self\' data:">\n'
+            f"<title>{esc(NAME)}{title_extra}</title>\n"
+            f'<meta name="description" content="{esc(DESC)} Bring your own romset.">\n'
+            f'<meta property="og:title" content="{esc(NAME)}">\n<meta property="og:description" content="{esc(DESC)}">\n'
+            f'<meta property="og:image" content="{PAGE_URL}screens/race.png">\n<meta property="og:url" content="{PAGE_URL}">\n'
+            '<link rel="icon" href="favicon.svg" type="image/svg+xml">\n'
+            f'<link rel="stylesheet" href="{css}">\n'
+            + "".join(f'<script src="{x}" defer></script>\n' for x in (script or ())) + "</head>\n")
+
+
+UTIL = (("GitHub", REPO), ("Releases", REPO + "/releases"), ("RecompLauncher", LAUNCHER))
+
+
+def wordmark():
+    return ('<div class="logo"><span class="flag" aria-hidden="true"></span><div class="wm">'
+            f'<p class="tag">{esc(TAGLINE)}</p><h1>Offroad<span>Recomp</span></h1></div>'
+            '<span class="sticker">WIP</span></div>\n')
+
+
+def render(root, problems):
+    """index.html: a front-end menu. Without script every section shows in one column under the list of links;
+    site.js (optional) turns the list into a menu showing one section at a time, with a screenshot viewer and
+    arrow-key and controller navigation."""
+    secs, _ = sections(root, problems)
+    w = [head("", "style.css", ("site.js", "hero.js")),
+         '<body>\n<a class="skip" href="#panel">Skip to the content</a>\n<div id="app">\n<header id="head">\n'
+         + wordmark() + '<ul class="util">'
+         + "".join(f'<li><a href="{esc(h)}">{t}</a></li>' for t, h in UTIL)
+         + '<li><a href="plain.html">Plain page</a></li></ul>\n</header>\n'
+         + '<div class="hero" aria-hidden="true"><canvas id="replay"></canvas>'
+           '<p class="hero-note">A race replay drawn live in text glyphs: an illustration, not game footage</p></div>\n'
+         + divider("Start your engines") + '<div class="frontend">\n<nav id="menu" aria-label="Sections">\n<ol>\n']
+    for i, (sid, label, detail, _b) in enumerate(secs):
+        w.append(f'<li><a href="#{sid}" data-detail="{esc(detail)}"><span class="mi-n">{i + 1:02d}</span>'
+                 f'<span class="mi-l">{esc(label)}</span></a></li>\n')
+    w.append('</ol>\n<div id="detail" class="detail" aria-live="polite"></div>\n</nav>\n<main id="panel" tabindex="-1">\n')
+    for sid, label, detail, body in secs:
+        w.append(f'<section id="{sid}" class="sec" aria-labelledby="h-{sid}">\n<h2 id="h-{sid}">{esc(label)}</h2>\n'
+                 f'<p class="lede">{detail}</p>\n{body}</section>\n')
+    w.append('</main>\n</div>\n<footer id="foot">\n'
+             '<p class="legend" aria-hidden="true"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> select</span>'
+             '<span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> back</span></p>\n'
+             f'<p class="fl"><a href="#legal">Legal</a> <a href="{REPO}/blob/main/THIRD_PARTY_NOTICES.md">Credits</a> '
+             '<a href="plain.html">Plain page</a></p>\n</footer>\n</div>\n</body>\n</html>\n')
+    return "".join(w)
+
+
+def render_plain(root, problems):
+    """plain.html: the same sections as one simple document (plain.css, no script)."""
+    secs, _ = sections(root, problems)
+    w = [head(" (plain page)", "plain.css", None),
+         f'<body>\n<header id="head">\n<h1>{esc(NAME)}</h1>\n<p>{esc(TAGLINE)}. This is the plain page: the same '
+         'content as the <a href="index.html">main page</a>, with no menu and no script.</p>\n<p><a href="index.html">'
+         'Main page</a> · ' + " · ".join(f'<a href="{esc(h)}">{t}</a>' for t, h in UTIL)
+         + '</p>\n<nav aria-label="Sections"><ul>\n']
+    for sid, label, _d, _b in secs:
+        w.append(f'<li><a href="#{sid}">{esc(label)}</a></li>\n')
+    w.append("</ul></nav>\n</header>\n<main>\n")
+    for sid, label, detail, body in secs:
+        w.append(f'<section id="{sid}" class="sec" aria-labelledby="h-{sid}">\n<h2 id="h-{sid}">{esc(label)}</h2>\n'
+                 f'<p class="lede">{detail}</p>\n{body}</section>\n')
+    w.append('</main>\n<footer><p><a href="index.html">Back to the main page</a> · <a href="#head">Top</a></p></footer>\n'
+             "</body>\n</html>\n")
+    return "".join(w)
+
+
+def lint(page):
+    """What a page would load: only same-origin files, no inline script or handlers, no local paths."""
+    problems = []
+    if re.search(r"\bon\w+\s*=\s*\"|javascript:", page, re.I):
+        problems.append("inline event handler or javascript: URL")
+    for m in re.finditer(r"<script\b([^>]*)>(.*?)</script>", page, re.I | re.S):
+        src = re.search(r'\bsrc="([^"]+)"', m.group(1))
+        if not src or re.match(r"[a-z]+:|//", src.group(1), re.I) or m.group(2).strip():
+            problems.append("inline script, or a script that is not a same-origin file")
+    for m in re.finditer(r'<(link|img|iframe|source|video|audio|embed|object)\b[^>]*?\b(?:href|src)="([^"]+)"', page, re.I):
+        if re.match(r"[a-z]+:|//", m.group(2), re.I):
+            problems.append(f"<{m.group(1)}> loads {m.group(2)} (only the page's own files are allowed)")
+    if re.search(r"(?<![\w/])[A-Za-z]:[\\/](?!/)|/home/|/Users/|file:", page):
+        problems.append("page contains a local path")
+    return problems
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--check", action="store_true", help="verify instead of writing; exit 1 on any problem")
+    ap.add_argument("--root", default=str(ROOT), help="repository root")
+    a = ap.parse_args(argv)
+    root = pathlib.Path(a.root)
+    problems = []
+    page = render(root, problems)
+    plain = render_plain(root, [])
+    problems += lint(page) + ["plain.html: " + p for p in lint(plain)]
+    out = root / OUT_DIR
+    for extra in ("style.css", "plain.css", "site.js", "hero.js", "favicon.svg"):
+        if not (out / extra).exists():
+            problems.append(f"{OUT_DIR}/{extra} missing")
+    if a.check:
+        for name, text in (("index.html", page), ("plain.html", plain)):
+            f = out / name
+            if not f.exists():
+                problems.append(f"{OUT_DIR}/{name} missing (run tools/website/website.py)")
+            elif f.read_text(encoding="utf-8") != text:
+                problems.append(f"{OUT_DIR}/{name} is stale (run tools/website/website.py)")
+    if problems:
+        print("website: problems:", file=sys.stderr)
+        for p in problems:
+            print("  - " + p, file=sys.stderr)
+        return 1
+    if not a.check:
+        (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
+        (out / "plain.html").write_text(plain, encoding="utf-8", newline="\n")
+    print(f"website: {'OK' if a.check else 'written'} (index.html {len(page)} bytes, plain.html {len(plain)} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
