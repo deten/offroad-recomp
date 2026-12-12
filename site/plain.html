@@ -38,9 +38,9 @@
 <p class="lede">A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.</p>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
 <p class="what">Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. It plays at the arcade&#x27;s exact 65.96 Hz on any display, one button flips between the original picture and an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.</p>
-<p class="headline">Status: <strong>Phase 4 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.2.0-beta.1">v0.2.0-beta.1</a> (pre-release)</p>
+<p class="headline">Status: <strong>Phase 5 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.3.0-beta.1">v0.3.0-beta.1</a> (pre-release)</p>
 <p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of the arcade romset.</p>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.2.0-beta.1">Download v0.2.0-beta.1</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.3.0-beta.1">Download v0.3.0-beta.1</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
 </section>
 <section id="screens" class="sec" aria-labelledby="h-screens">
 <h2 id="h-screens">Screens</h2>
@@ -56,7 +56,7 @@
 </section>
 <section id="status" class="sec" aria-labelledby="h-status">
 <h2 id="h-status">Status</h2>
-<p class="lede">Phase 4 in progress. 7 of 10 arcade features work.</p>
+<p class="lede">Phase 5 in progress. 7 of 10 arcade features work.</p>
 <p>From the repository's own records (<a href="https://github.com/deten/offroad-recomp/blob/main/docs/features.tsv">features.tsv</a>). <em>Works</em> means it has been seen working in the port.</p>
 <ul class="rows">
 <li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Romset check: every file of MAME sets offroad (rev 4), offroad3, offroadt and offroadt2p</b><span class="blurb">A report names any missing or wrong file. Split, merged and renamed sets work.</span></div></li>
@@ -111,7 +111,7 @@
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.2.0-beta.1">v0.2.0-beta.1</a> (pre-release)</strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.3.0-beta.1">v0.3.0-beta.1</a> (pre-release)</strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
@@ -126,14 +126,14 @@
 </section>
 <section id="progress" class="sec" aria-labelledby="h-progress">
 <h2 id="h-progress">Progress</h2>
-<p class="lede">The roadmap, phase by phase, and the newest changes. Now: phase 4.</p>
+<p class="lede">The roadmap, phase by phase, and the newest changes. Now: phase 5.</p>
 <ol class="road">
 <li class="ph ph-done"><span class="pn">0</span><div><b>This research doc</b><span class="blurb">Achievements, enhancements and the Original View button defined</span></div><span class="ps">Done</span></li>
 <li class="ph ph-done"><span class="pn">1</span><div><b>Skeleton: CMake + SDL3, romset verifier, <code>{data}</code> handling, Windows/Linux CI, gyro/trackpad prototype</b><span class="blurb">Fixed-timestep simulation clock decoupled from display FPS; presentation-layer architecture (original frame → passes); Original/Enhanced switch on F1 / L1 — all from day one</span></div><span class="ps">Done</span></li>
 <li class="ph ph-done"><span class="pn">2</span><div><b>Interpreter build reaches attract mode and gameplay; MAME frame-by-frame comparison</b><span class="blurb">Basic integer scaling and the Original View button working</span></div><span class="ps">Done</span></li>
 <li class="ph ph-done"><span class="pn">3</span><div><b>Static recompiler + interpreter fallback, verified against the interpreter</b><span class="blurb">Save states (also enable run-ahead and rewind). Home menu: <strong>Exit</strong> and <strong>Options</strong> buttons on the title screen, pause menu, Options menu holding today&#x27;s F-key settings. <strong>Exit test:</strong> a full race driven by scripted inputs, recompiled vs interpreter identical; then a hands-on playtest</span></div><span class="ps">Done</span></li>
-<li class="ph ph-now"><span class="pn">4</span><div><b>Game research: RAM map, events, audio channel roles. <strong>Track-Pak</strong> support and the game-version picker</b><span class="blurb">RAM watcher, event list, rumble triggers, Recomp Achievements integration + drafting the list for review, leaderboards, rich presence, mixer sliders</span></div><span class="ps">Now</span></li>
-<li class="ph ph-next"><span class="pn">5</span><div><b>Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player</b><span class="blurb">Full graphics/audio menus, CRT shaders, VRR/frame pacing, Steam Input template</span></div><span class="ps">Planned</span></li>
+<li class="ph ph-done"><span class="pn">4</span><div><b>Game research: RAM map, events, audio channel roles. <strong>Track-Pak</strong> support and the game-version picker</b><span class="blurb">RAM watcher, event list, rumble triggers, Recomp Achievements integration + drafting the list for review, leaderboards, rich presence, mixer sliders</span></div><span class="ps">Done</span></li>
+<li class="ph ph-now"><span class="pn">5</span><div><b>Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player</b><span class="blurb">Full graphics/audio menus, CRT shaders, VRR/frame pacing, Steam Input template</span></div><span class="ps">Now</span></li>
 <li class="ph ph-next"><span class="pn">6</span><div><b>Packaging: zip, tarball, AppImage, <code>recomplauncher.json</code>, listing</b><span class="blurb">Achievement list submitted and approved; claim the recomp in the developer hub</span></div><span class="ps">Planned</span></li>
 <li class="ph ph-next"><span class="pn">7</span><div><b><strong>SNES version</strong> as a third base: 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map</b><span class="blurb">Every game-independent feature carries over; RAM-driven features get SNES maps</span></div><span class="ps">Planned</span></li>
 <li class="ph ph-next"><span class="pn">8+</span><div><b>Post-1.0</b><span class="blurb">HD tile packs, slang shaders, mods, netplay, optional RetroAchievements</span></div><span class="ps">Planned</span></li>
@@ -141,14 +141,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
-<li><span class="ver">Unreleased</span><span>Game events read from the game&#x27;s RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)</span></li>
-<li><span class="ver">Unreleased</span><span>Rumble on nitro, jump landings (harder landings rumble harder), wall hits, truck bumps, laps (a short buzz) and wins, with a strength setting; each player feels only their own truck</span></li>
-<li><span class="ver">Unreleased</span><span>Rich presence text (track, lap and place), shown in the stats overlay</span></li>
-<li><span class="ver">Unreleased</span><span>Other arcade versions: MAME&#x27;s rev 3 (offroad3), Track-Pak (offroadt) and two-player Track-Pak (offroadt2p) sets are recognised and run with their board differences, each keeping its own saves; with more than one in the romset folder, Options has a Game Version choice. Untested until someone runs them with those romsets</span></li>
-<li><span class="ver">Unreleased</span><span>Split and merged MAME romsets: clone zips are read together with the parent zip next to them</span></li>
-<li><span class="ver">Unreleased</span><span>Recomp Achievements: the library is built in, sending events, a prize-money leaderboard and rich presence to RecompLauncher; the list (docs/achievements.md, packaging/achievements.json) is a draft for review</span></li>
-<li><span class="ver">Unreleased</span><span>Options split into Display, Sound, Controls, Players and Gameplay pages</span></li>
-<li><span class="ver">Unreleased</span><span>CRT Look: an arcade monitor&#x27;s colour stripes with soft scanlines; Brightness, Contrast and Colour controls</span></li>
+<li><span class="ver">0.3.0-beta.1</span><span>Game events read from the game&#x27;s RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)</span></li>
+<li><span class="ver">0.3.0-beta.1</span><span>Rumble on nitro, jump landings (harder landings rumble harder), wall hits, truck bumps, laps (a short buzz) and wins, with a strength setting; each player feels only their own truck</span></li>
+<li><span class="ver">0.3.0-beta.1</span><span>Rich presence text (track, lap and place), shown in the stats overlay</span></li>
+<li><span class="ver">0.3.0-beta.1</span><span>Other arcade versions: MAME&#x27;s rev 3 (offroad3), Track-Pak (offroadt) and two-player Track-Pak (offroadt2p) sets are recognised and run with their board differences, each keeping its own saves; with more than one in the romset folder, Options has a Game Version choice. Untested until someone runs them with those romsets</span></li>
+<li><span class="ver">0.3.0-beta.1</span><span>Split and merged MAME romsets: clone zips are read together with the parent zip next to them</span></li>
+<li><span class="ver">0.3.0-beta.1</span><span>Recomp Achievements: the library is built in, sending events, a prize-money leaderboard and rich presence to RecompLauncher; the list (docs/achievements.md, packaging/achievements.json) is a draft for review</span></li>
+<li><span class="ver">0.3.0-beta.1</span><span>Options split into Display, Sound, Controls, Players and Gameplay pages</span></li>
+<li><span class="ver">0.3.0-beta.1</span><span>CRT Look: an arcade monitor&#x27;s colour stripes with soft scanlines; Brightness, Contrast and Colour controls</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

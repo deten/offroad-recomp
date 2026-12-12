@@ -2,7 +2,7 @@
 
 Notable changes, newest first.
 
-## [Unreleased]
+## [0.3.0-beta.1] - 2026-12-12
 
 - Game events read from the game's RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)
 - Rumble on nitro, jump landings (harder landings rumble harder), wall hits, truck bumps, laps (a short buzz) and wins, with a strength setting; each player feels only their own truck
@@ -20,6 +20,7 @@ Notable changes, newest first.
 - Steam Deck and Steam Machine guide: docs/steam-deck.md
 - Control hints: a bar names the keys (or the controller's buttons) for the screen you are on: how to insert a coin on the title screen, how to pick initials and upgrades in the Speed Shop, and the driving controls for the first seconds of each race. Turn it off with Control Hints in Gameplay
 - How to Play page, in the pause menu, in Options and as a button on the title screen
+- Not yet tried: a Steam Deck, and the rev 3 and Track-Pak romsets. Achievements unlock once RecompLauncher has reviewed the list
 
 ## [0.2.0-beta.1] - 2026-12-12
 
