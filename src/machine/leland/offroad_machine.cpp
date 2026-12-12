@@ -537,19 +537,43 @@ void OffroadMachine::begin_line(int line) {
 // running both CPUs in lockstep one instruction at a time. The end of each scanline
 // is also a sync point, for rendering and the scanline interrupts.
 void OffroadMachine::run_cpus(std::uint64_t target) {
+    auto step = [this](z80::Cpu& c, int n) {
+        if (step_hook) step_hook(step_hook_ctx, n, c);
+        c.step();
+    };
     for (;;) {
-        while (master_.cycles < target && !master_.next_is_io()) master_.step();
+        while (master_.cycles < target && !master_.next_is_io()) step(master_, 0);
         const bool master_waiting = master_.cycles < target;
         const std::uint64_t limit = master_waiting ? master_.cycles : target;
-        while (slave_.cycles < limit && !slave_.next_is_io()) slave_.step();
+        while (slave_.cycles < limit && !slave_.next_is_io()) step(slave_, 1);
         if (slave_.cycles < limit) {
-            slave_.step();  // the slave's I/O comes strictly before the master's
+            step(slave_, 1);   // the slave's I/O comes strictly before the master's
             continue;
         }
         if (!master_waiting) break;
-        master_.step();     // the slave has caught up: run the master's I/O
+        step(master_, 0);      // the slave has caught up: run the master's I/O
     }
     sound_->run_until(target);
+}
+
+recomp::CpuLayout OffroadMachine::code_layout(int cpu) const {
+    recomp::CpuLayout l;
+    if (cpu == 0) {
+        l.regions.push_back({master_rom_.data(), std::uint32_t(master_rom_.size())});
+        l.placements.push_back({0, 0x0000, 0x2000, 0x0000});
+        l.placements.push_back({0, 0x2000, 0xa000, 0x2000, true});  // bank list entries 0 and 1
+        l.placements.push_back({0, 0xa000, 0xe000, 0xa000});  // unless the battery RAM is shown
+        for (std::uint32_t base = 0x10000; base + 0x8000 <= master_rom_.size(); base += 0x8000)
+            l.placements.push_back({0, base, base + 0x8000, 0x2000});
+        l.vectors = {0x0000, 0x0038, 0x0066};
+    } else {
+        l.regions.push_back({slave_rom_.data(), std::uint32_t(slave_rom_.size())});
+        l.placements.push_back({0, 0x0000, 0x2000, 0x0000});
+        for (std::uint32_t base = 0x10000; base + 0x8000 <= slave_rom_.size(); base += 0x8000)
+            l.placements.push_back({0, base, base + 0x8000, 0x4000, base == 0x10000});
+        l.vectors = {0x0000, 0x0038, 0x0066};
+    }
+    return l;
 }
 
 void OffroadMachine::render_line(int line) {

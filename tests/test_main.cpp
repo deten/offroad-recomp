@@ -13,6 +13,8 @@
 #include "cpu/z80/z80.h"
 #include "cpu/z80/z80_ops.h"
 #include "recomp/tcc.h"
+#include "recomp/codemap.h"
+#include "recomp/z80_decode.h"
 #include "core/config.h"
 #include "core/romset.h"
 #include "core/sha1.h"
@@ -168,6 +170,106 @@ struct TestZ80 {
     }
 };
 } // namespace
+
+// --- Recompiler: the decoder must agree with the interpreter on every opcode ------------
+static void test_z80_decode() {
+    std::vector<std::vector<std::uint8_t>> forms;
+    for (int op = 0; op < 256; ++op) {
+        if (op == 0xcb || op == 0xed || op == 0xdd || op == 0xfd) continue;
+        forms.push_back({std::uint8_t(op)});
+        forms.push_back({0xdd, std::uint8_t(op)});
+        forms.push_back({0xfd, std::uint8_t(op)});
+    }
+    for (int op = 0; op < 256; ++op) {
+        forms.push_back({0xcb, std::uint8_t(op)});
+        forms.push_back({0xed, std::uint8_t(op)});
+        forms.push_back({0xdd, 0xcb, 0x05, std::uint8_t(op)});
+        forms.push_back({0xfd, 0xcb, 0xfb, std::uint8_t(op)});
+    }
+    int bad = 0;
+    for (const auto& f : forms) {
+        for (std::uint8_t flags : {std::uint8_t(0x00), std::uint8_t(0xff)}) {
+            TestZ80 m;
+            const std::uint16_t at = 0x4000;
+            std::uint8_t bytes[8] = {0, 0, 0, 0, 0x12, 0x34, 0x56, 0x78};
+            for (std::size_t i = 0; i < f.size(); ++i) bytes[i] = f[i];
+            for (std::size_t i = f.size(); i < 4; ++i) bytes[i] = std::uint8_t(0x21 + i);  // operands
+            for (int i = 0; i < 8; ++i) m.mem[at + i] = bytes[i];
+            m.cpu.pc = at;
+            m.cpu.f = flags;
+            // Block instructions and DJNZ must not repeat: LDIR/CPIR count BC, the rest B.
+            m.cpu.set_bc(f[0] == 0xed && (f[1] & 0xc6) == 0x80 ? 0x0001 : 0x0101);
+            m.cpu.set_hl(0x8000);
+            m.cpu.set_ix(0x8100);
+            m.cpu.set_iy(0x8200);
+            const recomp::Insn in = recomp::decode(bytes, at);
+            if (in.odd) continue;
+            const bool taken = z80::cond(m.cpu, (f.back() >> 3) & 7);
+            const std::uint16_t sp0 = m.cpu.sp;
+            m.cpu.step();
+            const std::uint16_t next = std::uint16_t(at + in.len);
+            std::uint16_t want = next;
+            bool check = true;
+            switch (in.flow) {
+            case recomp::Flow::Jump:
+            case recomp::Flow::Call: want = in.target; break;
+            case recomp::Flow::CondJump:
+                if (in.op == 0x10) want = next;  // DJNZ with B = 1
+                else if (in.op == 0x18 || (in.op & 0xc7) == 0xc2) want = taken ? in.target : next;
+                else want = z80::cond(m.cpu, ((in.op >> 3) & 7) - 4) ? in.target : next;
+                break;
+            case recomp::Flow::CondCall: want = taken ? in.target : next; break;
+            case recomp::Flow::Indirect: want = in.pfx == 1 ? 0x8100 : in.pfx == 2 ? 0x8200 : 0x8000; break;
+            case recomp::Flow::Ret:
+            case recomp::Flow::CondRet: check = in.flow == recomp::Flow::CondRet && !taken; break;
+            default: break;
+            }
+            if (in.flow == recomp::Flow::Call && m.cpu.sp != std::uint16_t(sp0 - 2)) check = false, ++bad;
+            if (check && m.cpu.pc != want) {
+                if (bad < 10)
+                    std::printf("FAIL decode %02x %02x %02x %02x: len %d flow %d -> pc %04x, interpreter %04x\n", bytes[0],
+                                bytes[1], bytes[2], bytes[3], in.len, int(in.flow), want, m.cpu.pc);
+                ++bad;
+            }
+        }
+    }
+    CHECK(bad == 0);
+}
+
+// Code discovery on a tiny layout: a fixed ROM page and two banks behind one window.
+static void test_codemap() {
+    std::vector<std::uint8_t> rom(0x3000, 0x00);
+    // fixed 0000: JP 0x1000 (bank window) ; 0003: unreachable
+    const std::uint8_t fixed[] = {0xc3, 0x00, 0x10, 0x76};
+    std::copy(std::begin(fixed), std::end(fixed), rom.begin());
+    // bank A (rom 0x1000, preferred): 1000: CALL 0x0010 ; JR -5 (to 1000)
+    const std::uint8_t a[] = {0xcd, 0x10, 0x00, 0x18, 0xfb};
+    std::copy(std::begin(a), std::end(a), rom.begin() + 0x1000);
+    rom[0x10] = 0xc9;  // 0010: RET
+    recomp::CpuLayout l;
+    l.regions.push_back({rom.data(), std::uint32_t(rom.size())});
+    l.placements.push_back({0, 0x0000, 0x1000, 0x0000});
+    l.placements.push_back({0, 0x1000, 0x2000, 0x1000, true});
+    l.placements.push_back({0, 0x2000, 0x3000, 0x1000});
+    l.vectors = {0x0000};
+    recomp::CodeMap cm(l);
+    cm.add_vectors();
+    cm.discover();
+    CHECK(cm.contains({0, 0x0000}) && !cm.contains({0, 0x0003}));
+    CHECK(cm.contains({0, 0x1000}) && cm.contains({0, 0x1003}) && cm.contains({0, 0x0010}));
+    CHECK(!cm.contains({0, 0x2000}));  // the other bank is only found at run time
+    CHECK(cm.instruction_count() == 4);
+    recomp::CodeMap again(l);
+    again.load_entries(cm.save_entries() + "0:02000\nbad line\n9:00000\n");
+    again.discover();
+    CHECK(again.contains({0, 0x2000}) && again.contains({0, 0x1003}));
+    // key_at: the page table decides which bank the window shows.
+    const std::uint8_t* pages[256] = {};
+    pages[0x10] = rom.data() + 0x2000;
+    recomp::CodeKey k;
+    CHECK(l.key_at(pages, 0x1005, &k) && k.offset == 0x2005);
+    CHECK(!l.key_at(pages, 0x5000, &k));
+}
 
 // --- Embedded compiler: z80_sem.h compiled by TinyCC must match the interpreter ------
 static void test_tcc_semantics() {
@@ -600,6 +702,8 @@ int main(int argc, char** argv) {
     test_args();
     test_z80_next_is_io();
     test_z80_interrupts();
+    test_z80_decode();
+    test_codemap();
     test_tcc_semantics();
     test_eeprom();
     test_pit8254();

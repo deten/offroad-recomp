@@ -7,6 +7,7 @@
 #include "audio/mixer.h"
 #include "core/romset.h"
 #include "cpu/z80/z80.h"
+#include "recomp/codemap.h"
 #include "machine/leland/ay8910.h"
 #include "machine/leland/eeprom_93c46.h"
 #include "machine/leland/sound_board.h"
@@ -50,6 +51,12 @@ public:
     // Debug / test access. io_trace sees every master I/O access (port, value, write).
     void (*io_trace)(void* ctx, std::uint16_t pc, std::uint8_t port, std::uint8_t v, bool write) = nullptr;
     void* io_trace_ctx = nullptr;
+    // Where each CPU's code lives (0 = master, 1 = slave), for the recompiler.
+    recomp::CpuLayout code_layout(int cpu) const;
+    // Called before every instruction or interrupt the interpreter runs, when set.
+    void (*step_hook)(void* ctx, int cpu, const z80::Cpu& c) = nullptr;
+    void* step_hook_ctx = nullptr;
+
     const z80::Cpu& master() const { return master_; }
     const z80::Cpu& slave() const { return slave_; }
     int vpos() const { return line_; }

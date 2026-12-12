@@ -9,6 +9,9 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <set>
+#include <sstream>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -88,6 +91,45 @@ int main(int argc, char** argv) {
             f.write(tail, 5);
         };
     }
+    // OFFROAD_COVERAGE=<file>: how much of what runs code discovery finds. Entries from
+    // <file> are used if it exists; where execution enters code that was not found is
+    // recorded and written back, as the dispatcher will do.
+    struct Coverage {
+        recomp::CodeMap map[2];
+        std::uint64_t steps[2]{}, known[2]{}, rom_unknown[2]{}, other[2]{};
+        bool was_known[2]{true, true};
+        std::set<recomp::CodeKey> recorded[2];
+    };
+    std::unique_ptr<Coverage> cov;
+    const char* cov_file = std::getenv("OFFROAD_COVERAGE");
+    if (cov_file) {
+        cov.reset(new Coverage{{recomp::CodeMap(m.code_layout(0)), recomp::CodeMap(m.code_layout(1))}});
+        std::ifstream f(cov_file);
+        std::string text[2], line;
+        while (std::getline(f, line))
+            if (line.size() > 2) text[line[0] == 's' ? 1 : 0] += line.substr(2) + "\n";
+        for (int n = 0; n < 2; ++n) {
+            cov->map[n].add_vectors();
+            cov->map[n].load_entries(text[n]);
+            cov->map[n].discover();
+        }
+        m.step_hook_ctx = cov.get();
+        m.step_hook = [](void* ctx, int n, const z80::Cpu& c) {
+            auto& cv = *static_cast<Coverage*>(ctx);
+            if (c.halted || c.reset_line) return;
+            ++cv.steps[n];
+            recomp::CodeKey k;
+            bool known = true;
+            if (!cv.map[n].layout().key_at(c.bus->rd, c.pc, &k)) ++cv.other[n];
+            else if (cv.map[n].contains(k)) ++cv.known[n];
+            else {
+                ++cv.rom_unknown[n];
+                known = false;
+                if (cv.was_known[n]) cv.recorded[n].insert(k);
+            }
+            cv.was_known[n] = known;
+        };
+    }
     std::vector<float> audio;
     const auto t0 = std::chrono::steady_clock::now();
     for (int f = 0; f < frames; ++f) {
@@ -125,5 +167,23 @@ int main(int argc, char** argv) {
     std::printf("audio: %zu samples, peak %.3f, rms %.4f\n", audio.size(), peak,
                 audio.empty() ? 0.0 : std::sqrt(sum2 / double(audio.size())));
     write_wav(out / "audio.wav", audio, Machine::kAudioRate);
+    if (cov) {
+        std::string out_text;
+        for (int n = 0; n < 2; ++n) {
+            auto& cm = cov->map[n];
+            const double total = double(cov->steps[n]);
+            std::printf("%s: %zu entries, %zu instructions in %zu units; of %llu run: %.2f%% found, "
+                        "%.2f%% ROM not found, %.2f%% outside ROM; %zu new entries recorded\n",
+                        n ? "slave" : "master", cm.entries().size(), cm.instruction_count(), cm.units().size(),
+                        static_cast<unsigned long long>(cov->steps[n]), 100.0 * double(cov->known[n]) / total,
+                        100.0 * double(cov->rom_unknown[n]) / total, 100.0 * double(cov->other[n]) / total,
+                        cov->recorded[n].size());
+            for (const auto& k : cov->recorded[n]) cm.add_entry(k);
+            std::istringstream lines(cm.save_entries());
+            std::string line;
+            while (std::getline(lines, line)) out_text += (n ? "s " : "m ") + line + "\n";
+        }
+        std::ofstream(cov_file, std::ios::binary) << out_text;
+    }
     return 0;
 }
