@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+## [0.2.0-beta.1] - 2026-12-12
+
 - Project page at deten.github.io/offroad-recomp
 - RecompLauncher support: Easy Setup for your romset, a settings page, saves and logs
 - `--game` names the romset; logs move to a `logs` folder that keeps the last five runs

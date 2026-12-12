@@ -80,6 +80,10 @@ jobs:
       contents: write
       actions: write   # starts the pages workflow afterwards
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           path: packages
@@ -97,9 +101,15 @@ jobs:
 
           Run `offroad-recomp --game path/to/offroad.zip`, or install through RecompLauncher.
 
-          Pre-release builds are for testing: the game runs with sound, while the recompiler,
-          enhancements and achievements are still in progress.
+          Pre-release builds are for testing. Achievements, rumble and the full graphics menus
+          are still to come.
+
+          ## Changes
           NOTES
+          # This version's section of CHANGELOG.md (the tag without its "v").
+          awk -v ver="${TAG#v}" '
+            /^## \[/ { on = index($0, "[" ver "]") > 0; next }
+            on' CHANGELOG.md >> notes.md
           gh release create "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag $flags
       - name: Update the project page
         # A release made with this job's token starts no other workflow by itself, so start pages here.
