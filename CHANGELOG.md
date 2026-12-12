@@ -2,6 +2,10 @@
 
 Notable changes, newest first.
 
+## [Unreleased]
+
+- Left and Right move one place per tap in the game's own menus (initials, birthdate, country and the Speed Shop), repeating at a steady pace when held, instead of racing through the choices. Steering in races is unchanged
+
 ## [0.3.0-beta.1] - 2026-12-12
 
 - Game events read from the game's RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)

@@ -957,6 +957,10 @@ void App::tick() {
         input_.begin_frames(steps);
     }
     for (int i = 0; i < steps && !rewinding; ++i) {
+        // The game's own menus (initials, birthdate, country, Speed Shop, results) take
+        // steering as one cursor step per tap. Known from RAM on rev 4 only.
+        input_.set_menu_steering(offroad_ && romset_.version == GameVersion::Rev4 && !offroad_->attract_mode() &&
+                                 !watcher_.view().racing);
         MachineInputs in = input_.sample_frame();
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         if (nitro_frames_ > 0) { in.player[0].nitro = true; --nitro_frames_; }

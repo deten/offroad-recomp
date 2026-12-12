@@ -24,6 +24,17 @@ The headless runner does the recording: `OFFROAD_INPUTS` scripts the controls, `
 
 The game has an eighth track that hasn't come up yet; it shows as an unnamed race.
 
+## Menu cursor
+
+The initials, birthdate, country and Speed Shop screens all move one cursor with the steering spinner.
+
+| Address | Meaning | How it was confirmed |
+|---|---|---|
+| E166 | Spinner counts gathered toward the next cursor step (stored negated) | One read of 2, 4 or 8 counts leaves 254, 252 or 248 here and moves nothing |
+| E16E | Cursor position on the current screen (wraps at either end) | One read of 11 or more counts to the right moves it one place and clears E166; 10 or more to the left moves it back one. Up to 31 counts in one read still move it only one place |
+
+So the port sends 12 counts at once for each tap of an arrow key, D-pad or stick on these screens, repeating while held (`src/input/step_repeat.h`). Sending 6 counts a frame, as it does while racing, moved the cursor every two frames: four places for a short tap.
+
 ## Trucks
 
 Four records of 0x100 bytes from E100: red (player 1), yellow (player 2), blue (player 3), grey (Ironman). The HUD's columns are in the same order.

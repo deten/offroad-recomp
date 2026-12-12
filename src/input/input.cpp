@@ -251,8 +251,12 @@ MachineInputs Input::sample_frame() {
     // Keyboard drives player 1.
     const bool* k = SDL_GetKeyboardState(nullptr);
     auto& p1 = in.player[0];
-    if (k[SDL_SCANCODE_LEFT]) p1.dial_counts -= kDigitalCountsPerFrame * sensitivity_;
-    if (k[SDL_SCANCODE_RIGHT]) p1.dial_counts += kDigitalCountsPerFrame * sensitivity_;
+    const Uint64 now = SDL_GetTicksNS();
+    // Left/right held on the keyboard (player 1) and on each player's D-pad or stick.
+    int dir[3] = {int(k[SDL_SCANCODE_RIGHT]) - int(k[SDL_SCANCODE_LEFT]), 0, 0};
+    if (!menu_steering_) {
+        p1.dial_counts += float(dir[0]) * kDigitalCountsPerFrame * sensitivity_;
+    }
     if (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_Z]) p1.pedal = 255;
     if (k[SDL_SCANCODE_SPACE] || k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_X]) p1.nitro = true;
     in.coin[0] = k[SDL_SCANCODE_5];
@@ -266,9 +270,17 @@ MachineInputs Input::sample_frame() {
         auto& pl = in.player[i];
         SDL_Gamepad* g = pad.pad;
 
-        float dial = shape_stick(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX)) * kStickCountsPerFrame;
-        if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) dial -= kDigitalCountsPerFrame;
-        if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) dial += kDigitalCountsPerFrame;
+        float dial = 0.0f;
+        const Sint16 stick = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
+        const int dpad = int(SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) -
+                         int(SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+        if (menu_steering_) {
+            // Stick pushed past halfway, or the D-pad: one step per push.
+            const int s = stick > 16000 ? 1 : stick < -16000 ? -1 : 0;
+            if (dir[i] == 0) dir[i] = dpad != 0 ? dpad : s;
+        } else {
+            dial = shape_stick(stick) * kStickCountsPerFrame + float(dpad) * kDigitalCountsPerFrame;
+        }
         if (steer_mode_ == SteerMode::Gyro)
             dial += float(pad.share_roll) * kGyroCountsPerRadian * (invert_gyro_ ? 1.0f : -1.0f);
         if (steer_mode_ == SteerMode::Trackpad)
@@ -280,6 +292,11 @@ MachineInputs Input::sample_frame() {
         in.coin[i] = in.coin[i] || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK);
     }
 
+    if (menu_steering_) {
+        for (int p = 0; p < 3; ++p) in.player[p].dial_counts += menu_step_[p].update(dir[p], now);
+    } else {
+        for (auto& s : menu_step_) s.update(0, now);
+    }
     for (auto& pl : in.player) pl.dial_counts = std::clamp(pl.dial_counts, -kDialMaxPerFrame, kDialMaxPerFrame);
     return in;
 }

@@ -33,6 +33,7 @@
 #include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
 #include "present/image_ops.h"
+#include "input/step_repeat.h"
 
 using namespace offroad;
 
@@ -190,6 +191,30 @@ static void test_settings_roundtrip() {
     Settings c;
     CHECK(load_settings(file, &c) && c.enhanced.filter == FilterMode::Smooth);
     std::filesystem::remove(file);
+}
+
+static void test_step_repeat() {
+    StepRepeat r;
+    const std::uint64_t ms = 1'000'000;
+    constexpr float step = StepRepeat::kCountsPerStep;
+    CHECK(r.update(0, 0) == 0);
+    CHECK(r.update(1, 10 * ms) == step);   // a tap: one step
+    CHECK(r.update(1, 26 * ms) == 0);      // still held, a frame later
+    CHECK(r.update(1, 300 * ms) == 0);     // a slightly long tap: still one step
+    CHECK(r.update(0, 316 * ms) == 0);
+    CHECK(r.update(-1, 400 * ms) == -step);  // the other way
+    CHECK(r.update(0, 416 * ms) == 0);
+    // Held: one step, then after the delay one per repeat interval.
+    int steps = 0;
+    for (std::uint64_t t = 1000 * ms; t < 2000 * ms; t += 16 * ms) steps += r.update(1, t) != 0 ? 1 : 0;
+    CHECK(steps == 1 + 1 + (1000 - 400 - 1) / 150);  // first press, first repeat at 400 ms, then every 150 ms
+    // Changing direction while held steps at once.
+    CHECK(r.update(-1, 2000 * ms) == -step);
+    // A long stall (window dragged, breakpoint) gives one step, not a burst.
+    CHECK(r.update(-1, 9000 * ms) == -step);
+    CHECK(r.update(-1, 9016 * ms) == 0);
+    // The step must move the game's cursor exactly once: 11 right, 10 left (docs/ram-map.md).
+    static_assert(StepRepeat::kCountsPerStep >= 11 && StepRepeat::kCountsPerStep <= 31);
 }
 
 static void test_image_ops() {
@@ -1132,6 +1157,7 @@ int main(int argc, char** argv) {
     test_machine_runs();
     test_settings_roundtrip();
     test_image_ops();
+    test_step_repeat();
     test_z80_timing();
     test_args();
     test_z80_next_is_io();

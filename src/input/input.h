@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "core/config.h"
+#include "input/step_repeat.h"
 #include "machine/machine.h"
 
 namespace offroad {
@@ -73,6 +74,10 @@ public:
 
     // Seats: pad n plays player n+1. Swap a player's pad with the next or previous seat's.
     void swap_seats(int player, int dir);
+
+    // On the game's own menu screens, arrow keys, D-pad and stick move its cursor one place
+    // per tap (repeating when held) instead of spinning the steering continuously.
+    void set_menu_steering(bool on) { menu_steering_ = on; }
     // The next controller to press a button takes this seat (-1: cancel). That press does
     // nothing else.
     void claim_seat(int player) { claiming_ = player; }
@@ -91,6 +96,8 @@ private:
 
     std::vector<PadInfo> pads_;  // index = player (first 3 pads play)
     int claiming_ = -1;
+    bool menu_steering_ = false;
+    StepRepeat menu_step_[3];
     SDL_JoystickID last_pad_ = 0;  // 0: the keyboard was used last
     SteerMode steer_mode_ = SteerMode::Stick;
     float sensitivity_ = 1.0f;
