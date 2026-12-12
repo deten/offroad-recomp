@@ -1,16 +1,375 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
+  "name": "Offroad Recomp",
   "repo": "deten/offroad-recomp",
   "inputs": [
     {
-      "id": "romset",
-      "label": "Your Super Off-Road arcade romset: MAME 'offroad' (rev 4), as offroad.zip.",
-      "formats": [{ "type": "file" }]
+      "id": "game",
+      "label": "Your Super Off-Road arcade romset: MAME set 'offroad' (rev 4), as offroad.zip.",
+      "help": "Pick the zip as MAME keeps it, or its unzipped folder. The game checks all 24 files when it starts.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "zip"
+          ]
+        },
+        {
+          "type": "folder"
+        }
+      ]
     }
   ],
   "start": {
-    "program": ["offroad-recomp.exe", "offroad-recomp"],
-    "args": ["--romset", "{input:romset}", "--data", "{data}"]
+    "program": [
+      "offroad-recomp.exe",
+      "offroad-recomp"
+    ],
+    "args": [
+      "--game={input:game}",
+      "--data={data}"
+    ]
+  },
+  "saves": [
+    "{data}/eeprom.bin",
+    "{data}/battery.bin"
+  ],
+  "config": [
+    {
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/config.ini"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "Advanced",
+      "advanced": true
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Window Mode",
+      "group": "Display",
+      "help": "Big Picture mode always starts full screen. F11 or Alt+Enter switches while playing.",
+      "choices": [
+        {
+          "label": "Windowed",
+          "set": {
+            "fullscreen": "0"
+          }
+        },
+        {
+          "label": "Full Screen",
+          "set": {
+            "fullscreen": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "fullscreen": "0"
+      }
+    },
+    {
+      "id": "vsync",
+      "label": "V-Sync",
+      "help": "Waits for the screen to avoid tearing. The game's speed doesn't depend on it.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "vsync": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "vsync": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "vsync": "1"
+      }
+    },
+    {
+      "id": "view",
+      "label": "Starting View",
+      "group": "Display",
+      "help": "Original View shows the game exactly as the arcade did. F1 or L1 switches while playing.",
+      "choices": [
+        {
+          "label": "Enhanced",
+          "set": {
+            "view": "enhanced"
+          }
+        },
+        {
+          "label": "Original",
+          "set": {
+            "view": "original"
+          }
+        }
+      ],
+      "defaults": {
+        "view": "enhanced"
+      }
+    },
+    {
+      "id": "scale",
+      "label": "Scaling",
+      "group": "Enhanced View",
+      "help": "Fit fills the screen at the arcade's 4:3 shape. Integer keeps every pixel the same size, with borders.",
+      "choices": [
+        {
+          "label": "Fit 4:3",
+          "set": {
+            "enhanced.scale": "fit"
+          }
+        },
+        {
+          "label": "Integer",
+          "set": {
+            "enhanced.scale": "integer"
+          }
+        },
+        {
+          "label": "Stretch",
+          "set": {
+            "enhanced.scale": "stretch"
+          }
+        }
+      ],
+      "defaults": {
+        "enhanced.scale": "fit"
+      }
+    },
+    {
+      "id": "scanlines",
+      "label": "Scanlines",
+      "group": "Enhanced View",
+      "help": "Dark lines between rows, like an arcade monitor. 0 turns them off.",
+      "slider": {
+        "key": "enhanced.scanlines",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "enhanced.scanlines": "35"
+      }
+    },
+    {
+      "id": "frame_blend",
+      "label": "Frame Blending",
+      "help": "Smoother motion on 60 Hz screens, with about one frame of extra delay.",
+      "group": "Enhanced View",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "enhanced.frame_blend": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "enhanced.frame_blend": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "enhanced.frame_blend": "0"
+      }
+    },
+    {
+      "id": "filter",
+      "label": "Pixel Filter",
+      "group": "Enhanced View",
+      "choices": [
+        {
+          "label": "Sharp",
+          "set": {
+            "enhanced.linear_filter": "0"
+          }
+        },
+        {
+          "label": "Smooth",
+          "set": {
+            "enhanced.linear_filter": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "enhanced.linear_filter": "0"
+      }
+    },
+    {
+      "id": "speed",
+      "label": "Game Speed",
+      "group": "Gameplay",
+      "help": "The arcade runs at 65.96 frames a second on any screen. Locking to 60 slows the game by 9% to match a 60 Hz screen exactly.",
+      "choices": [
+        {
+          "label": "Arcade (65.96 Hz)",
+          "set": {
+            "speed_percent": "100"
+          }
+        },
+        {
+          "label": "Locked to 60 Hz",
+          "set": {
+            "speed_percent": "90.9702"
+          }
+        },
+        {
+          "label": "Half Speed",
+          "set": {
+            "speed_percent": "50"
+          }
+        }
+      ],
+      "defaults": {
+        "speed_percent": "100"
+      }
+    },
+    {
+      "id": "steer_mode",
+      "label": "Steering",
+      "group": "Controls",
+      "help": "The arcade has a spinning wheel. Gyro and trackpad need a controller that has them, like the Steam Controller. R1 or F4 switches while playing.",
+      "choices": [
+        {
+          "label": "Stick",
+          "set": {
+            "steer.mode": "stick"
+          }
+        },
+        {
+          "label": "Gyro",
+          "set": {
+            "steer.mode": "gyro"
+          }
+        },
+        {
+          "label": "Trackpad",
+          "set": {
+            "steer.mode": "trackpad"
+          }
+        }
+      ],
+      "defaults": {
+        "steer.mode": "stick"
+      }
+    },
+    {
+      "id": "steer_sens",
+      "label": "Steering Sensitivity",
+      "group": "Controls",
+      "slider": {
+        "key": "steer.sensitivity",
+        "min": 10,
+        "max": 400,
+        "step": 10,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "steer.sensitivity": "100"
+      }
+    },
+    {
+      "id": "steer_invert",
+      "label": "Invert Gyro",
+      "help": "Reverses which way tilting steers.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "steer.invert": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "steer.invert": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "steer.invert": "0"
+      }
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "group": "Audio",
+      "slider": {
+        "key": "audio.volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "audio.volume": "80"
+      }
+    },
+    {
+      "id": "show_hud",
+      "label": "Stats Overlay",
+      "help": "Frame rate and timing on screen. F2 switches while playing.",
+      "group": "Advanced",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "show_hud": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "show_hud": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "show_hud": "0"
+      }
+    }
+  ],
+  "folders": {
+    "logs": [
+      {
+        "path": "{data}/logs"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "logs",
+      "label": "Open Logs Folder",
+      "open": "logs"
+    }
+  ],
+  "exit_codes": {
+    "1": "The game couldn't open its window or graphics. Update your graphics driver and try again; the log has the details.",
+    "2": "The game was started with an option it doesn't know. Check the launch options on the game's page."
+  },
+  "system": {
+    "windows": {
+      "version": "10"
+    },
+    "linux": {
+      "glibc": "2.39"
+    }
   }
 }
