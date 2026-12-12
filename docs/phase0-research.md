@@ -384,6 +384,17 @@ Purely visual or audio enhancements (shaders, scaling, mixer) stay Ranked. The *
 - Assists such as auto-gas (Casual).
 - Pause menu that freezes the emulated machine, so pausing works even though the arcade game itself can't pause.
 
+### 8.6 Home menu: Exit and Options
+The arcade game has no menu of its own. Its "home" is the attract loop: title, hints, high scores and the demo race. We add one that looks like part of the game.
+
+- **Where:** while the attract loop runs with no credits in, two buttons sit on the title screen: **Options** and **Exit**. They are drawn with the game's own font and palette, read from the player's romset at runtime, so nothing from the game ships. Inserting a coin or pressing Start hides them and the game carries on as normal.
+- **Navigation:** d-pad or stick with A / B on controllers, arrows with Enter / Esc on keyboard, or the mouse.
+- **Exit** saves high scores and settings, then closes the program. That returns the player to RecompLauncher, or to whatever started the game (Steam in Gaming Mode, a desktop shortcut). It asks for confirmation first.
+- **Options** pauses the emulated machine and opens the options menu. The settings on F-keys today move into it first: view, scaling, scanlines, frame blending, vsync, game speed, volume, steering mode and the controller test. Every later feature adds its own page here: graphics and audio (§8.1–8.2), controls (§8.3), gameplay and cheats (§8.4), achievements (§7). The F-keys stay as shortcuts.
+- **During a race:** the same menu is reachable from a pause menu (Esc, or the controller's Menu button) with Resume, Options and Exit. The controller test moves off the Menu button into Options.
+- **Original View** (F1 / L1) hides our overlays but never blocks the menu: the menu always draws on top.
+- Phase 3 builds the menu, the pause menu and the title-screen buttons, detecting the attract loop from its credit and game-state bytes. Phase 4's RAM map confirms those bytes, and phase 5 fills in the full graphics and audio pages.
+
 ### 8.5 Longer-term (post-1.0)
 - **Mod support:** the recompiled functions give hook points (RecompLauncher's manifest has a `mods` field).
 - **Online multiplayer:** rollback netplay is feasible because the runtime is deterministic and supports save states.
@@ -427,7 +438,7 @@ How it works:
 | 0 | This research doc | §7–9 defined |
 | 1 | Skeleton: CMake + SDL3, romset verifier, `{data}` handling, Windows/Linux CI, gyro/trackpad prototype | Fixed-timestep simulation clock decoupled from display FPS; presentation-layer architecture (original frame → passes); Original/Enhanced switch on F1 / L1 — all from day one |
 | 2 | Interpreter build reaches attract mode and gameplay; MAME frame-by-frame comparison | Basic integer scaling and the Original View button working |
-| 3 | Static recompiler + interpreter fallback, verified against the interpreter | Save states (also enable run-ahead and rewind) |
+| 3 | Static recompiler + interpreter fallback, verified against the interpreter | Save states (also enable run-ahead and rewind). Home menu: **Exit** and **Options** buttons on the title screen, pause menu, Options menu holding today's F-key settings (§8.6) |
 | 4 | Game research: RAM map, events, audio channel roles | RAM watcher, event list, rumble triggers, Recomp Achievements integration + drafting the list for review, leaderboards, rich presence, mixer sliders |
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
