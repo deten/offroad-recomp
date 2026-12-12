@@ -1,0 +1,28 @@
+kind	area	feature	status	note
+game	Machine	Romset check: all 24 files of MAME set offroad (rev 4)	works	A report names any missing or wrong file.
+game	Machine	Main board: both Z80 CPUs, video, EEPROM, battery RAM	works	The two CPUs run in exact instruction order.
+game	Machine	Sound board: 80186, timers, DACs and the AY-8910	works	Audio output is byte-identical on Windows and Linux.
+game	Play	Title screen, racing hints, high scores and the demo race	works	
+game	Play	Coin, start and initials entry	works	
+game	Play	Speed Shop upgrades	partial	Reached; buying upgrades not yet played through.
+game	Play	A full race driven by a player	not yet	Phase 3 ends with a scripted full race and a hands-on playtest.
+game	Play	Three players at once	not yet	Wired up for three controllers; not yet raced.
+game	Play	High scores kept between sessions	works	EEPROM and battery RAM are saved to your data folder.
+game	Recompiler	Static recompilation of the game code	not yet	Phase 3, in progress: translated to C on your PC, checked against the interpreter.
+port	Display	Arcade speed (65.96 Hz) on any display	available	60 Hz, 144 Hz and variable refresh all play at the same speed.
+port	Display	Original View button (F1 or L1)	available	Switches instantly between the arcade picture and the enhanced one.
+port	Display	Enhanced view: fit 4:3, integer or stretch, scanlines, frame blending, smooth filter	available	
+port	Display	Game speed: arcade, locked to 60 Hz, half	available	
+port	Controls	Controllers through SDL3, up to three players	available	
+port	Controls	Gyro and trackpad steering for the Steam Controller	available	Prototype; tuning comes in phase 5.
+port	Launcher	RecompLauncher Easy Setup, settings page and saves	available	
+port	Launcher	Windows and Linux builds	available	
+port	Play	Save states, rewind and run-ahead	planned	Phase 3
+port	Play	Home menu with Options and Exit, and a pause menu	planned	Phase 3
+port	Play	Recomp Achievements, leaderboards and rich presence	planned	Phase 4
+port	Play	Track-Pak and rev 3 romsets, with a version picker	planned	Phase 4
+port	Controls	Rumble on crashes, nitro and landings	planned	Phase 4
+port	Display	CRT shaders and full graphics and audio menus	planned	Phase 5
+port	Controls	Mouse steering and full remapping	planned	Phase 5
+port	Launcher	AppImage and a build for older Linux systems	planned	Phase 6
+port	Play	The SNES version as a third base	planned	Phase 7

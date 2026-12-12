@@ -450,7 +450,7 @@ How it works:
 
 | Phase | Deliverable | Achievements and enhancement work in this phase |
 |---|---|---|
-| 0 | This research doc | §7–9 defined |
+| 0 | This research doc | Achievements, enhancements and the Original View button defined (§7–9) |
 | 1 | Skeleton: CMake + SDL3, romset verifier, `{data}` handling, Windows/Linux CI, gyro/trackpad prototype | Fixed-timestep simulation clock decoupled from display FPS; presentation-layer architecture (original frame → passes); Original/Enhanced switch on F1 / L1 — all from day one |
 | 2 | Interpreter build reaches attract mode and gameplay; MAME frame-by-frame comparison | Basic integer scaling and the Original View button working |
 | 3 | Static recompiler + interpreter fallback, verified against the interpreter | Save states (also enable run-ahead and rewind). Home menu: **Exit** and **Options** buttons on the title screen, pause menu, Options menu holding today's F-key settings (§8.5). **Exit test:** a full race driven by scripted inputs, recompiled vs interpreter identical; then a hands-on playtest |
