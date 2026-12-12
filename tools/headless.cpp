@@ -95,6 +95,14 @@ int main(int argc, char** argv) {
             f.write(tail, 5);
         };
     }
+    // OFFROAD_ROMDUMP=<prefix>: write the master and slave program ROM regions as loaded
+    // (<prefix>.master, <prefix>.slave), for reading the game's code. Stays on your PC.
+    if (const char* d = std::getenv("OFFROAD_ROMDUMP")) {
+        std::ofstream(std::string(d) + ".master", std::ios::binary)
+            .write(reinterpret_cast<const char*>(m.master_rom().data()), std::streamsize(m.master_rom().size()));
+        std::ofstream(std::string(d) + ".slave", std::ios::binary)
+            .write(reinterpret_cast<const char*>(m.slave_rom().data()), std::streamsize(m.slave_rom().size()));
+    }
     // OFFROAD_RAMDUMP=<file>: master then slave RAM (4 KB each) after every frame.
     std::ofstream ram_dump;
     if (const char* d = std::getenv("OFFROAD_RAMDUMP")) ram_dump.open(d, std::ios::binary);

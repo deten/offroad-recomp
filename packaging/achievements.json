@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "game": "offroad-recomp",
+  "source": "events",
+  "versions": ">=0.3.0",
+  "achievements": [
+    {"id": 1, "title": "Green Flag", "description": "Finish your first race.", "points": 5, "type": "progression", "event": "race_finished"},
+    {"id": 2, "title": "Top Step", "description": "Win a race.", "points": 10, "type": "win", "event": "race_won"},
+    {"id": 3, "title": "No Boost Needed", "description": "Win a race without using a single nitro.", "points": 25, "event": "race_won_no_nitro"},
+    {"id": 4, "title": "Bragging Rights", "description": "Win a race against another player.", "points": 10, "event": "race_won_multiplayer", "bonus": true},
+    {"id": 5, "title": "Full Cabinet", "description": "Win a race with all three seats filled.", "points": 25, "event": "race_won_three_players", "bonus": true},
+    {"id": 6, "title": "Fandango Victor", "description": "Win on Fandango.", "points": 10, "event": "race_won_fandango"},
+    {"id": 7, "title": "Huevos Grande Victor", "description": "Win on Huevos Grande.", "points": 10, "event": "race_won_huevos_grande"},
+    {"id": 8, "title": "Sidewinder Victor", "description": "Win on Sidewinder.", "points": 10, "event": "race_won_sidewinder"},
+    {"id": 9, "title": "Big Dukes Victor", "description": "Win on Big Dukes.", "points": 10, "event": "race_won_big_dukes"},
+    {"id": 10, "title": "Blaster Victor", "description": "Win on Blaster.", "points": 10, "event": "race_won_blaster"},
+    {"id": 11, "title": "Hurricane Gulch Victor", "description": "Win on Hurricane Gulch.", "points": 10, "event": "race_won_hurricane_gulch"},
+    {"id": 12, "title": "Cliffhanger Victor", "description": "Win on Cliffhanger.", "points": 25, "event": "race_won_cliffhanger"}
+  ],
+  "leaderboards": [
+    {"id": 1, "title": "Prize Money", "description": "Your money after a race, in dollars.", "format": "score"}
+  ]
+}

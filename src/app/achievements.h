@@ -1,7 +1,8 @@
 #pragma once
 // Recomp Achievements: named events, leaderboards, rich presence and Casual marking, as
-// RecompLauncher's achievements library takes them (docs/achievements.md has the event list).
-// Until the library is part of the build, calls are logged and go nowhere.
+// RecompLauncher's achievements library (third_party/rl-achievements) takes them.
+// docs/achievements.md has the event list.
+#include <cstdint>
 #include <string>
 
 namespace offroad {
@@ -9,6 +10,7 @@ namespace offroad {
 class Achievements {
 public:
     void start(const char* version);
+    void stop();
     void frame();
     void event(const std::string& name);
     void lboard(int board, int value);
@@ -18,11 +20,13 @@ public:
     void save_loaded();
 
     bool casual_marked() const { return casual_; }
+    bool connected() const;
     const std::string& presence_text() const { return presence_; }
 
 private:
     std::string presence_;
     bool casual_ = false;
+    bool started_ = false;
 };
 
 } // namespace offroad

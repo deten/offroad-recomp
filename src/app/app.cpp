@@ -49,6 +49,7 @@ constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 App::App() = default;
 
 App::~App() {
+    ach_.stop();
     stop_recompile();
     save_codemap();
     if (machine_) machine_->save_nvram(data_dir_);
@@ -562,16 +563,20 @@ void App::on_game_event(const leland::GameEvent& e) {
     switch (e.kind) {
         case K::RaceStart:
             race_track_ = e.value;
-            ach_.event("race_start");
+            SDL_Log("Race start: %s", leland::track_name(e.value) ? leland::track_name(e.value) : "unknown track");
             break;
         case K::Lap:
-            input_.rumble(e.truck, 0.25f, 0.4f, 120);
-            ach_.event("lap_completed");
+            input_.rumble(e.truck, 0.0f, 0.18f, 70);  // a small buzz
             break;
         case K::Nitro:
             input_.rumble(e.truck, 0.8f, 0.5f, 450);
-            ach_.event("nitro_used");
             break;
+        case K::Landing: {
+            // Harder landings rumble harder: from the game's own thud threshold (64) up.
+            const float k = std::clamp(float(e.value - 40) / 100.0f, 0.3f, 1.0f);
+            input_.rumble(e.truck, k, k * 0.6f, 160 + int(k * 120));
+            break;
+        }
         case K::RaceResult: {
             const auto& v = watcher_.view();
             ach_.event("race_finished");

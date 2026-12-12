@@ -18,6 +18,21 @@ source, the exact upstream commit and the build file are in this project's repos
 under `third_party/tinycc`. You may replace the library with your own build of it; if it
 is missing, the game uses its interpreter instead.
 
+## Recomp Achievements (rl-achievements 1.2.0)
+Recomp Achievements License 1.0 (`LICENSE-RecompAchievements.txt`). Copyright (c) 2026 Ripalda.
+https://github.com/elripalda/RecompAchievements
+
+Built into the game to send achievement events, leaderboard entries and rich presence to
+RecompLauncher. Started any other way, it does nothing. Its source (tag v1.2.0, commit
+89f4c47bbf52bdb0e786273b970b51e8d3a5c075) is under `third_party/rl-achievements`.
+
+It includes:
+
+- **rcheevos**: MIT License (`LICENSE-rcheevos.txt`). Copyright (c) 2018 RetroAchievements.org.
+  https://github.com/RetroAchievements/rcheevos
+- **cJSON**: MIT License (`LICENSE-cJSON.txt`). Copyright (c) 2009-2017 Dave Gamble and cJSON contributors.
+  https://github.com/DaveGamble/cJSON
+
 ## MAME
 Parts of this program are adapted from MAME (https://github.com/mamedev/mame), BSD-3-Clause:
 

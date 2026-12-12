@@ -45,6 +45,8 @@ FetchContent_MakeAvailable(SDL3 miniz)
 
 # --- TinyCC (shared, loaded at run time) ------------------------------------------
 add_subdirectory(third_party/tinycc)
+# RecompLauncher's achievements library; its own tests and samples stay off.
+add_subdirectory(third_party/rl-achievements/sdk EXCLUDE_FROM_ALL)
 
 # --- Core library: everything except the window/main loop, so tests can link it
 add_library(offroad_core STATIC
@@ -100,7 +102,7 @@ add_executable(offroad-recomp
     src/present/presenter.cpp
     src/ui/overlay.cpp
 )
-target_link_libraries(offroad-recomp PRIVATE offroad_core)
+target_link_libraries(offroad-recomp PRIVATE offroad_core rl_achievements)
 add_dependencies(offroad-recomp tcc)
 if(WIN32)
     set_target_properties(offroad-recomp PROPERTIES WIN32_EXECUTABLE TRUE)
@@ -110,6 +112,9 @@ endif()
 install(TARGETS offroad-recomp RUNTIME DESTINATION .)
 install(TARGETS tcc RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES third_party/tinycc/COPYING DESTINATION . RENAME LICENSE-TinyCC.txt)
+install(FILES third_party/rl-achievements/LICENSE DESTINATION . RENAME LICENSE-RecompAchievements.txt)
+install(FILES third_party/rl-achievements/sdk/third_party/rcheevos/LICENSE DESTINATION . RENAME LICENSE-rcheevos.txt)
+install(FILES third_party/rl-achievements/sdk/third_party/cjson/LICENSE DESTINATION . RENAME LICENSE-cJSON.txt)
 install(FILES packaging/recomplauncher.json THIRD_PARTY_NOTICES.md README.md DESTINATION .)
 
 # --- Tests -------------------------------------------------------------------------

@@ -5,9 +5,9 @@ Notable changes, newest first.
 ## [Unreleased]
 
 - Game events read from the game's RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)
-- Rumble on nitro, laps and wins, with a strength setting
+- Rumble on nitro, jump landings (harder landings rumble harder), laps (a short buzz) and wins, with a strength setting
 - Rich presence text (track, lap and place), shown in the stats overlay
-- A draft Recomp Achievements list for review (docs/achievements.md)
+- Recomp Achievements: the library is built in, sending events, a prize-money leaderboard and rich presence to RecompLauncher; the list (docs/achievements.md, packaging/achievements.json) is a draft for review
 
 ## [0.2.0-beta.1] - 2026-12-12
 

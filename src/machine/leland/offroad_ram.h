@@ -16,6 +16,7 @@ constexpr int kTrackA = 0x00e, kTrackB = 0x010;  // per-track values while racin
 constexpr int kTrucks = 4;                    // red, yellow, blue (players 1-3), grey (Ironman)
 constexpr int truck(int t) { return 0x100 + 0x100 * t; }
 // Fields of a truck's record.
+constexpr int kVerticalSpeed = 0x34;  // 16-bit signed; negative while falling
 constexpr int kNitro = 0x68;     // nitros left
 constexpr int kMoney = 0x72;     // 16-bit, in thousands of dollars
 constexpr int kPlace = 0x74;     // finishing place, 1-4, set when the race ends; 0 while racing
@@ -23,11 +24,14 @@ constexpr int kHuman = 0x76;     // 1 when a player drives this truck (during a 
 constexpr int kLaps = 0x86;      // laps completed
 constexpr int kPosition = 0x8f;  // place in the running order, 0 = leading
 constexpr int kLapsPerRace = 4;
+// The game plays its landing thud when a truck comes down faster than this.
+constexpr int kHardLanding = -64;
 } // namespace ram
 
 struct TruckView {
     bool human = false;
     int laps = 0, position = 0, place = 0, nitro = 0, money = 0;
+    int vertical_speed = 0;
 };
 
 struct GameView {
@@ -47,6 +51,7 @@ enum class GameEventKind {
     Lap,         // a player's truck completed a lap; value: laps completed
     Nitro,       // a player used a nitro; value: nitros left
     RaceResult,  // a player's finishing place when the race ends; value: 1-4
+    Landing,     // a player's truck landed hard; value: speed it came down at (64 and up)
 };
 
 struct GameEvent {

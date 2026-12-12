@@ -73,6 +73,8 @@ public:
     const std::uint8_t* vram() const { return vram_.data(); }
     const std::uint8_t* master_ram() const { return master_ram_.data(); }
     const std::uint8_t* slave_ram() const { return slave_ram_.data(); }
+    const std::vector<std::uint8_t>& master_rom() const { return master_rom_; }  // for research tools
+    const std::vector<std::uint8_t>& slave_rom() const { return slave_rom_; }
     const std::uint8_t* palette_ram() const { return palette_ram_.data(); }
     std::uint16_t xscroll() const { return xscroll_; }
     std::uint16_t yscroll() const { return yscroll_; }

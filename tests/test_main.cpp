@@ -852,6 +852,20 @@ static void test_game_watcher() {
     CHECK(ev[1].kind == leland::GameEventKind::Nitro && ev[1].value == 19 && w.nitros_used(0) == 1);
     CHECK(leland::presence_text(w.view()) == "Huevos Grande, lap 2 of 4, 1st place");
     ev.clear();
+    // A hard landing: falling at -100, then bouncing at +30.
+    auto set_vz = [&](int v) { m[R::truck(0) + R::kVerticalSpeed] = std::uint8_t(v & 0xff); m[R::truck(0) + R::kVerticalSpeed + 1] = std::uint8_t((v >> 8) & 0xff); };
+    set_vz(-100);
+    w.update(m.data(), ev);
+    CHECK(ev.empty());
+    set_vz(30);
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 1 && ev[0].kind == leland::GameEventKind::Landing && ev[0].value == 100);
+    ev.clear();
+    set_vz(-40);  // a small bump: no event
+    w.update(m.data(), ev);
+    set_vz(20);
+    w.update(m.data(), ev);
+    CHECK(ev.empty());
     m[R::truck(0) + R::kPlace] = 2;
     set_racing(false);
     w.update(m.data(), ev);
@@ -872,7 +886,7 @@ static void test_game_watcher() {
 }
 
 // The game events over a scripted race with the real game: start on Fandango, three
-// nitros, one lap (gas held, steering untouched), fourth place.
+// nitros, one lap (gas held, steering untouched), hard landings, fourth place.
 static bool game_events_check(const Romset& r) {
     leland::OffroadMachine m(r);
     leland::GameWatcher w;
@@ -887,10 +901,16 @@ static bool game_events_check(const Romset& r) {
         w.update(m.master_ram(), ev);
     }
     std::string got;
-    for (const auto& e : ev) got += std::to_string(int(e.kind)) + ":" + std::to_string(e.truck) + ":" + std::to_string(e.value) + " ";
+    int landings = 0;
+    for (const auto& e : ev) {
+        if (e.kind == leland::GameEventKind::Landing) { ++landings; continue; }
+        got += std::to_string(int(e.kind)) + ":" + std::to_string(e.truck) + ":" + std::to_string(e.value) + " ";
+    }
     const std::string want = "0:-1:0 2:0:19 2:0:18 2:0:17 1:0:1 3:0:4 ";
-    std::printf("Game events (race start, nitros, result): %s\n", got == want ? "as expected" : ("DIFFERENT: " + got).c_str());
-    return got == want;
+    const bool ok = got == want && landings >= 3;
+    std::printf("Game events (race start, nitros, a lap, %d landings, result): %s\n", landings,
+                ok ? "as expected" : ("DIFFERENT: " + got).c_str());
+    return ok;
 }
 
 // The runtime path with no game files: a blank romset (all NOPs, with the scanline

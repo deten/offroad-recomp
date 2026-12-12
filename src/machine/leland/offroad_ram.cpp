@@ -42,6 +42,7 @@ GameView GameView::read(const std::uint8_t* m) {
         tv.place = r[ram::kPlace];
         tv.nitro = r[ram::kNitro];
         tv.money = r[ram::kMoney] | (r[ram::kMoney + 1] << 8);
+        tv.vertical_speed = std::int16_t(r[ram::kVerticalSpeed] | (r[ram::kVerticalSpeed + 1] << 8));
     }
     return v;
 }
@@ -67,6 +68,9 @@ void GameWatcher::update(const std::uint8_t* master_ram, std::vector<GameEvent>&
             out.push_back({GameEventKind::Nitro, t, b.nitro});
         }
         if (a.place == 0 && b.place >= 1 && b.place <= 4) out.push_back({GameEventKind::RaceResult, t, b.place});
+        // Coming down hard, then bouncing back: the moment the game plays its landing thud.
+        if (now_.racing && a.vertical_speed <= ram::kHardLanding && b.vertical_speed > a.vertical_speed + 32)
+            out.push_back({GameEventKind::Landing, t, -a.vertical_speed});
     }
 }
 

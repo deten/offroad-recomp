@@ -2,7 +2,7 @@
 
 What the game keeps in the master Z80's RAM (0xE000–0xEFFF), as far as the port uses it. Every field was found by recording RAM over scripted sessions and comparing it with what the screen showed at the same frames: coin and start, gas held, nitro pressed at known frames, a second player, continues, and an hour of attract mode. The code is in `src/machine/leland/offroad_ram.*`, and `offroad_tests --romset` checks the events over a scripted race.
 
-The headless runner does the recording: `OFFROAD_INPUTS` scripts the controls, `OFFROAD_RAMDUMP` writes both CPUs' RAM after every frame, `OFFROAD_WATCH` prints changes of chosen bytes and `OFFROAD_SOUNDCMDS` logs the commands sent to the sound board.
+The headless runner does the recording: `OFFROAD_INPUTS` scripts the controls, `OFFROAD_RAMDUMP` writes both CPUs' RAM after every frame, `OFFROAD_WATCH` prints changes of chosen bytes and `OFFROAD_SOUNDCMDS` logs the commands sent to the sound board. `OFFROAD_ROMDUMP` writes the program ROMs as the machine maps them, for reading the code around a sound command.
 
 ## Game state
 
@@ -31,13 +31,14 @@ Four records of 0x100 bytes from E100: red (player 1), yellow (player 2), blue (
 | Offset | Meaning | How it was confirmed |
 |---|---|---|
 | +68 | Nitros left | Player 1's steps 20 → 19 → 18 → 17 on the frames the HUD does, after nitro presses; carries over between races and goes up when one is bought |
-| +72–73 | Money, in thousands of dollars (16-bit) | 0 → 70 at the end of a race won "$70,000", → 120 with the $50,000 continue bonus, → 110 after buying a nitro; passes 255 over long sessions |
+| +72–73 | Money, in thousands of dollars (16-bit) | 0 → 70 at the end of a race that paid "$70,000", → 120 with the $50,000 continue bonus, → 110 after buying a nitro; passes 255 over long sessions |
 | +74 | Finishing place, 1–4, set for all trucks when the race ends; 0 while racing | Matches the results screen (player 4th, Ironman 1st) |
 | +76 | 1 when a player drives the truck (during a race) | Red only in one-player games, red and yellow in two-player games, none in demo races |
 | +77 | 1 when that player has pressed a button to join | 0 for a player who put a coin in but never pressed nitro |
 | +86 | Laps completed | Steps at the moment of the lap sound for each truck; the winner reaches 4 |
 | +8F | Running order, 0 = leading | Always a permutation of 0–3 across the four trucks; ends matching +74 − 1 |
 | +09 | Truck number, 0–3 | Constant |
+| +34–35 | Vertical speed (16-bit signed, negative while falling) | Copied into the physics workspace at E6A8 while the truck is worked on; the game sends its landing thud (sound 0x20) when this is below −64 and the truck hits the ground (code at B881–B893). The port's landing event uses the same threshold: 8 landings in the test race, each on a 0x20 thud |
 
 ## Sound commands
 
@@ -47,14 +48,16 @@ The master sends 16-bit commands to the sound board on ports F2 (low byte) and F
 |---|---|
 | 0x0C | Nitro (2–4 frames after each press) |
 | 0x13 | Lap completed (same frame as a truck's +86 stepping) |
-| 0x1C–0x1E, 0x20–0x22 | Engines and tyres, sent continuously while racing |
+| 0x1C–0x1E | Engines, sent continuously while racing |
+| 0x20 | Landing thud (truck came down faster than 64) |
+| 0x21, 0x22, 0x24 | Other impacts and bumps (sent from the same collision code) |
 | 0x5E | Menu blip (coin, initials) |
 | 0x03, 0x12, 0x51 | Around the finish |
-| 0x28 | Not identified yet (a few times a race) |
+| 0x28 | Set off by a countdown at E713, a timed track effect |
 
 ## Still to find
 
-- Crashes and landings, for rumble: a per-truck speed or height field. No zero-based height byte showed up, so it is probably relative to the ground under the truck.
+- Crashes into walls and other trucks (sounds 0x21, 0x22 and 0x24 come from the collision code; which is which isn't settled yet).
 - Upgrade levels bought in the Speed Shop (tyres, shocks, acceleration, top speed).
 - The race time shown on the results screen, for time leaderboards.
 - The Track-Pak and rev 3 sets, once those romsets are supported.

@@ -1,14 +1,13 @@
 # Recomp Achievements: draft list
 
-A draft for RecompLauncher's List Builder, to be reviewed by the RecompLauncher team before it goes live. It is an **events** list: the port watches the game's RAM (see [ram-map.md](ram-map.md)) and fires the named events below. All text here is original to this project.
+A draft for RecompLauncher's List Builder, to be reviewed by the RecompLauncher team before it goes live. It is an **events** list: the port watches the game's RAM (see [ram-map.md](ram-map.md)) and fires the named events below. All text here is original to this project. The same list, in the list format, is [packaging/achievements.json](../packaging/achievements.json).
+
+The list leaves out `console`: the format has no arcade value yet, and an events list doesn't read console memory. The `game` id is a placeholder until the game is claimed in RecompLauncher.
 
 ## Events the port fires
 
 | Event | When |
 |---|---|
-| `race_start` | A race begins (not demo races) |
-| `lap_completed` | A player's truck completes a lap |
-| `nitro_used` | A player uses a nitro |
 | `race_finished` | A player's truck gets a finishing place |
 | `race_won` | A player finishes 1st |
 | `race_won_no_nitro` | A player finishes 1st without using a nitro in that race |
@@ -32,6 +31,8 @@ A draft for RecompLauncher's List Builder, to be reviewed by the RecompLauncher 
 | Blaster Victor | Win on Blaster. | `race_won_blaster` | 10 |
 | Hurricane Gulch Victor | Win on Hurricane Gulch. | `race_won_hurricane_gulch` | 10 |
 | Cliffhanger Victor | Win on Cliffhanger. | `race_won_cliffhanger` | 25 |
+
+Green Flag is a progression achievement and Top Step the win, so a player has **Beaten** the game after both. Bragging Rights and Full Cabinet need other players, so they are bonus achievements and don't count towards **Mastered**.
 
 ## Leaderboards
 
