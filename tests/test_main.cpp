@@ -49,6 +49,7 @@
 #include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
 #include "core/paths.h"
+#include "core/mods.h"
 #include "net/netplay.h"
 #include "present/hd_pack.h"
 #include "present/image_ops.h"
@@ -2477,6 +2478,161 @@ static bool hd_pack_check(const Romset& r) {
     return ok && replaced > 0;
 }
 
+// --- Mods: IPS and BPS patches ------------------------------------------------------------
+
+// A BPS writer for the tests, with every kind of action.
+struct BpsWriter {
+    std::vector<std::uint8_t> b{'B', 'P', 'S', '1'};
+    void num(std::uint64_t v) {
+        for (;;) {
+            const std::uint8_t x = v & 0x7f;
+            v >>= 7;
+            if (v == 0) {
+                b.push_back(0x80 | x);
+                return;
+            }
+            b.push_back(x);
+            --v;
+        }
+    }
+    void action(int kind, std::size_t len) { num(std::uint64_t(len - 1) << 2 | std::uint64_t(kind)); }
+    void rel(std::int64_t d) { num(std::uint64_t(d < 0 ? -d : d) << 1 | (d < 0 ? 1 : 0)); }
+    void u32(std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) b.push_back(std::uint8_t(v >> (8 * i)));
+    }
+};
+static std::uint32_t test_crc(const std::vector<std::uint8_t>& v) {
+    return std::uint32_t(mz_crc32(MZ_CRC32_INIT, v.data(), v.size()));
+}
+
+static void test_patches() {
+    std::vector<std::uint8_t> src(64);
+    for (std::size_t i = 0; i < src.size(); ++i) src[i] = std::uint8_t(i * 7);
+    std::string err;
+    // IPS: two records, a run, and growing the file.
+    {
+        std::vector<std::uint8_t> p{'P', 'A', 'T', 'C', 'H'};
+        auto rec = [&](std::uint32_t off, std::vector<std::uint8_t> bytes) {
+            p.insert(p.end(), {std::uint8_t(off >> 16), std::uint8_t(off >> 8), std::uint8_t(off),
+                               std::uint8_t(bytes.size() >> 8), std::uint8_t(bytes.size())});
+            p.insert(p.end(), bytes.begin(), bytes.end());
+        };
+        rec(2, {0xAA, 0xBB});
+        p.insert(p.end(), {0, 0, 10, 0, 0, 0, 4, 0x55});  // four 0x55 at 10
+        rec(66, {0x11});                                  // past the end: grows to 67
+        p.insert(p.end(), {'E', 'O', 'F'});
+        auto d = src;
+        CHECK(apply_ips(d, p, &err));
+        CHECK(d.size() == 67 && d[2] == 0xAA && d[3] == 0xBB && d[10] == 0x55 && d[13] == 0x55 && d[14] == src[14]);
+        CHECK(d[64] == 0 && d[66] == 0x11 && d[0] == src[0]);
+        // A cut-down patch fails and leaves the data alone.
+        auto cut = p;
+        cut.resize(cut.size() - 5);
+        auto d2 = src;
+        CHECK(!apply_ips(d2, cut, &err) && d2 == src);
+        // Truncation after EOF.
+        auto t = std::vector<std::uint8_t>{'P', 'A', 'T', 'C', 'H', 'E', 'O', 'F', 0, 0, 32};
+        auto d3 = src;
+        CHECK(apply_ips(d3, t, &err) && d3.size() == 32 && d3[31] == src[31]);
+    }
+    // BPS: source read, target read, source copy (backwards too) and an overlapping target copy.
+    {
+        std::vector<std::uint8_t> want;
+        BpsWriter w;
+        w.num(src.size());
+        const std::size_t target_size = 8 + 3 + 6 + 5 + 4;
+        w.num(target_size);
+        w.num(3);
+        w.b.insert(w.b.end(), {'a', 'b', 'c'});  // metadata, skipped
+        w.action(0, 8);                          // source read: src[0..8)
+        want.insert(want.end(), src.begin(), src.begin() + 8);
+        w.action(1, 3);                          // target read: 3 new bytes
+        w.b.insert(w.b.end(), {1, 2, 3});
+        want.insert(want.end(), {1, 2, 3});
+        w.action(2, 6);                          // source copy from 40
+        w.rel(40);
+        want.insert(want.end(), src.begin() + 40, src.begin() + 46);
+        w.action(2, 5);                          // source copy from 20: 26 back from 46
+        w.rel(-26);
+        want.insert(want.end(), src.begin() + 20, src.begin() + 25);
+        w.action(3, 4);                          // target copy from 9, overlapping nothing
+        w.rel(9);
+        for (int i = 0; i < 4; ++i) want.push_back(want[9 + std::size_t(i)]);
+        CHECK(want.size() == target_size);
+        w.u32(test_crc(src));
+        w.u32(test_crc(want));
+        w.u32(test_crc(w.b));
+        auto d = src;
+        CHECK(apply_bps(d, w.b, &err));
+        CHECK(d == want);
+        // The wrong source: refused, untouched.
+        auto other = src;
+        other[5] ^= 1;
+        const auto before = other;
+        CHECK(!apply_bps(other, w.b, &err) && other == before);
+        CHECK(err.find("different") != std::string::npos);
+        // A damaged patch: refused.
+        auto bad = w.b;
+        bad[10] ^= 0x40;
+        auto d2 = src;
+        CHECK(!apply_bps(d2, bad, &err) && d2 == src);
+    }
+    CHECK(split_mod_list(" a | b c||d ") == (std::vector<std::string>{"a", "b c", "d"}));
+    CHECK(join_mod_list({"a", "b c"}) == "a|b c");
+    CHECK(split_mod_list("").empty());
+}
+
+// Mod folders: an arcade patch for one ROM file (spread over every other byte of the sound
+// CPU's region) lands on just that file's bytes; a patch for a file the version lacks, and
+// a damaged one, are named as errors; SNES patches go to the cartridge.
+static void test_mod_folders() {
+    const auto dir = std::filesystem::temp_directory_path() / "offroad-mods-test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir / "B mod", ec);
+    std::filesystem::create_directories(dir / "a mod", ec);
+    std::filesystem::create_directories(dir / "empty", ec);
+    auto write = [](const std::filesystem::path& p, const std::vector<std::uint8_t>& d) {
+        std::ofstream f(p, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
+    };
+    // Byte 1 of 03-22113-03.u13t (rev 4 sound CPU, even bytes from 0x40000) becomes 0x42.
+    write(dir / "a mod" / "03-22113-03.u13t.ips", {'P', 'A', 'T', 'C', 'H', 0, 0, 1, 0, 1, 0x42, 'E', 'O', 'F'});
+    write(dir / "a mod" / "03-99999-01.u1.ips", {'P', 'A', 'T', 'C', 'H', 'E', 'O', 'F'});
+    write(dir / "a mod" / "snes.ips", {'P', 'A', 'T', 'C', 'H', 0, 0, 0, 0, 1, 0x99, 'E', 'O', 'F'});
+    {
+        std::ofstream ini(dir / "a mod" / "mod.ini");
+        ini << "# a test\nname = Test Mod\nauthor = Someone\nversion=1.2\n";
+    }
+    write(dir / "B mod" / "03-22105-02.u93.ips", {'P', 'A', 'T', 'C', 'H', 0, 0});  // damaged
+    const auto mods = find_mods(dir);
+    CHECK(mods.size() == 2);  // the empty folder isn't a mod
+    if (mods.size() != 2) return;
+    CHECK(mods[0].id == "a mod" && mods[0].title == "Test Mod" && mods[0].author == "Someone" && mods[0].version == "1.2");
+    CHECK(mods[0].arcade_patches.size() == 2 && mods[0].snes_patches.size() == 1);
+    CHECK(mods[1].id == "B mod" && mods[1].title == "B mod");
+
+    Romset r = Romset::blank(GameVersion::Rev4);
+    const Romset before = r;
+    const auto res = apply_arcade_mods(mods, r);
+    CHECK(res.applied.size() == 1 && res.errors.size() == 2 && res.hash != 0);
+    auto& audio = r.region(Region::AudioCpu);
+    CHECK(audio[0x40000 + 2] == 0x42);
+    std::size_t changed = 0;
+    for (int g = 0; g < int(Region::Count); ++g)
+        for (std::size_t i = 0; i < r.regions[g].size(); ++i) changed += r.regions[g][i] != before.regions[g][i];
+    CHECK(changed == 1);
+    // Same patches, same hash; none, no hash.
+    Romset r2 = Romset::blank(GameVersion::Rev4);
+    CHECK(apply_arcade_mods(mods, r2).hash == res.hash);
+    CHECK(apply_arcade_mods({}, r2).hash == 0);
+
+    std::vector<std::uint8_t> rom(0x8000, 0);
+    const auto sres = apply_snes_mods(mods, rom);
+    CHECK(sres.applied.size() == 1 && rom[0] == 0x99 && sres.hash != 0);
+    std::filesystem::remove_all(dir, ec);
+}
+
 // --- Netplay -----------------------------------------------------------------------------
 
 // A toy machine for netplay tests: its RAM is churned by every control, so any difference
@@ -2498,7 +2654,7 @@ public:
         ++frame_;
         for (int i = 0; i < 100; ++i) audio_.push_back(float(frame_));
     }
-    const FrameBuffer& frame() const override { return fb_; }
+    const FrameBuffer& frame() const override { return *fb_; }
     std::uint64_t frame_number() const override { return frame_; }
     void drain_audio(std::vector<float>& out) override {
         out.insert(out.end(), audio_.begin(), audio_.end());
@@ -2527,7 +2683,7 @@ private:
     std::array<std::uint64_t, 64> ram_{};
     std::uint64_t frame_ = 0;
     std::vector<float> audio_;
-    FrameBuffer fb_;
+    std::unique_ptr<FrameBuffer> fb_ = std::make_unique<FrameBuffer>();  // big: off the stack
 };
 
 // A network between two links: each packet takes `delay` ms plus up to `jitter`, and may be
@@ -3297,6 +3453,8 @@ int main(int argc, char** argv) {
     test_rewind_buffer();
     test_menu_jump();
     test_netplay();
+    test_patches();
+    test_mod_folders();
     test_game_watcher();
     test_snes_watcher();
     test_leland_recompiled_blank();
