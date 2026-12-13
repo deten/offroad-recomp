@@ -127,8 +127,9 @@ private:
 
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
     // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),
-    // rewind=N (held for N displayed frames), click=X/Y, size=WxH (window size), key=NAME (a key press)
-    // (render pixels), shot=FILE.bmp. Frames count displayed frames.
+    // rewind=N (held for N displayed frames), click=X/Y (render pixels), size=WxH (window size),
+    // key=NAME (a key press), text=TEXT (typed text, no commas), shot=FILE.bmp. Frames count
+    // displayed frames.
     void run_ui_script(std::vector<Action>& actions);
     void pace_frame(Uint64 frame_start);
     Uint64 next_frame_ns_ = 0;
@@ -140,6 +141,7 @@ private:
     std::vector<UiStep> ui_script_;
     long ui_frame_ = 0;
     std::string ui_shot_;
+    std::string ui_text_;  // the text of a scripted text=... step, kept until SDL reads it
     int coin_frames_ = 0;
     int nitro_frames_ = 0;
     int rewind_ticks_ = 0;

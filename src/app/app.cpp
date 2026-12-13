@@ -1667,6 +1667,15 @@ void App::run_ui_script(std::vector<Action>& actions) {
         if (w == "nitro") nitro_frames_ = 6;
         if (w.rfind("rewind=", 0) == 0) rewind_ticks_ = std::atoi(w.c_str() + 7);
         if (w.rfind("shot=", 0) == 0) ui_shot_ = w.substr(5);
+        // text=... types text, as a keyboard's text events bring it (the address to join).
+        if (w.rfind("text=", 0) == 0) {
+            ui_text_ = w.substr(5);
+            SDL_Event t{};
+            t.type = SDL_EVENT_TEXT_INPUT;
+            t.text.windowID = SDL_GetWindowID(window_);
+            t.text.text = ui_text_.c_str();
+            SDL_PushEvent(&t);
+        }
         // key=NAME presses a key, as SDL names keys (W, Space, Left Ctrl); keyup=NAME lets it go.
         if (w.rfind("key=", 0) == 0 || w.rfind("keyup=", 0) == 0) {
             const bool down = w[3] == '=';
