@@ -73,8 +73,8 @@
 </section>
 <section id="features" class="sec" aria-labelledby="h-features">
 <h2 id="h-features">Features</h2>
-<p class="lede">What the port adds: 25 available, 2 planned.</p>
-<p>25 available now, 2 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
+<p class="lede">What the port adds: 26 available, 1 planned.</p>
+<p>26 available now, 1 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
 <ul class="rows">
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Arcade speed (65.96 Hz) on any display</b><span class="blurb">60 Hz, 144 Hz and variable refresh all play at the same speed.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Original View button (F1 or L1)</b><span class="blurb">Switches instantly between the arcade picture and the enhanced one.</span></div><span class="area">Display</span></li>
@@ -101,8 +101,8 @@
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Rumble on nitro, laps, jump landings, wall hits, truck bumps and wins</b><span class="blurb">Each player feels only their own truck. Harder landings rumble harder; a lap is a short buzz.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Rebinding keys and controller buttons</b><span class="blurb">The menus keep Enter, Esc, Backspace, the arrows and Start, so a binding can&#x27;t lock anyone out.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>AppImage and a build for older Linux systems</b><span class="blurb">Built in the Steam Linux Runtime 3.0 SDK: glibc 2.31 and later.</span></div><span class="area">Launcher</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>The SNES version (Super Off Road, USA), switched from the menus</b><span class="blurb">Phase 7. Plays with sound, save states, rewind and run-ahead from your own dump. Runs on the interpreter until the 65816 recompiler (7f); no events, rumble or achievements until its RAM map (7g).</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Per-channel sound volumes</b><span class="blurb">Phase 5. Music and effects sliders wait on decoding the sound board&#x27;s program: it shares its channels between them.</span></div><span class="area">Display</span></li>
-<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>The SNES version as a third base</b><span class="blurb">Phase 7</span></div><span class="area">Play</span></li>
 </ul>
 </section>
 <section id="install" class="sec" aria-labelledby="h-install">
@@ -145,14 +145,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">Unreleased</span><span>The SNES version (Super Off Road, USA) plays in the window, from your own cartridge dump (.sfc, .smc or a zip of one) given with <code>--snes</code>, dropped on the window or kept next to the executable. The pause menu&#x27;s Version line and a title-screen button switch between it and the arcade instantly; with only one of them, the other&#x27;s entry says to add it. Settings are shared, saves are kept apart, and save states, rewind and run-ahead work there too. <code>--edition snes</code> starts in it</span></li>
+<li><span class="ver">Unreleased</span><span>RecompLauncher asks for the SNES dump as an optional add-on</span></li>
+<li><span class="ver">Unreleased</span><span>60 Hz Lock runs at 60.00 frames a second instead of 60.02</span></li>
+<li><span class="ver">Unreleased</span><span>Title-screen buttons stay on screen in narrow windows</span></li>
 <li><span class="ver">Unreleased</span><span>Keys and buttons can be changed: Options &gt; Controls has Keyboard Keys (steer, gas, nitro, coin, rewind) and Controller Buttons (gas, nitro, coin, rewind, view; triggers, shoulders and back paddles all work). The menu keys and Start stay fixed. Hints and How to Play show the keys in use</span></li>
 <li><span class="ver">Unreleased</span><span>The menu cursor no longer stops on How to Play&#x27;s read-only lines</span></li>
 <li><span class="ver">Unreleased</span><span>Linux releases are built in the Steam Linux Runtime 3.0 SDK, so they run on glibc 2.31 and later (SteamOS, Ubuntu 20.04, Debian 11 and newer) instead of needing a 2024 system, and come as an AppImage as well as a tarball</span></li>
 <li><span class="ver">Unreleased</span><span><code>--version</code> prints the version and exits</span></li>
-<li><span class="ver">Unreleased</span><span>config.ini is grouped and commented: each setting says what values it takes</span></li>
-<li><span class="ver">Unreleased</span><span>Gamma setting in Display, and Colour-Blind Filter: Protan (red-weak), Deutan (green-weak) or Tritan (blue-weak) shifts the colours that eye confuses toward ones it can tell apart. The filter stays on in Original View</span></li>
-<li><span class="ver">Unreleased</span><span>Output setting in Sound picks the audio device; the system default is used if that device is unplugged</span></li>
-<li><span class="ver">Unreleased</span><span>A window resized or moved under a still mouse pointer no longer moves the menu&#x27;s selection</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>
