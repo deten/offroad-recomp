@@ -10,5 +10,9 @@ CMakeUserPresets.json
 *.7z
 *.bin
 *.u[0-9]*
+*.nes
+*.sfc
+*.smc
+*.fig
 /roms/
 recompdata/

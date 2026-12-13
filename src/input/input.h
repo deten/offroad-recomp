@@ -95,11 +95,6 @@ public:
     };
     ButtonNames button_names() const;
 
-    // Mouse steering: while captured (relative mode, in races), mouse movement steers player 1
-    // and its left and right buttons are gas and nitro.
-    bool mouse_steer() const { return mouse_steer_; }
-    void set_mouse_captured(bool on);
-
     // Rebinding: the next key (or controller button or trigger) pressed is taken for a
     // binding and does nothing else. Esc or Start cancels.
     struct Captured { bool cancelled = false; SDL_Scancode key = SDL_SCANCODE_UNKNOWN; std::string pad; };
@@ -127,9 +122,6 @@ private:
     std::vector<SDL_Scancode> keys_[kBindCount];
     PadBinding pad_[kBindCount];
     std::array<std::string, kBindCount> key_names_, pad_names_;
-    bool mouse_steer_ = false;
-    bool mouse_captured_ = false;
-    double pending_mouse_dx_ = 0.0, share_mouse_ = 0.0;  // pixels
     enum class Capture { None, Key, Pad };
     Capture capture_ = Capture::None;
     std::optional<Captured> captured_;

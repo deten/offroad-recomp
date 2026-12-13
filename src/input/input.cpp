@@ -15,7 +15,6 @@ constexpr float kGyroCountsPerRadian = 40.0f;    // ~250 counts per full turn of
 constexpr float kTouchCountsPerWidth = 96.0f;    // one full swipe across the trackpad
 constexpr float kDialMaxPerFrame = 31.0f;        // hardware reports at most 0x1f per read
 constexpr float kStickDeadzone = 0.12f;
-constexpr float kMouseCountsPerPixel = 0.25f;     // about 125 pixels a frame is the wheel's fastest spin
 
 float shape_stick(Sint16 raw) {
     float v = float(raw) / 32767.0f;
@@ -43,19 +42,12 @@ void Input::configure(const Settings& s) {
     sensitivity_ = float(s.steer_sensitivity) / 100.0f;
     invert_gyro_ = s.steer_invert;
     rumble_ = float(s.rumble) / 100.0f;
-    mouse_steer_ = s.mouse_steer;
     for (int i = 0; i < kBindCount; ++i) {
         keys_[i] = bind_on_keyboard(Bind(i)) ? parse_keys(s.keys[std::size_t(i)]) : std::vector<SDL_Scancode>{};
         pad_[i] = bind_on_pad(Bind(i)) ? parse_pad(s.pad_buttons[std::size_t(i)]) : PadBinding{};
     }
     key_names_ = s.keys;
     pad_names_ = s.pad_buttons;
-}
-
-void Input::set_mouse_captured(bool on) {
-    if (on == mouse_captured_) return;
-    mouse_captured_ = on;
-    pending_mouse_dx_ = share_mouse_ = 0.0;
 }
 
 bool Input::key_held(const bool* k, Bind b) const {
@@ -140,9 +132,6 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
         }
     }
     switch (e.type) {
-        case SDL_EVENT_MOUSE_MOTION:
-            if (mouse_captured_) pending_mouse_dx_ += double(e.motion.xrel);
-            break;
         case SDL_EVENT_GAMEPAD_ADDED: add_pad(e.gdevice.which); break;
         case SDL_EVENT_GAMEPAD_REMOVED: remove_pad(e.gdevice.which); break;
 
@@ -326,8 +315,6 @@ void Input::begin_frames(int n) {
         p.pending_roll = 0.0;
         p.pending_touch_dx = 0.0;
     }
-    share_mouse_ = pending_mouse_dx_ / n;
-    pending_mouse_dx_ = 0.0;
 }
 
 MachineInputs Input::sample_frame() {
@@ -345,13 +332,6 @@ MachineInputs Input::sample_frame() {
     if (key_held(k, Bind::Gas)) p1.pedal = 255;
     if (key_held(k, Bind::Nitro)) p1.nitro = true;
     in.coin[0] = key_held(k, Bind::Coin);
-    if (mouse_captured_) {
-        // Like the cabinet's spinner: how far the mouse moved is how far the wheel turned.
-        p1.dial_counts += float(share_mouse_) * kMouseCountsPerPixel * sensitivity_;
-        const SDL_MouseButtonFlags mb = SDL_GetMouseState(nullptr, nullptr);
-        if (mb & SDL_BUTTON_LMASK) p1.pedal = 255;
-        if (mb & SDL_BUTTON_RMASK) p1.nitro = true;
-    }
     in.coin[1] = k[SDL_SCANCODE_6];
     in.coin[2] = k[SDL_SCANCODE_7];
     in.service = k[SDL_SCANCODE_9];

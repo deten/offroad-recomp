@@ -174,7 +174,6 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("enhanced.frame_blend")) s->enhanced.frame_blend = parse_bool(*v, s->enhanced.frame_blend);
     if (auto v = get("steer.mode")) s->steer_mode = parse_steer(*v, s->steer_mode);
     if (auto v = get("steer.sensitivity")) s->steer_sensitivity = parse_int(*v, s->steer_sensitivity, 10, 400);
-    if (auto v = get("steer.mouse")) s->mouse_steer = parse_bool(*v, s->mouse_steer);
     for (int i = 0; i < kBindCount; ++i) {
         const Bind b = Bind(i);
         if (bind_on_keyboard(b))
@@ -262,8 +261,6 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "steer.sensitivity = " << s.steer_sensitivity << "\n"
           << "# Reverse which way tilting steers (1 or 0).\n"
           << "steer.invert = " << (s.steer_invert ? 1 : 0) << "\n"
-          << "# Steer player 1 with the mouse in races (1 or 0): left button gas, right button nitro.\n"
-          << "steer.mouse = " << (s.mouse_steer ? 1 : 0) << "\n"
           << "# Rumble strength, percent; 0 is off.\n"
           << "controls.rumble = " << s.rumble << "\n";
         f << "\n# Keyboard keys (player 1), comma-separated, as SDL names them: Left, Up, Z, Space, Left Ctrl...\n";

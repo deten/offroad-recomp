@@ -108,7 +108,7 @@
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Recomp Achievements, leaderboards and rich presence</b><span class="blurb">The list is a draft awaiting RecompLauncher review (docs/achievements.md).</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Track-Pak and rev 3 romsets, with a version picker</b><span class="blurb">Rev 4 is tested; rev 3 and Track-Pak are built from MAME&#x27;s description and wait for a test with those romsets. Rumble and achievements are rev 4 only for now.</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Rumble on nitro, laps, jump landings, wall hits, truck bumps and wins</b><span class="blurb">Each player feels only their own truck. Harder landings rumble harder; a lap is a short buzz.</span></div><span class="area">Controls</span></li>
-<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Mouse steering, and rebinding keys and controller buttons</b><span class="blurb">The menus keep Enter, Esc, Backspace, the arrows and Start, so a binding can&#x27;t lock anyone out.</span></div><span class="area">Controls</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Rebinding keys and controller buttons</b><span class="blurb">The menus keep Enter, Esc, Backspace, the arrows and Start, so a binding can&#x27;t lock anyone out.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>AppImage and a build for older Linux systems</b><span class="blurb">Built in the Steam Linux Runtime 3.0 SDK: glibc 2.31 and later.</span></div><span class="area">Launcher</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Per-channel sound volumes</b><span class="blurb">Phase 5. Music and effects sliders wait on decoding the sound board&#x27;s program: it shares its channels between them.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>The SNES version as a third base</b><span class="blurb">Phase 7</span></div><span class="area">Play</span></li>
@@ -154,7 +154,6 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
-<li><span class="ver">Unreleased</span><span>Mouse Steering (Options &gt; Controls): in races the mouse turns the wheel like the cabinet&#x27;s spinner, with the left button for gas and the right for nitro. The pointer is only taken during races</span></li>
 <li><span class="ver">Unreleased</span><span>Keys and buttons can be changed: Options &gt; Controls has Keyboard Keys (steer, gas, nitro, coin, rewind) and Controller Buttons (gas, nitro, coin, rewind, view; triggers, shoulders and back paddles all work). The menu keys and Start stay fixed. Hints and How to Play show the keys in use</span></li>
 <li><span class="ver">Unreleased</span><span>The menu cursor no longer stops on How to Play&#x27;s read-only lines</span></li>
 <li><span class="ver">Unreleased</span><span>Linux releases are built in the Steam Linux Runtime 3.0 SDK, so they run on glibc 2.31 and later (SteamOS, Ubuntu 20.04, Debian 11 and newer) instead of needing a 2024 system, and come as an AppImage as well as a tarball</span></li>
@@ -162,6 +161,7 @@
 <li><span class="ver">Unreleased</span><span>config.ini is grouped and commented: each setting says what values it takes</span></li>
 <li><span class="ver">Unreleased</span><span>Gamma setting in Display, and Colour-Blind Filter: Protan (red-weak), Deutan (green-weak) or Tritan (blue-weak) shifts the colours that eye confuses toward ones it can tell apart. The filter stays on in Original View</span></li>
 <li><span class="ver">Unreleased</span><span>Output setting in Sound picks the audio device; the system default is used if that device is unplugged</span></li>
+<li><span class="ver">Unreleased</span><span>A window resized or moved under a still mouse pointer no longer moves the menu&#x27;s selection</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

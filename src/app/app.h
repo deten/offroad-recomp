@@ -67,7 +67,7 @@ private:
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
-                      GameVersion, Hud, Recompile, MouseSteer, ToKeys, ToButtons,
+                      GameVersion, Hud, Recompile, ToKeys, ToButtons,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
@@ -148,8 +148,6 @@ private:
     Page page_ = Page::Closed;
     bool options_from_title_ = false;
     int capture_bind_ = -1;  // the action waiting for a key or button (Bind), or -1
-    bool mouse_captured_ = false;
-    void update_mouse_capture();
     Page howto_from_ = Page::Options;  // where Back on How to Play returns (Closed: the title screen)
     Uint64 race_start_ns_ = 0;         // when the current race began, for the race hints
     std::string control_hint() const;

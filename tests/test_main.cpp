@@ -177,7 +177,6 @@ static void test_settings_roundtrip() {
     a.audio_device = "Speakers (USB Audio)";
     a.enhanced.gamma = 130;
     a.colour_filter = ColourFilter::Deutan;
-    a.mouse_steer = true;
     a.keys[std::size_t(Bind::Gas)] = "W,Left Shift";
     a.pad_buttons[std::size_t(Bind::Nitro)] = "rightshoulder";
     a.game_version = "offroad3";
@@ -200,7 +199,7 @@ static void test_settings_roundtrip() {
     CHECK(b.frame_limit == FrameLimit::Game && b.enhanced.blur_border);
     CHECK(b.sound == SoundCharacter::Cabinet && b.stereo_wide && b.audio_latency == 2);
     CHECK(b.audio_device == "Speakers (USB Audio)" && b.enhanced.gamma == 130 && b.colour_filter == ColourFilter::Deutan);
-    CHECK(b.mouse_steer && b.keys == a.keys && b.pad_buttons == a.pad_buttons);
+    CHECK(b.keys == a.keys && b.pad_buttons == a.pad_buttons);
     // An older file with the on/off smooth filter.
     {
         std::ofstream f(file, std::ios::trunc);

@@ -524,7 +524,6 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::SteerSens, {"Steering Sensitivity", std::to_string(settings_.steer_sensitivity) + "%", true}});
         v.push_back({Item::SteerInvert, {"Invert Gyro Steering", on_off(settings_.steer_invert), true}});
         v.push_back({Item::Rumble, {"Rumble", settings_.rumble ? std::to_string(settings_.rumble) + "%" : "Off", true}});
-        v.push_back({Item::MouseSteer, {"Mouse Steering", on_off(settings_.mouse_steer), true}});
         v.push_back({Item::ToKeys, {"Keyboard Keys"}});
         v.push_back({Item::ToButtons, {"Controller Buttons"}});
         v.push_back({Item::ControllerTest, {"Controller Test"}});
@@ -582,7 +581,6 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("Nitro", keys(Bind::Nitro));
             info("Pick (initials, Speed Shop)", "Steer, then " + b.nitro);
             info("Rewind (hold)", keys(Bind::Rewind));
-            if (settings_.mouse_steer) info("Mouse (in races)", "Move to steer, left gas, right nitro");
             info("Original / Enhanced view", "F1");
             info("Menu", "Esc");
             info("Fullscreen", "F11 or Alt+Enter");
@@ -623,7 +621,7 @@ void App::menu_back() {
             close_menu();  // opened from the title screen
         }
     } else if (page_ == Page::Keys || page_ == Page::Buttons) {
-        menu_sel_ = page_ == Page::Keys ? 5 : 6;  // back on the entry just left, in Controls
+        menu_sel_ = page_ == Page::Keys ? 4 : 5;  // back on the entry just left, in Controls
         page_ = Page::Controls;
     } else if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
                page_ == Page::Gameplay || page_ == Page::HowTo) {
@@ -746,10 +744,6 @@ void App::menu_activate(int dir) {
             input_.configure(settings_);
             break;
         case Item::Hud: settings_.show_hud = !settings_.show_hud; break;
-        case Item::MouseSteer:
-            settings_.mouse_steer = !settings_.mouse_steer;
-            input_.configure(settings_);
-            break;
         case Item::ToKeys: if (dir == 0) { page_ = Page::Keys; menu_sel_ = 0; } return;
         case Item::ToButtons: if (dir == 0) { page_ = Page::Buttons; menu_sel_ = 0; } return;
         case Item::BindLeft: case Item::BindRight: case Item::BindGas: case Item::BindNitro:
@@ -1007,7 +1001,7 @@ bool App::title_buttons_visible() const {
 std::string App::control_hint() const {
     if (!offroad_) return {};
     const auto b = input_.button_names();
-    const std::string steer = mouse_captured_ ? "Mouse" : b.steer;
+    const std::string steer = b.steer;
     const std::string nitro = b.nitro;
     if (offroad_->attract_mode())
         return b.coin + "  Insert coin and play   " + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
@@ -1016,19 +1010,6 @@ std::string App::control_hint() const {
         return steer + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
     return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
            b.menu + "  Menu";
-}
-
-// Mouse steering takes the pointer (relative mode: hidden, unbounded) only while a race is
-// on screen and no menu is open, so the menus and the title screen keep a normal pointer.
-void App::update_mouse_capture() {
-    bool want = settings_.mouse_steer && offroad_ && page_ == Page::Closed && !show_pads_ && !ui_script_active() &&
-                !offroad_->attract_mode() && (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    // Rev 4's RAM map says when a race is running; other versions count everything after the coin.
-    if (want && romset_.version == GameVersion::Rev4) want = watcher_.view().racing;
-    if (want == mouse_captured_) return;
-    mouse_captured_ = want;
-    SDL_SetWindowRelativeMouseMode(window_, want);
-    input_.set_mouse_captured(want);
 }
 
 void App::handle_mouse(const SDL_Event& e) {
@@ -1096,7 +1077,6 @@ void App::tick() {
     }
     if (!input_.capturing()) capture_bind_ = -1;
     for (Action a : actions) handle(a);
-    update_mouse_capture();
 
     std::optional<std::string> picked;
     {

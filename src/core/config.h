@@ -85,7 +85,6 @@ struct Settings {
     SteerMode steer_mode = SteerMode::Stick;
     int steer_sensitivity = 100;        // percent
     bool steer_invert = false;
-    bool mouse_steer = false;           // the mouse steers player 1 in races, like the cabinet's spinner
     std::array<std::string, kBindCount> keys = default_keys();
     std::array<std::string, kBindCount> pad_buttons = default_pad_buttons();
 

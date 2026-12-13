@@ -43,7 +43,6 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 | F10 | Volume: 25 / 50 / 75 / 100% / mute |
 | F11, Alt+Enter | Fullscreen |
 | Left / Right, Up or Z, Space or X | Steer, gas, nitro (player 1; players 2 and 3 use controllers) |
-| Mouse (with Mouse Steering on) | Steer like the cabinet's spinning wheel in races; left button gas, right button nitro |
 | 5 / 6 / 7 | Coin for players 1-3 |
 | 9 | Service (test mode) |
 
