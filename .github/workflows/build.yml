@@ -145,6 +145,9 @@ jobs:
           `--snes path/to/dump.sfc` or by dropping it onto the window; switch versions from the
           pause menu or the title screen.
 
+          Slang shaders, HD tile packs, mods and RetroAchievements are optional; the docs folder
+          has a page on each.
+
           Run `offroad-recomp --game path/to/offroad.zip`, or install through RecompLauncher.
 
           Pre-release builds are for testing. The changes below say what is new and what has not

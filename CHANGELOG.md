@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+## [0.5.0-beta.1] - 2026-12-13
+
 - RetroAchievements (phase 8), optional: the SNES version can earn RetroAchievements' achievements for the game, in casual mode, with your account. Turn it on in Options, RetroAchievements, restart, and sign in there; only RetroAchievements' token is kept. The rules wait while the arcade version runs or a mod is on. Tried against a stand-in server, not yet the real one. docs/retroachievements.md explains it
 - Long messages at the top of the screen are drawn smaller rather than cut off
 - Slang shaders (phase 8): RetroArch's `.slangp` presets, put in the data folder's `shaders` folder and chosen in Options, Display (a folder, then a preset). They draw the Enhanced view at the size it's shown, through librashader with Direct3D 11 on Windows or OpenGL on Linux. The Windows package includes librashader; on Linux bring your own `librashader.so`. Tried with test presets, not yet with libretro's collection. docs/shaders.md explains it
@@ -15,6 +17,7 @@ Notable changes, newest first.
 - Arcade version: Up and Down work on the game's own menus. They move a row on the initials and birthdate grids, a place on the country list, and up or down a column in the Speed Shop
 - The SNES version runs in about 57% of the time it took (the picture is drawn faster, unchanged to the pixel), leaving room for run-ahead on slower PCs and the Steam Deck
 - SNES version: between races the hint bar says how to finish a name (pick EXIT, one Up from the top row of letters) and how to leave the shop (Start Next Race)
+- Not yet tried: online play between two computers over the internet (it has run over 127.0.0.1, and with a simulated slow, lossy link), RetroAchievements with retroachievements.org and a real account, libretro's shader collection, slang shaders on Linux, and phase 8's features on a Steam Deck
 
 ## [0.4.0-beta.1] - 2026-12-13
 
