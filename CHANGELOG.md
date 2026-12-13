@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- RetroAchievements (phase 8), optional: the SNES version can earn RetroAchievements' achievements for the game, in casual mode, with your account. Turn it on in Options, RetroAchievements, restart, and sign in there; only RetroAchievements' token is kept. The rules wait while the arcade version runs or a mod is on. Tried against a stand-in server, not yet the real one. docs/retroachievements.md explains it
+- Long messages at the top of the screen are drawn smaller rather than cut off
 - Slang shaders (phase 8): RetroArch's `.slangp` presets, put in the data folder's `shaders` folder and chosen in Options, Display (a folder, then a preset). They draw the Enhanced view at the size it's shown, through librashader with Direct3D 11 on Windows or OpenGL on Linux. The Windows package includes librashader; on Linux bring your own `librashader.so`. Tried with test presets, not yet with libretro's collection. docs/shaders.md explains it
 - HD tile packs for the SNES version: its backgrounds and sprites, from the same pack folders and tile dump as the arcade's. Fades dim pack tiles as the console dims its own; where the console blends colours, the original pixel shows
 - Mods (phase 8): IPS and BPS patches in the data folder's `mods` folder, switched on and off in Options, Mods. They're applied to the game's own copy of your romset or SNES dump each time it loads; your files aren't changed. A modded game keeps its own saves and states, its achievements count as Casual, and online play pairs only players with the same mods. docs/mods.md explains using and making them

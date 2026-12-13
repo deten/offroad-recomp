@@ -234,11 +234,15 @@ void Overlay::toast(const std::string& msg, double since) {
     const double a = since < kShow ? 1.0 : 1.0 - (since - kShow) / kFade;
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
-    const float k = text_scale(), g = kGlyph * k;
+    // A long message is drawn smaller rather than cut off at the window's edges.
+    const float full = text_scale(), widest = float(ow) * 0.96f;
+    const float k = std::min(full, widest / (float(msg.size() + 4) * kGlyph)), g = kGlyph * k;
     const float w = float(msg.size() + 4) * g, h = g * 3;
-    const float x = (float(ow) - w) / 2, y = g * 2;  // top centre, clear of menus and buttons
+    const float x = (float(ow) - w) / 2, y = kGlyph * full * 2;  // top centre, clear of menus and buttons
     panel(x, y, w, h, Uint8(200 * a));
+    fit_scale_ = k;
     text(x + g * 2, y + g, msg, {255, 255, 255, Uint8(255 * a)});
+    fit_scale_ = 0;
 }
 
 void Overlay::message_screen(const std::string& title, const std::vector<std::string>& lines) {

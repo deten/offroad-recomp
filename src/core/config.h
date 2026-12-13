@@ -101,6 +101,9 @@ struct Settings {
     // Slang shader: a preset in {data}/shaders, as a path from there with '/' ("" = none).
     // Drawn in the enhanced view only.
     std::string shader;
+    // RetroAchievements (casual, SNES version): on from the next start. The sign-in itself is
+    // kept by the library in {data}/retroachievements.json (a token, never the password).
+    bool retroachievements = false;
 
     // Online play: the port to host on, the address last joined, and the input delay a host
     // asks for (frames before a press takes effect, which hides the network's lag).

@@ -5,8 +5,11 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
+
+#include <rl_retroachievements.h>
 
 #include "core/paths.h"
 #include "machine/leland/offroad_machine.h"
@@ -142,7 +145,18 @@ int App::run(int argc, char** argv) {
     if (!init_video()) return 1;
 
     input_.configure(settings_);
-    ach_.start(OFFROAD_VERSION);
+    // RetroAchievements reads the SNES's work RAM, at addresses 0 to 0x1ffff as it numbers it,
+    // whenever a dump is loaded: it checks every address when the set loads, and one it can't
+    // read turns its achievement off. While the arcade runs, ra_hold keeps the rules still.
+    ach_.start(OFFROAD_VERSION, settings_.retroachievements, path_to_utf8(data_dir_),
+               [this](std::uint32_t address, std::uint8_t* out, std::uint32_t n) -> std::uint32_t {
+                   if (!snes_) return 0;
+                   const auto& wram = snes_->console().wram();
+                   if (address >= wram.size()) return 0;
+                   n = std::min<std::uint32_t>(n, std::uint32_t(wram.size()) - address);
+                   std::memcpy(out, wram.data() + address, n);
+                   return n;
+               });
     if (rom_path) load_romset_from(*rom_path);
 
     // The SNES version: --snes, then the remembered one, then one next to the executable.
@@ -336,6 +350,10 @@ bool App::load_snes_from(const std::filesystem::path& p) {
     save_codemap();  // to the folder of the game being replaced
     drop_snes_runtime();
     if (playing) machine_ = nullptr;
+    if (ach_.ra_running() && cart.sha1 != ra_loaded_sha1_) {
+        ach_.ra_load_game(cart.rom);  // the dump as it is: RetroAchievements knows it by its hash
+        ra_loaded_sha1_ = cart.sha1;
+    }
     const ModResult mods = apply_snes_mods(enabled_mods(), cart.rom);
     log_mods("SNES", mods);
     snes_mods_hash_ = mods.hash;
@@ -723,6 +741,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::ToGameplay, {"Gameplay"}});
         v.push_back({Item::ToOnline, {"Online Play"}});
         v.push_back({Item::ToMods, {"Mods"}});
+        v.push_back({Item::ToRa, {"RetroAchievements"}});
         v.push_back({Item::ToHowTo, {"How to Play"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Display) {
@@ -841,6 +860,40 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Ra) {
+        auto info = [&](const std::string& text) {
+            MenuLine l{text};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        };
+        info("Powered by RetroAchievements (retroachievements.org)");
+        info("Its achievements for the SNES version, in casual mode.");
+        v.push_back({Item::RaEnable, {"RetroAchievements", on_off(settings_.retroachievements), true}});
+        if (settings_.retroachievements != ach_.ra_running()) {
+            info(settings_.retroachievements ? "On from the next time the game starts." : "Off from the next start.");
+        } else if (ach_.ra_running()) {
+            const int st = ach_.ra_status();
+            if (st == RL_RA_SIGNED_OUT || st == RL_RA_SIGNING_IN) {
+                const bool typing_user = editing_address_ && typing_into_ == &ra_user_;
+                const bool typing_pass = editing_address_ && typing_into_ == &ra_password_;
+                v.push_back({Item::RaUser, {typing_user ? "User Name (Enter: done)" : "User Name",
+                                            ra_user_.empty() && !typing_user ? "(type it)" : ra_user_ + (typing_user ? "_" : "")}});
+                v.push_back({Item::RaPassword, {typing_pass ? "Password (Enter: done)" : "Password",
+                                                ra_password_.empty() && !typing_pass ? "(type it)"
+                                                    : std::string(ra_password_.size(), '*') + (typing_pass ? "_" : "")}});
+                v.push_back({Item::RaSignIn, {st == RL_RA_SIGNING_IN ? "Signing In..." : "Sign In", "", false,
+                                              st == RL_RA_SIGNED_OUT && !ra_user_.empty() && !ra_password_.empty()}});
+                info("The password is sent once; only RetroAchievements' token is kept.");
+            } else {
+                info("Signed in as " + ach_.ra_user());
+                if (st == RL_RA_ACTIVE) info(ach_.ra_game() + ": " + ach_.ra_progress());
+                else if (st == RL_RA_LOADING) info("Looking up the game...");
+                else if (st == RL_RA_NO_GAME) info("RetroAchievements doesn't know this copy of the game.");
+                else info(snes_ ? "Play the SNES version to start." : "Add the SNES version to play for them.");
+                v.push_back({Item::RaSignOut, {"Sign Out"}});
+            }
+        }
+        v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Mods) {
         auto info = [&](const std::string& text) {
             MenuLine l{text};
@@ -876,8 +929,8 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("One hosts; the other joins with the host's address.");
             v.push_back({Item::NetHost, {"Host a Game", "Port " + std::to_string(settings_.net_port)}});
             std::string addr = settings_.net_address.empty() ? std::string("(type it)") : settings_.net_address;
-            if (editing_address_) addr = settings_.net_address + "_";
-            v.push_back({Item::NetAddress, {editing_address_ ? "Address (Enter: done)" : "Address to Join", addr}});
+            if (editing_address_ && typing_into_ == &settings_.net_address) addr = settings_.net_address + "_";
+            v.push_back({Item::NetAddress, {editing_address_ && typing_into_ == &settings_.net_address ? "Address (Enter: done)" : "Address to Join", addr}});
             v.push_back({Item::NetJoin, {"Join", "", false, !settings_.net_address.empty()}});
             v.push_back({Item::NetDelay, {"Input Delay (host)", std::to_string(settings_.net_delay) + (settings_.net_delay == 1 ? " frame" : " frames"), true}});
         } else {
@@ -971,7 +1024,8 @@ void App::menu_back() {
         menu_sel_ = page_ == Page::Keys ? 4 : 5;  // back on the entry just left, in Controls
         page_ = Page::Controls;
     } else if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
-               page_ == Page::Gameplay || page_ == Page::Online || page_ == Page::Mods || page_ == Page::HowTo) {
+               page_ == Page::Gameplay || page_ == Page::Online || page_ == Page::Mods || page_ == Page::Ra ||
+               page_ == Page::HowTo) {
         // Back on the Options page, with the page just left selected.
         if (editing_address_) {
             editing_address_ = false;
@@ -979,7 +1033,7 @@ void App::menu_back() {
         }
         menu_sel_ = page_ == Page::Display ? 0 : page_ == Page::Sound ? 1 : page_ == Page::Controls ? 2
                   : page_ == Page::Players ? 3 : page_ == Page::Gameplay ? 4 : page_ == Page::Online ? 5
-                  : page_ == Page::Mods ? 6 : 7;
+                  : page_ == Page::Mods ? 6 : page_ == Page::Ra ? 7 : 8;
         page_ = Page::Options;
     } else if (page_ == Page::Options && !options_from_title_) {
         page_ = Page::Pause;
@@ -1025,6 +1079,35 @@ void App::menu_activate(int dir) {
         case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
         case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
         case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; } return;
+        case Item::ToRa:
+            if (dir == 0) {
+                page_ = Page::Ra;
+                menu_sel_ = -1;
+                menu_move(1);
+            }
+            return;
+        case Item::RaEnable:
+            settings_.retroachievements = !settings_.retroachievements;
+            break;
+        case Item::RaUser:
+            if (dir == 0) start_typing(&ra_user_, false);
+            return;
+        case Item::RaPassword:
+            if (dir == 0) start_typing(&ra_password_, true);
+            return;
+        case Item::RaSignIn:
+            if (dir == 0) {
+                ach_.ra_login(ra_user_, ra_password_);
+                std::fill(ra_password_.begin(), ra_password_.end(), '\0');
+                ra_password_.clear();
+            }
+            return;
+        case Item::RaSignOut:
+            if (dir == 0) {
+                ach_.ra_logout();
+                show_toast("Signed out of RetroAchievements");
+            }
+            return;
         case Item::ToMods:
             if (dir == 0) {
                 mods_found_ = find_mods(mods_dir());  // pick up folders added since
@@ -1062,9 +1145,9 @@ void App::menu_activate(int dir) {
             return;
         case Item::NetAddress:
             if (dir == 0) {
-                editing_address_ = !editing_address_;
-                if (editing_address_) SDL_StartTextInput(window_);
+                if (!editing_address_) start_typing(&settings_.net_address, false);
                 else {
+                    editing_address_ = false;
                     SDL_StopTextInput(window_);
                     save();
                 }
@@ -1280,7 +1363,10 @@ void App::set_recompile(bool on) {
 // --- the game's own state: rumble, achievements, presence ------------------------------
 
 void App::watch_game() {
+    // RetroAchievements' rules are for the SNES game as it is: paused for the arcade and for mods.
+    ach_.ra_hold(!snes_playing() || snes_mods_hash_ != 0);
     ach_.frame();
+    show_ra_notices();
     if (snes_playing()) {
         if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
         events_.clear();
@@ -1508,16 +1594,40 @@ std::string App::net_status() const {
 }
 
 // Typing the address to join: text, Backspace, paste (Ctrl+V), Enter or Escape to finish.
+// RetroAchievements' messages: unlocks, sign-in and the game found, as toasts labelled as
+// RetroAchievements' own (Recomp Achievements' are RecompLauncher's to show).
+void App::show_ra_notices() {
+    for (const auto& n : ach_.take_ra_notices()) {
+        // The library titles its own messages "RetroAchievements": no need to say it twice.
+        const std::string title = n.title == "RetroAchievements" ? std::string() : n.title;
+        std::string msg = "RetroAchievements: " + title;
+        if (!n.text.empty()) msg += (title.empty() ? "" : " - ") + n.text;
+        if (n.points) msg += " (" + std::to_string(n.points) + " points)";
+        show_toast(msg);
+    }
+}
+
+void App::start_typing(std::string* into, bool secret) {
+    typing_into_ = into;
+    typing_secret_ = secret;
+    editing_address_ = true;
+    SDL_StartTextInput(window_);
+}
+
+// Typing into a text line: the join address, or a RetroAchievements sign-in field (where a
+// password may hold spaces and is never saved).
 void App::handle_address_typing(const SDL_Event& e) {
-    std::string& a = settings_.net_address;
+    if (!typing_into_) typing_into_ = &settings_.net_address;
+    std::string& a = *typing_into_;
+    const unsigned char lowest = typing_secret_ ? ' ' : '!';
     auto done = [&] {
         editing_address_ = false;
         SDL_StopTextInput(window_);
-        save();
+        if (typing_into_ == &settings_.net_address) save();
     };
     if (e.type == SDL_EVENT_TEXT_INPUT && e.text.text) {
         for (const char* c = e.text.text; *c; ++c)
-            if (a.size() < 100 && std::uint8_t(*c) > ' ' && std::uint8_t(*c) < 127) a += *c;
+            if (a.size() < 100 && std::uint8_t(*c) >= lowest && std::uint8_t(*c) < 127) a += *c;
     } else if (e.type == SDL_EVENT_KEY_DOWN) {
         const SDL_Keycode k = e.key.key;
         if (k == SDLK_BACKSPACE && !a.empty()) a.pop_back();
@@ -1525,7 +1635,7 @@ void App::handle_address_typing(const SDL_Event& e) {
         else if (k == SDLK_V && (e.key.mod & SDL_KMOD_CTRL)) {
             if (char* clip = SDL_GetClipboardText()) {
                 for (const char* c = clip; *c; ++c)
-                    if (a.size() < 100 && std::uint8_t(*c) > ' ' && std::uint8_t(*c) < 127) a += *c;
+                    if (a.size() < 100 && std::uint8_t(*c) >= lowest && std::uint8_t(*c) < 127) a += *c;
                 SDL_free(clip);
             }
         }
@@ -1917,6 +2027,8 @@ void App::tick() {
         if (!ui_script_active()) handle_mouse(e);  // scripted runs: the desk's pointer is not part of the test
     }
     run_ui_script(actions);
+    ach_.idle();
+    show_ra_notices();
     if (auto c = input_.take_capture(); c && capture_bind_ >= 0) {
         const Bind b = Bind(capture_bind_);
         if (!c->cancelled) {
@@ -2165,7 +2277,8 @@ void App::render() {
         std::vector<MenuLine> lines;
         for (auto& it : menu_items()) lines.push_back(it.second);
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
-                                       "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS"};
+                                       "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS",
+                                       "RETROACHIEVEMENTS"};
         const auto b = input_.button_names();
         std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)

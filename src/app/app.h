@@ -99,14 +99,14 @@ private:
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
-                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles, ShaderFolder, ShaderPreset,
+                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles, ShaderFolder, ShaderPreset, ToRa, RaEnable, RaUser, RaPassword, RaSignIn, RaSignOut,
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
                       ToMods, Mod, OpenModsFolder,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
@@ -167,7 +167,14 @@ private:
     std::uint64_t net_started_ns_ = 0;  // when it was opened
     net::SessionState net_seen_ = net::SessionState::Connecting;
     std::vector<std::uint8_t> net_resume_;  // a guest's own game from before it joined
-    bool editing_address_ = false;          // typing the address to join
+    bool editing_address_ = false;          // typing into a text line: typing_into_ says which
+    std::string* typing_into_ = nullptr;     // the join address, or a RetroAchievements sign-in field
+    bool typing_secret_ = false;             // a password: not saved, shown as *
+    // RetroAchievements sign-in, as typed; the password is cleared once it's sent.
+    std::string ra_user_, ra_password_;
+    std::string ra_loaded_sha1_;  // the dump RetroAchievements was given
+    void start_typing(std::string* into, bool secret);
+    void show_ra_notices();
     std::uint32_t net_game_id() const;
     void net_start(bool host, int port = 0);
     void net_update(std::uint64_t now_ns);

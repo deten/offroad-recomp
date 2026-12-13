@@ -458,7 +458,7 @@ How it works:
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
-| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders (done, 8e), optional RetroAchievements |
+| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders (done, 8e), optional RetroAchievements (done, 8f) |
 
 ---
 
@@ -503,7 +503,7 @@ How it works:
    - the arguments `rl_ach_init` needs for an events-only list (and which `console` value, if any, an arcade port uses);
    - read `docs/adding-it.md`, the samples, and the SDK guide at recomplauncher.com/sdk;
    - whether players need a RecompLauncher account.
-10. Does retroachievements.org have a set for the arcade game? Check by hand.
+10. Does retroachievements.org have a set for the arcade game? Check by hand. (It has one for the SNES game, game 3808, which 8f uses.)
 11. librashader interop with the SDL3 GPU API (needed only for the stretch slang-shader feature). Answered in §15.2 (8e): the game draws with SDL's renderer, not the GPU API, and librashader draws with the renderer's own Direct3D 11 device or OpenGL context.
 
 ## 14. Phase 7: the SNES version
@@ -578,6 +578,7 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
 3. **8c** Mods: IPS and BPS patches, for both versions.
 4. **8d** HD tile packs for the SNES version.
 5. **8e** Slang shaders through librashader.
+6. **8f** RetroAchievements for the SNES version (casual).
 
 ### 15.2 Progress
 - **8a: HD tile packs.** The board's background is a ROM tilemap: 4,096 8x8 tiles of 3-bit colour, in 8 palette groups, scrolled as a whole. A CPU-drawn foreground layer (VRAM) sits on top. Each pixel's 10-bit pen holds both: background in d0-d5, foreground in d6-d9. The palette decides what shows, and a pen with any foreground bits shows the foreground.
@@ -607,6 +608,11 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
   - OpenGL: the program, framebuffers, vertex array, buffer bindings and active unit are saved and put back; samplers are unbound (they override SDL's filtering), and scissor and blending are off while the chain draws (SDL sets both again). librashader samples the input with mipmap filters, and SDL's texture has a single level, so without `GL_TEXTURE_MAX_LEVEL` 0 the texture is incomplete and reads as black. With that set, Direct3D 11 and OpenGL give identical pictures.
   - App: Options, Display picks a folder under `{data}/shaders`, then a preset in it (found at any depth; a whole collection is a few thousand). The shader draws the Enhanced view at the shown size, from the picture with colour settings and any HD pack applied; the CRT look, scanlines, filter and blending are skipped. A preset that won't load leaves the plain picture, with librashader's message in the log.
   - How it was checked. A two-pass test preset (a tint from a lookup picture, then dark lines between source lines) drew the same 1280x960 picture on Direct3D 11 and OpenGL, every pixel equal, and a `#reference` preset loaded. A missing preset, a shader that doesn't compile and a missing DLL each showed the plain picture and a message. The menu went from Off through each folder and preset, and the choice was saved. Not yet tried: presets from libretro's collection, and Linux itself (the OpenGL path was tried on Windows).
+- **8f: RetroAchievements.** The Recomp Achievements SDK in `third_party/rl-achievements` has an optional RetroAchievements part (`rl_retroachievements.h`, rcheevos inside) that talks to retroachievements.org itself, casual only, with the game's own name and version in each request. It is built in (`RL_ACH_RETROACHIEVEMENTS`), so no rcheevos download was needed.
+  - Console and memory: the library takes a console and a memory reader once, at `rl_ach_init`, and Recomp Achievements' messages to RecompLauncher carry the console name. So RetroAchievements is a setting that takes effect at the next start: off, the library starts as before (no console, no memory); on, it starts as `snes` with a reader of work RAM at RetroAchievements' addresses 0 to 0x1FFFF. Shutting it down and starting it again mid-session would reconnect to RecompLauncher as a new session, so the game doesn't.
+  - The arcade version has no RetroAchievements memory map here (its sets read memory as an arcade emulator lays it out), so the rules are held while it runs, and while mods change the SNES game. The reader still serves the SNES's memory whenever a dump is loaded: rcheevos checks every address when a set loads and disables achievements whose memory it can't read. That was found in testing, when a set loaded while the arcade ran came up with its achievement disabled.
+  - The game is identified from the dump before mods (`rl_ra_load_game_data`). Options, RetroAchievements has the switch, user name and password lines (typed; the password shown as `*`, never saved, cleared once sent), Sign In, Sign Out, and the status. Notices become toasts starting "RetroAchievements:". While a menu pauses the game, the library is kept connected once a second.
+  - How it was checked: against a stand-in server on 127.0.0.1 (`OFFROAD_RA_HOST`). Covered: sign-in by password, then by the kept token after a restart; a wrong password; the hash sent (MD5 of the 512 KB ROM, `0c1cc5369a31c988858a087598bab9c3`); a one-achievement set on work RAM byte 0x540, which the title demo sets, unlocked in casual mode; held while the arcade version ran, then unlocked after a switch to the SNES. The password appeared only in the sign-in request, never in the log, settings or the kept file. Not tried: retroachievements.org itself, with a real account and the game's real set.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

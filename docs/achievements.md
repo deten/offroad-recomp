@@ -2,6 +2,8 @@
 
 A draft for RecompLauncher's List Builder, to be reviewed by the RecompLauncher team before it goes live. It is an **events** list: the port watches the game's RAM (see [ram-map.md](ram-map.md)) and fires the named events below. All text here is original to this project. The same list, in the list format, is [packaging/achievements.json](../packaging/achievements.json).
 
+RetroAchievements is a different thing: the SNES version can earn RetroAchievements' own set with the player's RetroAchievements account (see [retroachievements.md](retroachievements.md)). Those unlocks aren't part of this list.
+
 The list leaves out `console`: the format has no arcade value yet, and an events list doesn't read console memory. The `game` id is a placeholder until the game is claimed in RecompLauncher.
 
 ## Events the port fires

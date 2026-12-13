@@ -45,7 +45,9 @@ FetchContent_MakeAvailable(SDL3 miniz)
 
 # --- TinyCC (shared, loaded at run time) ------------------------------------------
 add_subdirectory(third_party/tinycc)
-# RecompLauncher's achievements library; its own tests and samples stay off.
+# RecompLauncher's achievements library; its own tests and samples stay off. With its
+# RetroAchievements part: the player can sign in from Options (casual, SNES version only).
+set(RL_ACH_RETROACHIEVEMENTS ON CACHE BOOL "" FORCE)
 add_subdirectory(third_party/rl-achievements/sdk EXCLUDE_FROM_ALL)
 
 # --- Core library: everything except the window/main loop, so tests can link it
