@@ -17,61 +17,6 @@ constexpr int kHblankStart = 274 * 4;
 constexpr int kHdmaDot = 1104;  // HDMA runs as each visible line's drawing ends
 } // namespace
 
-// --- sound unit stand-in ----------------------------------------------------------------
-
-void ApuStub::cpu_write(int port, std::uint8_t v) { to_apu[port & 3] = v; }
-
-// Starting the program at the boot ROM's own entry ($FFC0) restarts the loader, which is
-// how games send a second upload. The kick has been echoed by then; the loader's "ready"
-// comes after the game has seen that echo.
-void ApuStub::begin(std::uint16_t at) {
-    if (at == 0xffc0) {
-        state = Restarting;
-        return;
-    }
-    start = at;
-    state = Running;
-}
-
-// The boot ROM's protocol, acted on when the game next looks at the ports (the sound unit
-// is slower than the CPU, so it always sees both bytes of a 16-bit write together).
-void ApuStub::poll() {
-    switch (state) {
-        case Restarting:
-            state = Ready;
-            to_cpu[0] = 0xaa;
-            to_cpu[1] = 0xbb;
-            break;
-        case Ready:
-            if (to_apu[0] == 0xcc) {
-                address = std::uint16_t(to_apu[2] | to_apu[3] << 8);
-                to_cpu[0] = 0xcc;
-                expected = 0;
-                if (to_apu[1] != 0) state = Receiving;
-                else begin(address);
-            }
-            break;
-        case Receiving:
-            if (to_apu[0] == to_cpu[0]) break;  // nothing new
-            if (to_apu[0] == expected) {         // the next byte
-                ram[address] = to_apu[1];
-                address = std::uint16_t(address + 1);
-                ++uploaded;
-                ++expected;
-                to_cpu[0] = to_apu[0];
-            } else {                             // a new block, or the start address
-                address = std::uint16_t(to_apu[2] | to_apu[3] << 8);
-                to_cpu[0] = to_apu[0];
-                expected = 0;
-                if (to_apu[1] == 0) begin(address);
-            }
-            break;
-        case Running:
-            for (int i = 0; i < 4; ++i) to_cpu[i] = to_apu[i];
-            break;
-    }
-}
-
 // --- machine ----------------------------------------------------------------------------
 
 Snes::Snes(Cartridge cart) : cart_(std::move(cart)) {
@@ -91,7 +36,7 @@ void Snes::reset() {
     hdmaen_ = 0;
     memsel_ = 0;
     rdnmi_ = timeup_ = 0;
-    apu_ = ApuStub{};
+    apu_.reset();
     cpu_.set_irq(false);
     cpu_.reset();
 }
@@ -99,6 +44,14 @@ void Snes::reset() {
 void Snes::run_frame() {
     frame_done_ = false;
     while (!frame_done_) cpu_.step();
+    sync_apu();
+}
+
+// The sound unit runs on its own clock (1.024 MHz); it catches up whenever the CPU touches
+// its ports, and at the end of each frame.
+void Snes::sync_apu() {
+    const std::uint64_t whole = master_ / kMasterHz, part = master_ % kMasterHz;
+    apu_.run_until(whole * Apu::kClockHz + part * Apu::kClockHz / kMasterHz);
 }
 
 std::uint8_t Snes::bus_read(void* ctx, std::uint32_t a) { return static_cast<Snes*>(ctx)->read(a); }
@@ -425,8 +378,8 @@ void Snes::run_dma(std::uint8_t channels) {
 std::uint8_t Snes::read_b(std::uint8_t reg) {
     if (reg < 0x40) return ppu_.read(reg, mdr_, line_, dot_);
     if (reg < 0x80) {
-        apu_.poll();
-        return apu_.to_cpu[reg & 3];
+        sync_apu();
+        return apu_.cpu_read(reg & 3);
     }
     if (reg == 0x80) {
         const std::uint8_t v = wram_[wram_port_ & 0x1ffff];
@@ -442,6 +395,7 @@ void Snes::write_b(std::uint8_t reg, std::uint8_t v) {
         return;
     }
     if (reg < 0x80) {
+        sync_apu();
         apu_.cpu_write(reg & 3, v);
         return;
     }

@@ -52,6 +52,7 @@ add_subdirectory(third_party/rl-achievements/sdk EXCLUDE_FROM_ALL)
 add_library(offroad_core STATIC
     src/cpu/z80/z80.cpp
     src/cpu/w65816/w65816.cpp
+    src/cpu/spc700/spc700.cpp
     src/cpu/i186/i186.cpp
     src/cpu/i186/i186_periph.cpp
     src/core/args.cpp
@@ -71,7 +72,9 @@ add_library(offroad_core STATIC
     src/audio/mixer.cpp
     src/audio/post.cpp
     src/input/bindings.cpp
+    src/machine/snes/apu.cpp
     src/machine/snes/cart.cpp
+    src/machine/snes/dsp.cpp
     src/machine/snes/ppu.cpp
     src/machine/snes/snes.cpp
     src/recomp/tcc.cpp

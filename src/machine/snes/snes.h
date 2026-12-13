@@ -1,12 +1,13 @@
 #pragma once
 // The SNES around a LoROM cartridge: the 5A22's bus, registers, DMA, HDMA and timing, the
-// picture processor (ppu.h), and the sound unit's upload protocol. The SNES plan is in
-// docs/phase0-research.md §14; the sound processor itself (7d) is still to come.
+// picture processor (ppu.h) and the sound unit (apu.h). The SNES plan is in
+// docs/phase0-research.md §14.
 #include <array>
 #include <cstdint>
 #include <vector>
 
 #include "cpu/w65816/w65816.h"
+#include "machine/snes/apu.h"
 #include "machine/snes/cart.h"
 #include "machine/snes/ppu.h"
 
@@ -18,30 +19,11 @@ constexpr int kDotsPerLine = 1364;
 constexpr int kLinesPerFrame = 262;
 constexpr int kVblankLine = 225;
 
-// The sound unit, until the SPC700 runs (stage 7d). Its boot ROM's upload protocol is done
-// here in C++ (no console firmware is needed): the game sends its sound program into the
-// unit's 64 KB of RAM and names where it starts. After that the ports echo what the game
-// last wrote, which is how a sound program usually acknowledges commands.
-struct ApuStub {
-    std::array<std::uint8_t, 0x10000> ram{};
-    std::uint8_t to_apu[4] = {};    // last written by the CPU
-    std::uint8_t to_cpu[4] = {0xaa, 0xbb, 0, 0};
-    enum State : std::uint8_t { Ready, Receiving, Restarting, Running } state = Ready;
-    std::uint16_t address = 0;      // where the next byte goes
-    std::uint8_t expected = 0;      // the byte counter the CPU sends next
-    std::uint16_t start = 0;        // where the uploaded program starts
-    std::uint32_t uploaded = 0;     // bytes received, for reports
-
-    void cpu_write(int port, std::uint8_t v);
-    void poll();  // acts on what the game has written, before it reads
-
-private:
-    void begin(std::uint16_t at);
-};
-
 class Snes {
 public:
     explicit Snes(Cartridge cart);
+    Snes(const Snes&) = delete;
+    Snes& operator=(const Snes&) = delete;
 
     void reset();
     // Runs until the end of the current frame (the start of line 0 of the next). The
@@ -55,7 +37,9 @@ public:
     const Ppu& ppu() const { return ppu_; }
     const std::vector<std::uint8_t>& rom() const { return cart_.rom; }
     const std::array<std::uint8_t, 0x20000>& wram() const { return wram_; }
-    const ApuStub& apu() const { return apu_; }
+    const Apu& apu() const { return apu_; }
+    // Sound so far: 32 kHz stereo, left then right, appended to `out`.
+    void drain_audio(std::vector<std::int16_t>& out) { apu_.drain(out); }
     const w65816::Cpu& cpu() const { return cpu_; }
     std::uint64_t frame() const { return frame_; }
     std::uint64_t master_clock() const { return master_; }
@@ -85,6 +69,7 @@ private:
     int hdma_line();                               // returns the clocks it took
     void hdma_load(int channel);
     void auto_joypad();
+    void sync_apu();                               // brings the sound unit up to now
 
     Cartridge cart_;
     w65816::Cpu cpu_;
@@ -107,7 +92,7 @@ private:
     std::uint16_t joy_[4] = {};             // $4218-$421F
     std::uint32_t serial_[2] = {};          // $4016/$4017 shift registers
     std::uint8_t strobe_ = 0;
-    ApuStub apu_;
+    Apu apu_;
     std::uint8_t mdr_ = 0;                  // open bus: the last value on the data bus
 
     std::uint64_t master_ = 0;

@@ -31,8 +31,10 @@
 #include "core/args.h"
 #include "input/bindings.h"
 #include "machine/snes/cart.h"
+#include "machine/snes/dsp.h"
 #include "machine/snes/snes.h"
 #include "cpu/w65816/w65816.h"
+#include "cpu/spc700/spc700.h"
 #include "machine/leland/eeprom_93c46.h"
 #include "machine/leland/pit8254.h"
 #include "machine/leland/offroad_machine.h"
@@ -1101,6 +1103,146 @@ static void test_snes_cart() {
     CHECK(lorom_offset(0xfe8000, 0x80000) == (0x7e * 0x8000) % 0x80000 && lorom_offset(0xff0000, 0x80000) == -1);
 }
 
+// --- SPC700 ---------------------------------------------------------------------------
+
+struct SpcTestBus : spc700::Bus {
+    std::vector<std::uint8_t> mem = std::vector<std::uint8_t>(0x10000, 0);
+    int accesses = 0;
+    SpcTestBus() {
+        ctx = this;
+        read = [](void* c, std::uint16_t a) -> std::uint8_t {
+            auto* b = static_cast<SpcTestBus*>(c);
+            ++b->accesses;
+            return b->mem[a];
+        };
+        write = [](void* c, std::uint16_t a, std::uint8_t v) {
+            auto* b = static_cast<SpcTestBus*>(c);
+            ++b->accesses;
+            b->mem[a] = v;
+        };
+    }
+    void put(std::uint16_t at, std::initializer_list<int> bytes) {
+        for (int v : bytes) mem[at++] = std::uint8_t(v);
+    }
+};
+
+static void test_spc700() {
+    using spc700::Cpu;
+    auto fresh = [](SpcTestBus& bus) {
+        Cpu c;
+        c.bus = &bus;
+        c.pc = 0x0200;
+        c.psw = 0;
+        return c;
+    };
+    {  // ADC: carry, half carry, overflow
+        SpcTestBus bus;
+        Cpu c = fresh(bus);
+        c.a = 0x7f;
+        bus.put(0x200, {0x88, 0x01, 0x88, 0x80});  // ADC A,#1; ADC A,#$80
+        CHECK(c.step() == 2 && c.a == 0x80 && (c.psw & spc700::V) && (c.psw & spc700::H) && (c.psw & spc700::N));
+        c.step();
+        CHECK(c.a == 0x00 && (c.psw & spc700::C) && (c.psw & spc700::Z) && (c.psw & spc700::V));
+    }
+    {  // SBC and CMP
+        SpcTestBus bus;
+        Cpu c = fresh(bus);
+        c.a = 0x10;
+        c.psw = spc700::C;
+        bus.put(0x200, {0xa8, 0x20, 0x68, 0xf0});  // SBC A,#$20; CMP A,#$F0
+        c.step();
+        CHECK(c.a == 0xf0 && !(c.psw & spc700::C) && (c.psw & spc700::N));
+        c.step();
+        CHECK((c.psw & spc700::C) && (c.psw & spc700::Z));
+    }
+    {  // MUL, DIV, XCN, DAA
+        SpcTestBus bus;
+        Cpu c = fresh(bus);
+        c.y = 200;
+        c.a = 100;
+        c.x = 7;
+        bus.put(0x200, {0xcf, 0x9e, 0x9f});
+        CHECK(c.step() == 9 && c.y == 0x4e && c.a == 0x20);  // 20000 = $4E20
+        CHECK(c.step() == 12 && c.a == 190 && c.y == 238 && (c.psw & spc700::V));  // Y >= X: the overflow form
+        SpcTestBus b2;
+        Cpu d = fresh(b2);
+        d.y = 0x00;
+        d.a = 100;
+        d.x = 7;
+        b2.put(0x200, {0x9e, 0x9f, 0xdf});
+        d.step();
+        CHECK(d.a == 14 && d.y == 2 && !(d.psw & spc700::V));
+        d.a = 0x12;
+        d.step();
+        CHECK(d.a == 0x21);
+        d.a = 0x1a;
+        d.psw = 0;
+        d.step();
+        CHECK(d.a == 0x20);  // DAA: $1A becomes $20
+    }
+    {  // 16-bit: MOVW, INCW across a byte, ADDW, SUBW, CMPW
+        SpcTestBus bus;
+        Cpu c = fresh(bus);
+        bus.put(0x0010, {0xff, 0x12});
+        bus.put(0x200, {0x3a, 0x10, 0xba, 0x10, 0x7a, 0x10, 0x9a, 0x10, 0x5a, 0x10});
+        c.step();
+        CHECK(bus.mem[0x10] == 0x00 && bus.mem[0x11] == 0x13);
+        c.step();
+        CHECK(c.a == 0x00 && c.y == 0x13);
+        c.step();
+        CHECK(c.a == 0x00 && c.y == 0x26 && !(c.psw & spc700::C));
+        c.step();
+        CHECK(c.a == 0x00 && c.y == 0x13 && (c.psw & spc700::C));
+        c.step();
+        CHECK((c.psw & spc700::Z) && (c.psw & spc700::C));
+    }
+    {  // CALL, RET, PCALL, TCALL, branches and their cycles, the direct page flag
+        SpcTestBus bus;
+        Cpu c = fresh(bus);
+        c.sp = 0xef;
+        bus.put(0x200, {0x3f, 0x00, 0x03});  // CALL $0300
+        bus.put(0x300, {0x6f});              // RET
+        CHECK(c.step() == 8 && c.pc == 0x300 && c.sp == 0xed && bus.mem[0x1ef] == 0x02 && bus.mem[0x1ee] == 0x03);
+        CHECK(c.step() == 5 && c.pc == 0x203 && c.sp == 0xef);
+        bus.put(0x203, {0x11});              // TCALL 1: vector at $FFDC
+        bus.put(0xffdc, {0x00, 0x04});
+        c.step();
+        CHECK(c.pc == 0x400);
+        bus.put(0x400, {0xf0, 0x10, 0xd0, 0x10});  // BEQ (not taken), BNE (taken)
+        CHECK(c.step() == 2 && c.pc == 0x402);
+        CHECK(c.step() == 4 && c.pc == 0x414);
+        bus.put(0x414, {0x40, 0xe4, 0x05});   // SETP; MOV A,$05 reads $0105
+        bus.mem[0x105] = 0x77;
+        c.step();
+        c.step();
+        CHECK(c.a == 0x77);
+    }
+    {  // bit instructions
+        SpcTestBus bus;
+        Cpu c = fresh(bus);
+        bus.put(0x200, {0xe2, 0x20, 0xb3, 0x20, 0x05, 0xaa, 0x20, 0xe0});  // SET1 $20.7; BBC $20.5 (taken); ...
+        c.step();
+        CHECK(bus.mem[0x20] == 0x80);
+        CHECK(c.step() == 7 && c.pc == 0x20a);
+        c.pc = 0x205;
+        c.step();  // MOV1 C, $0020.7
+        CHECK(c.psw & spc700::C);
+    }
+    // Every instruction that doesn't jump moves PC by its length.
+    const std::uint8_t jumps[] = {0x0f, 0x1f, 0x3f, 0x4f, 0x5f, 0x6f, 0x7f, 0xef, 0xff};
+    for (int op = 0; op < 256; ++op) {
+        if ((op & 0x0f) == 1 || std::find(std::begin(jumps), std::end(jumps), op) != std::end(jumps)) continue;
+        SpcTestBus bus;
+        Cpu c = fresh(bus);
+        c.x = 1;  // DIV by a non-zero
+        bus.mem[0x200] = std::uint8_t(op);
+        c.step();
+        const int len = spc700::instruction_length(std::uint8_t(op));
+        if (c.pc - 0x200 != len) std::printf("  SPC700 %02X: PC moved %d, length says %d\n", op, c.pc - 0x200, len);
+        CHECK(c.pc - 0x200 == len);
+    }
+}
+
 // The SNES machine on a made-up cartridge: DMA into VRAM, multiply and divide, NMI each
 // frame, and frame timing; then the sound unit's upload protocol.
 static void test_snes_machine() {
@@ -1127,7 +1269,8 @@ static void test_snes_machine() {
     put(0xa000, {0xe6, 0x10, 0x40});                      // NMI: INC $10; RTI
     put(0xffea, {0x00, 0xa0});
     put(0xfffc, {0x00, 0x80});
-    snes::Snes m(std::move(cart));
+    auto owned = std::make_unique<snes::Snes>(std::move(cart));
+    snes::Snes& m = *owned;
     m.run_frame();
     CHECK(m.ppu().vram[0] == 0x2211 && m.ppu().vram[1] == 0x4433);
     CHECK(m.wram()[0] == 132 && m.wram()[1] == 14 && m.wram()[2] == 2);
@@ -1138,26 +1281,90 @@ static void test_snes_machine() {
     const std::uint64_t frame_clocks = std::uint64_t(snes::kDotsPerLine) * snes::kLinesPerFrame;
     CHECK(m.master_clock() >= 3 * frame_clocks && m.master_clock() < 3 * frame_clocks + 64);
 
-    // Upload two bytes to $0300, then a second upload after restarting the loader, then run.
-    snes::ApuStub apu;
-    auto write = [&](int port, int v) { apu.cpu_write(port, std::uint8_t(v)); };
-    auto read0 = [&]() { apu.poll(); return apu.to_cpu[0]; };
-    CHECK(read0() == 0xaa && apu.to_cpu[1] == 0xbb);
-    write(1, 1); write(2, 0x00); write(3, 0x03); write(0, 0xcc);
-    CHECK(read0() == 0xcc);
-    write(0, 0); write(1, 0x5a);  // the index first, as a 16-bit write does
-    CHECK(read0() == 0);
-    write(1, 0xa5); write(0, 1);
-    CHECK(read0() == 1);
-    write(1, 0); write(2, 0xc0); write(3, 0xff); write(0, 3);  // start at $FFC0: restart the loader
-    CHECK(read0() == 3);
-    CHECK(read0() == 0xaa && apu.to_cpu[1] == 0xbb);
-    write(1, 0); write(2, 0x00); write(3, 0x03); write(0, 0xcc);  // no data: start at $0300
-    CHECK(read0() == 0xcc && apu.state == snes::ApuStub::Running && apu.start == 0x0300);
-    CHECK(apu.ram[0x300] == 0x5a && apu.ram[0x301] == 0xa5 && apu.uploaded == 2);
-    write(2, 0x42);
-    apu.poll();
-    CHECK(apu.to_cpu[2] == 0x42);  // the program's stand-in echoes
+}
+
+// The sound unit: the loader's protocol, a program that runs and goes back to the loader,
+// and the sound chip playing a steady sample.
+static void test_snes_apu() {
+    {
+        auto apu = std::make_unique<snes::Apu>();
+        auto run = [&](int cycles) { apu->run_until(apu->cycle() + std::uint64_t(cycles)); };
+        auto write = [&](int port, int v) { apu->cpu_write(port, std::uint8_t(v)); };
+        run(3000);
+        CHECK(apu->cpu_read(0) == 0xaa && apu->cpu_read(1) == 0xbb && apu->loading());
+        write(1, 1); write(2, 0x00); write(3, 0x03); write(0, 0xcc);
+        run(100);
+        CHECK(apu->cpu_read(0) == 0xcc);
+        const std::uint8_t program[] = {
+            0x8f, 0x01, 0xfa,  // MOV $FA,#1
+            0x8f, 0x81, 0xf1,  // MOV $F1,#$81: timer 0 on, boot ROM area on
+            0xe4, 0xf6,        // loop: MOV A,$F6
+            0xc4, 0xf6,        //   MOV $F6,A: echo port 2
+            0xe4, 0xf5,        //   MOV A,$F5
+            0x68, 0x77,        //   CMP A,#$77
+            0xd0, 0xf6,        //   BNE loop
+            0x5f, 0xc0, 0xff,  // JMP $FFC0: back to the loader
+        };
+        int i = 0;
+        for (std::uint8_t byte : program) {
+            write(1, byte);
+            write(0, i);
+            run(100);
+            CHECK(apu->cpu_read(0) == i);
+            ++i;
+        }
+        CHECK(apu->uploaded() == sizeof program && apu->ram()[0x0310] == 0x5f);
+        write(1, 0); write(2, 0x00); write(3, 0x03); write(0, i + 2);  // no more: start at $0300
+        run(100);
+        CHECK(apu->cpu_read(0) == i + 2 && !apu->loading() && apu->program_start() == 0x0300 && apu->uploads() == 1);
+        write(2, 0x42);
+        run(200);
+        CHECK(apu->cpu_read(2) == 0x42);  // the program echoes
+        write(1, 0x77);
+        run(200);
+        CHECK(apu->loading());
+        run(3000);
+        CHECK(apu->cpu_read(0) == 0xaa && apu->cpu_read(1) == 0xbb);
+        std::vector<std::int16_t> sound;
+        apu->drain(sound);
+        const std::uint64_t samples = apu->cycle() / 32;
+        CHECK(sound.size() == samples * 2);
+    }
+    {
+        // A sample of one repeating BRR block whose every value is 2048, played by voice 0
+        // at full gain at half speed: the output holds steady whatever the interpolation's
+        // position between samples.
+        std::vector<std::uint8_t> ram(0x10000, 0);
+        snes::Dsp dsp(ram.data());
+        dsp.reset();
+        ram[0x200] = 0x00; ram[0x201] = 0x03; ram[0x202] = 0x00; ram[0x203] = 0x03;
+        ram[0x300] = 0xb3;  // shift 11, no filter, loop, end
+        for (int i = 1; i < 9; ++i) ram[std::size_t(0x300 + i)] = 0x11;
+        auto reg = [&](int r, int v) { dsp.write(std::uint8_t(r), std::uint8_t(v)); };
+        reg(0x00, 127); reg(0x01, 127); reg(0x02, 0x00); reg(0x03, 0x08); reg(0x04, 0);
+        reg(0x05, 0x00); reg(0x07, 0x7f);
+        reg(0x0c, 127); reg(0x1c, 127); reg(0x5d, 0x02); reg(0x6c, 0x20); reg(0x4c, 0x01);
+        std::int16_t l = 0, r = 0;
+        int lo = 99999, hi = -99999;
+        for (int i = 0; i < 400; ++i) {
+            dsp.sample(&l, &r);
+            CHECK(l == r);
+            if (i >= 20) {
+                lo = std::min<int>(lo, l);
+                hi = std::max<int>(hi, l);
+            }
+        }
+        if (lo < 1960 || hi > 2040) std::printf("  DSP steady output %d..%d\n", lo, hi);
+        CHECK(lo >= 1960 && hi <= 2040);
+        CHECK(dsp.read(0x08) == 0x7f && (dsp.read(0x7c) & 1));  // ENVX full; ENDX set at the block's end
+        reg(0x6c, 0x60);  // mute
+        dsp.sample(&l, &r);
+        CHECK(l == 0 && r == 0);
+        reg(0x6c, 0x20);
+        reg(0x5c, 0x01);  // key off: the release fades it out
+        for (int i = 0; i < 300; ++i) dsp.sample(&l, &r);
+        CHECK(l == 0 && dsp.read(0x08) == 0);
+    }
 }
 
 // The public per-instruction 65816 suite (SingleStepTests), converted to flat text, when
@@ -1280,6 +1487,20 @@ static int w65816_suite(const std::filesystem::path& dir) {
 }
 
 // A 24-bit BMP of a 0x00RRGGBB picture.
+// 16-bit stereo PCM.
+static bool write_wav(const std::filesystem::path& file, const std::vector<std::int16_t>& pcm, int rate) {
+    std::ofstream f(file, std::ios::binary);
+    if (!f) return false;
+    auto u32 = [&](std::uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+    auto u16 = [&](std::uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+    const std::uint32_t bytes = std::uint32_t(pcm.size() * 2);
+    f.write("RIFF", 4); u32(36 + bytes); f.write("WAVEfmt ", 8);
+    u32(16); u16(1); u16(2); u32(std::uint32_t(rate)); u32(std::uint32_t(rate) * 4); u16(4); u16(16);
+    f.write("data", 4); u32(bytes);
+    f.write(reinterpret_cast<const char*>(pcm.data()), std::streamsize(bytes));
+    return bool(f);
+}
+
 static bool write_bmp(const std::filesystem::path& file, const std::uint32_t* px, int w, int h) {
     std::ofstream f(file, std::ios::binary);
     if (!f) return false;
@@ -1371,7 +1592,8 @@ static void test_snes_hdma() {
                  0x80, 0xfe});
     put(0x9000, {0x01, 0x0f, 0x01, 0x05, 0x00});  // 1 line at 15, then 1 line at 5, then stop
     put(0xfffc, {0x00, 0x80});
-    snes::Snes m(std::move(cart));
+    auto owned = std::make_unique<snes::Snes>(std::move(cart));
+    snes::Snes& m = *owned;
     m.run_frame();
     m.run_frame();
     const auto& f = m.ppu().frame();
@@ -1395,7 +1617,8 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     if (c.id != snes::CartId::Known) return 1;
 
     // Run the game and report what it has done by a few points in time.
-    snes::Snes m(std::move(c));
+    auto owned = std::make_unique<snes::Snes>(std::move(c));
+    snes::Snes& m = *owned;
     std::printf("Reset: PC %02X:%04X, %s mode\n", m.cpu().pb, m.cpu().pc, m.cpu().e ? "emulation" : "native");
     // After the title: presses to go through the menus into a race (frame, buttons, frames
     // held), with pictures along the way.
@@ -1412,6 +1635,7 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     std::vector<int> checkpoints = {1, 2, 5, 10, 30, 60, 120, 300, 600};
     for (int f = 660; f <= 3600; f += 60) checkpoints.push_back(f);
     int done = 0;
+    std::vector<std::int16_t> sound;
     for (int f : checkpoints) {
         while (done < f) {
             int buttons = done > 1500 ? 0x8000 : 0;  // then hold B (the accelerator) in the race
@@ -1419,6 +1643,7 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
                 if (done >= p.frame && done < p.frame + p.held) buttons = p.buttons;
             m.set_pad(0, std::uint16_t(buttons));
             m.run_frame();
+            m.drain_audio(sound);
             ++done;
         }
         int vram_used = 0, colours = 0;
@@ -1426,15 +1651,24 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
         for (int i = 0; i < 256; ++i) colours += (m.ppu().cgram[std::size_t(i) * 2] | m.ppu().cgram[std::size_t(i) * 2 + 1]) != 0;
         const auto& apu = m.apu();
         std::printf("Frame %3d: PC %02X:%04X, %llu instructions, NMIs %u (NMITIMEN %02X), INIDISP %02X, BGMODE %02X, "
-                    "TM %02X, VRAM words %d, colours %d, sound: %s, %u bytes, start %04X%s\n",
+                    "TM %02X, VRAM words %d, colours %d, sound: %s, %u bytes in %u uploads, start %04X, SPC700 PC %04X, "
+                    "%zu samples%s\n",
                     f, m.cpu().pb, m.cpu().pc, static_cast<unsigned long long>(m.cpu().instructions), m.nmi_count(),
                     m.nmitimen(), m.ppu().reg[0x00], m.ppu().reg[0x05], m.ppu().reg[0x2c], vram_used, colours,
-                    apu.state == snes::ApuStub::Running ? "running" : apu.state == snes::ApuStub::Receiving ? "receiving" : "waiting",
-                    apu.uploaded, apu.start, m.hdma_used() ? ", HDMA used" : "");
+                    apu.loading() ? "loading" : "running", apu.uploaded(), apu.uploads(), apu.program_start(), apu.cpu().pc,
+                    sound.size() / 2, m.hdma_used() ? ", HDMA used" : "");
         if (!shots.empty())
             write_bmp(shots / ("frame" + std::to_string(f) + ".bmp"), m.ppu().frame().data(), snes::kScreenWidth,
                       snes::kScreenHeight);
     }
+    long long peak = 0, sum = 0;
+    for (std::int16_t v : sound) {
+        peak = std::max<long long>(peak, std::abs(int(v)));
+        sum += std::abs(int(v));
+    }
+    std::printf("Sound: %zu samples, peak %lld, mean level %.1f\n", sound.size() / 2, peak,
+                sound.empty() ? 0.0 : double(sum) / double(sound.size()));
+    if (!shots.empty()) write_wav(shots / "sound.wav", sound, snes::Apu::kSampleRate);
     return 0;
 }
 
@@ -2039,7 +2273,9 @@ int main(int argc, char** argv) {
     test_w65816_arithmetic();
     test_w65816_modes();
     test_w65816_control();
+    test_spc700();
     test_snes_machine();
+    test_snes_apu();
     test_snes_ppu();
     test_snes_hdma();
     test_z80_next_is_io();
