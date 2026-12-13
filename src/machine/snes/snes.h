@@ -38,6 +38,9 @@ public:
     const std::vector<std::uint8_t>& rom() const { return cart_.rom; }
     const std::array<std::uint8_t, 0x20000>& wram() const { return wram_; }
     const Apu& apu() const { return apu_; }
+
+    // The whole console, for save states, rewind and run-ahead. The cartridge isn't in it.
+    void serialize(StateIO& st);
     // Sound so far: 32 kHz stereo, left then right, appended to `out`.
     void drain_audio(std::vector<std::int16_t>& out) { apu_.drain(out); }
     const w65816::Cpu& cpu() const { return cpu_; }

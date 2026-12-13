@@ -13,6 +13,10 @@ struct PlayerInput {
     float dial_counts = 0.0f;   // steering: relative encoder movement this frame (+ = right)
     std::uint8_t pedal = 0;     // gas: 0..255
     bool nitro = false;
+    // Directions held, for a machine steered with a D-pad (the SNES): -1 left or up,
+    // +1 right or down.
+    std::int8_t steer = 0;
+    std::int8_t vertical = 0;
 };
 
 struct MachineInputs {
@@ -21,13 +25,21 @@ struct MachineInputs {
     bool service = false;
 };
 
-// The machine's output for one frame, exactly as the hardware composes it:
-// 10-bit pens (background d0-d5, VRAM foreground d6-d9) into a 1024-entry palette.
+// The machine's output for one frame, exactly as the hardware composes it. The arcade
+// board: 10-bit pens (background d0-d5, VRAM foreground d6-d9) into a 1024-entry palette,
+// 320x240. A machine that makes colours directly (the SNES, 256x224) fills `xrgb` instead,
+// sets `direct` and its own size, which is at most 320x240.
 struct FrameBuffer {
     static constexpr int kWidth = timing::kScreenWidth;
     static constexpr int kHeight = timing::kScreenHeight;
     std::array<std::uint16_t, kWidth * kHeight> pens{};
     std::array<std::uint32_t, 1024> palette{};  // 0x00RRGGBB
+    int width = kWidth, height = kHeight;
+    bool direct = false;
+    std::vector<std::uint32_t> xrgb;  // width x height, 0x00RRGGBB, when direct
+    // A pixel's width over its height on the original screen: 1 for the arcade monitor,
+    // 8/7 for the SNES on a TV.
+    float pixel_aspect = 1.0f;
 };
 
 // Palette RAM byte -> colour. MAME: palette_device::BGR_233 (R = bits 0-2, G = 3-5, B = 6-7).
@@ -46,9 +58,18 @@ public:
     virtual void load_nvram(const std::filesystem::path& /*dir*/) {}
     virtual void save_nvram(const std::filesystem::path& /*dir*/) {}
 
-    // Audio produced so far, mono float at kAudioRate; appended to `out`.
+    // Audio produced so far, float at kAudioRate, appended to `out`: mono, or interleaved
+    // left and right when audio_channels() is 2.
     static constexpr int kAudioRate = 48000;
     virtual void drain_audio(std::vector<float>& /*out*/) {}
+    virtual int audio_channels() const { return 1; }
+
+    // Timing: frames last frame_ticks() of a clock_hz() clock (the arcade board's by default).
+    virtual std::int64_t clock_hz() const { return timing::kVideoXtalHz; }
+    virtual std::int64_t frame_ticks() const { return timing::kFrameXtalTicks; }
+    double frame_rate_hz() const { return double(clock_hz()) / double(frame_ticks()); }
+    // How many players the machine takes.
+    virtual int players() const { return 3; }
 
     // Save states: the whole machine at a frame boundary. load_state returns false, and
     // changes nothing, when the data isn't a state of this machine and build.

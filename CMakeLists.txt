@@ -77,6 +77,7 @@ add_library(offroad_core STATIC
     src/machine/snes/dsp.cpp
     src/machine/snes/ppu.cpp
     src/machine/snes/snes.cpp
+    src/machine/snes/snes_machine.cpp
     src/recomp/tcc.cpp
     src/recomp/z80_decode.cpp
     src/recomp/codemap.cpp

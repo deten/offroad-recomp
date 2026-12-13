@@ -27,6 +27,7 @@
 #include "ui/overlay.h"
 
 namespace offroad::leland { class OffroadMachine; }
+namespace offroad::snes { class SnesMachine; }
 
 namespace offroad {
 
@@ -41,8 +42,24 @@ private:
     void init_audio();
     void open_audio_output();  // the chosen output device, or the default if it is gone
     void pump_audio();
-    void load_romset_from(const std::filesystem::path& p);
+    bool load_romset_from(const std::filesystem::path& p);
+    // The SNES version: a cartridge dump (.sfc, .smc, or a zip holding one).
+    bool load_snes_from(const std::filesystem::path& p);
+    // A file chosen or dropped: a SNES dump or the arcade romset, whichever it is. The
+    // version it holds is the one played next.
+    void open_file(const std::filesystem::path& p);
     void open_romset_dialog();
+
+    // Arcade and SNES: both stay loaded, so switching between them is instant. Each keeps
+    // its own save states and saves; settings are shared.
+    enum class Edition { Arcade, Snes };
+    void set_edition(Edition e);
+    void toggle_edition();               // to the other version, or ask for its file
+    std::string edition_label() const;   // for the menu: "Arcade", "SNES - add Arcade version to use"...
+    bool snes_playing() const;
+    leland::OffroadMachine* arcade_playing() const;  // the arcade machine when it is the one playing
+    bool attract_mode() const;           // the playing version's title and demo screens
+    double effective_speed() const;      // the Game Speed setting for the playing machine's frame rate
     void handle(Action a);
     void tick();
     void render();
@@ -67,7 +84,7 @@ private:
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
-                      GameVersion, Hud, Recompile, ToKeys, ToButtons,
+                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
@@ -132,8 +149,13 @@ private:
 
     Romset romset_;
     std::optional<RomsetReport> report_;
-    std::unique_ptr<Machine> machine_;
-    leland::OffroadMachine* offroad_ = nullptr;  // machine_, for the recompiler
+    std::unique_ptr<Machine> arcade_;               // the arcade board, once a romset loads
+    std::unique_ptr<snes::SnesMachine> snes_;       // the SNES, once a cartridge loads
+    Machine* machine_ = nullptr;                    // the one playing
+    Edition edition_ = Edition::Arcade;
+    std::filesystem::path arcade_dir_;              // the arcade version's NVRAM, code map and states
+    std::string snes_error_;                        // why the last SNES file didn't load
+    leland::OffroadMachine* offroad_ = nullptr;     // arcade_, for the recompiler
 
     // The compiler outlives every runtime: compiled code belongs to its library.
     recomp::Compiler compiler_;

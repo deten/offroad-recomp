@@ -198,22 +198,32 @@ std::vector<SDL_FRect> Overlay::bottom_buttons(const std::vector<std::string>& l
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
     const float k = text_scale(), g = kGlyph * k;
-    // Right-aligned: the title screen's own text sits on the left.
-    float x = float(ow) - g * 2;
-    for (const auto& l : labels) x -= float(l.size() + 4) * g + g * 2;
-    x += g * 2;
+    // Right-aligned: the title screen's own text sits on the left. In a narrow window the
+    // padding and gaps tighten so every button stays on screen.
+    float pad = 4, gap = 2;
+    auto start = [&] {
+        float x = float(ow) - g * 2;
+        for (const auto& l : labels) x -= (float(l.size()) + pad) * g + g * gap;
+        return x + g * gap;
+    };
+    float x = start();
+    if (x < g) {
+        pad = 2;
+        gap = 1;
+        x = std::max(0.0f, start());
+    }
     std::vector<SDL_FRect> rects;
     for (std::size_t i = 0; i < labels.size(); ++i) {
-        const float w = float(labels[i].size() + 4) * g, h = g * 3;
+        const float w = (float(labels[i].size()) + pad) * g, h = g * 3;
         const SDL_FRect rc{x, float(oh) - raise - h - g * 2, w, h};
         panel(rc.x, rc.y, rc.w, rc.h, int(i) == hovered ? 235 : 170);
         if (int(i) == hovered) {
             SDL_SetRenderDrawColor(r_, 255, 210, 31, 255);
             SDL_RenderRect(r_, &rc);
         }
-        text(rc.x + g * 2, rc.y + g, labels[i], int(i) == hovered ? SDL_Color{255, 210, 31, 255} : SDL_Color{230, 232, 245, 255});
+        text(rc.x + g * pad / 2, rc.y + g, labels[i], int(i) == hovered ? SDL_Color{255, 210, 31, 255} : SDL_Color{230, 232, 245, 255});
         rects.push_back(rc);
-        x += w + g * 2;
+        x += w + g * gap;
     }
     return rects;
 }

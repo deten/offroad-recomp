@@ -4,6 +4,10 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- The SNES version (Super Off Road, USA) plays in the window, from your own cartridge dump (.sfc, .smc or a zip of one) given with `--snes`, dropped on the window or kept next to the executable. The pause menu's Version line and a title-screen button switch between it and the arcade instantly; with only one of them, the other's entry says to add it. Settings are shared, saves are kept apart, and save states, rewind and run-ahead work there too. `--edition snes` starts in it
+- RecompLauncher asks for the SNES dump as an optional add-on
+- 60 Hz Lock runs at 60.00 frames a second instead of 60.02
+- Title-screen buttons stay on screen in narrow windows
 - Keys and buttons can be changed: Options > Controls has Keyboard Keys (steer, gas, nitro, coin, rewind) and Controller Buttons (gas, nitro, coin, rewind, view; triggers, shoulders and back paddles all work). The menu keys and Start stay fixed. Hints and How to Play show the keys in use
 - The menu cursor no longer stops on How to Play's read-only lines
 - Linux releases are built in the Steam Linux Runtime 3.0 SDK, so they run on glibc 2.31 and later (SteamOS, Ubuntu 20.04, Debian 11 and newer) instead of needing a 2024 system, and come as an AppImage as well as a tarball

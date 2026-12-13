@@ -19,5 +19,8 @@ std::filesystem::path resolve_data_dir(const std::optional<std::string>& cli_dat
 
 // Places to look for a romset when none is given or remembered.
 std::optional<std::filesystem::path> find_romset_nearby();
+// A SNES dump next to the executable or in the current folder (or their roms folders): the
+// first .sfc or .smc, else a zip named "Super Off Road...".
+std::optional<std::filesystem::path> find_snes_nearby();
 
 } // namespace offroad

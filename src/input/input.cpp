@@ -51,8 +51,11 @@ void Input::configure(const Settings& s) {
 }
 
 bool Input::key_held(const bool* k, Bind b) const {
-    for (SDL_Scancode c : keys_[int(b)])
+    for (SDL_Scancode c : keys_[int(b)]) {
+        // On the SNES the Up and Down arrows are the D-pad's, whatever else they are bound to.
+        if (snes_ && (c == SDL_SCANCODE_UP || c == SDL_SCANCODE_DOWN)) continue;
         if (k[c]) return true;
+    }
     return false;
 }
 
@@ -332,6 +335,8 @@ MachineInputs Input::sample_frame() {
     if (key_held(k, Bind::Gas)) p1.pedal = 255;
     if (key_held(k, Bind::Nitro)) p1.nitro = true;
     in.coin[0] = key_held(k, Bind::Coin);
+    p1.steer = std::int8_t(dir[0]);
+    p1.vertical = std::int8_t(int(k[SDL_SCANCODE_DOWN]) - int(k[SDL_SCANCODE_UP]));
     in.coin[1] = k[SDL_SCANCODE_6];
     in.coin[2] = k[SDL_SCANCODE_7];
     in.service = k[SDL_SCANCODE_9];
@@ -346,6 +351,16 @@ MachineInputs Input::sample_frame() {
         const Sint16 stick = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
         const int dpad = int(SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) -
                          int(SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+        // Held directions, for the SNES's D-pad: the D-pad itself, or the stick past halfway.
+        {
+            const Sint16 sy = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
+            const int sx_dir = stick > 16000 ? 1 : stick < -16000 ? -1 : 0;
+            const int sy_dir = sy > 16000 ? 1 : sy < -16000 ? -1 : 0;
+            const int dy = int(SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) -
+                           int(SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_UP));
+            if (pl.steer == 0) pl.steer = std::int8_t(dpad != 0 ? dpad : sx_dir);
+            if (pl.vertical == 0) pl.vertical = std::int8_t(dy != 0 ? dy : sy_dir);
+        }
         if (menu_steering_) {
             // Stick pushed past halfway, or the D-pad: one step per push.
             const int s = stick > 16000 ? 1 : stick < -16000 ? -1 : 0;

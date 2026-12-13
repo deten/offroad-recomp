@@ -81,6 +81,8 @@ public:
     // On the game's own menu screens, arrow keys, D-pad and stick move its cursor one place
     // per tap (repeating when held) instead of spinning the steering continuously.
     void set_menu_steering(bool on) { menu_steering_ = on; }
+    // Playing the SNES version: the Up and Down arrows are its D-pad, never gas.
+    void set_snes(bool on) { snes_ = on; }
     // The next controller to press a button takes this seat (-1: cancel). That press does
     // nothing else.
     void claim_seat(int player) { claiming_ = player; }
@@ -110,6 +112,7 @@ private:
     std::vector<PadInfo> pads_;  // index = player (first 3 pads play)
     int claiming_ = -1;
     bool menu_steering_ = false;
+    bool snes_ = false;
     StepRepeat menu_step_[3];
     SDL_JoystickID last_pad_ = 0;  // 0: the keyboard was used last
     SteerMode steer_mode_ = SteerMode::Stick;

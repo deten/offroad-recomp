@@ -655,7 +655,7 @@ void OffroadMachine::serialize(StateIO& s) {
          analog_result_, palette_view_, xscroll_, yscroll_);
     for (auto& p : vram_port_) s.io(p.addr, p.latch, p.buffer);
     s.io(dial_last_input_, dial_last_result_, in0_, in1_, in3_base_, pedal_, dial_pos_, dial_frac_);
-    s.io(line_, cycle_frac_, line_start_cycle_, frame_, fb_);
+    s.io(line_, cycle_frac_, line_start_cycle_, frame_, fb_.pens, fb_.palette);
     s.mark(state_tag("CPUS"));
     master_.serialize(s);
     slave_.serialize(s);

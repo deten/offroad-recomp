@@ -19,6 +19,22 @@
           "type": "folder"
         }
       ]
+    },
+    {
+      "id": "snes",
+      "label": "Your Super Off Road (USA) SNES cartridge dump, for the SNES version: .sfc, .smc, or a zip holding one.",
+      "help": "Optional. With it, the main menu switches between the arcade and SNES versions; settings are shared, saves are kept apart.",
+      "optional": true,
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "sfc",
+            "smc",
+            "zip"
+          ]
+        }
+      ]
     }
   ],
   "start": {
@@ -29,6 +45,7 @@
     ],
     "args": [
       "--game={input:game}",
+      "--snes={input:snes}",
       "--data={data}"
     ]
   },
@@ -411,7 +428,7 @@
       "id": "speed",
       "label": "Game Speed",
       "group": "Gameplay",
-      "help": "The arcade runs at 65.96 frames a second on any screen. Locking to 60 slows the game by 9% to match a 60 Hz screen exactly.",
+      "help": "The arcade runs at 65.96 frames a second and the SNES at 60.10, on any screen. Locked to 60 matches a 60 Hz screen exactly: 9% slower for the arcade.",
       "choices": [
         {
           "label": "Arcade (65.96 Hz)",

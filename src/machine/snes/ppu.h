@@ -12,6 +12,8 @@
 #include <array>
 #include <cstdint>
 
+#include "core/state_io.h"
+
 namespace offroad::snes {
 
 constexpr int kScreenWidth = 256;
@@ -35,6 +37,14 @@ public:
     // keep their 16-bit value in reg16.
     std::array<std::uint8_t, 0x40> reg{};
     std::array<std::uint16_t, 0x40> reg16{};
+
+    // Everything, including the last picture drawn (so a loaded state shows at once).
+    void serialize(StateIO& st) {
+        st.mark(state_tag("PPU1"));
+        st.io(vram, cgram, oam, reg, reg16, scroll_latch_, mode7_latch_, m7_hofs_, m7_vofs_, vram_addr_,
+              vram_prefetch_, cg_addr_, cg_latch_, oam_addr_, oam_reload_, oam_latch_, fixed_, hcount_latch_,
+              vcount_latch_, latch_flip_h_, latch_flip_v_, counters_latched_, frame_);
+    }
 
 private:
     std::uint16_t vram_address() const;

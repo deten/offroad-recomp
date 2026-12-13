@@ -54,6 +54,16 @@ void Snes::sync_apu() {
     apu_.run_until(whole * Apu::kClockHz + part * Apu::kClockHz / kMasterHz);
 }
 
+void Snes::serialize(StateIO& st) {
+    st.mark(state_tag("SNS1"));
+    cpu_.serialize(st);
+    st.io(wram_, wram_port_, mult_, quot_, wrmpya_, wrdiv_, nmitimen_, wrio_, memsel_, hdmaen_, htime_, vtime_,
+          rdnmi_, timeup_, dma_, hdma_active_, hdma_transfer_, pads_, joy_, serial_, strobe_, mdr_);
+    st.io(master_, line_, dot_, frame_, frame_done_, nmi_count_, hdma_seen_, joy_busy_until_);
+    ppu_.serialize(st);
+    apu_.serialize(st);
+}
+
 std::uint8_t Snes::bus_read(void* ctx, std::uint32_t a) { return static_cast<Snes*>(ctx)->read(a); }
 void Snes::bus_write(void* ctx, std::uint32_t a, std::uint8_t v) { static_cast<Snes*>(ctx)->write(a, v); }
 void Snes::bus_io(void* ctx) { static_cast<Snes*>(ctx)->advance(kIoClocks); }

@@ -1,0 +1,56 @@
+#pragma once
+// The SNES console (snes.h) as one of the app's machines: controls in, picture, stereo sound
+// at the app's 48 kHz, and save states.
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "machine/machine.h"
+#include "machine/snes/snes.h"
+
+namespace offroad::snes {
+
+class SnesMachine : public Machine {
+public:
+    explicit SnesMachine(Cartridge cart);
+
+    const char* name() const override { return "SNES"; }
+    void run_frame(const MachineInputs& in) override;
+    const FrameBuffer& frame() const override { return fb_; }
+    std::uint64_t frame_number() const override { return snes_->frame(); }
+
+    void drain_audio(std::vector<float>& out) override;
+    int audio_channels() const override { return 2; }
+    std::int64_t clock_hz() const override { return kMasterHz; }
+    std::int64_t frame_ticks() const override { return std::int64_t(kDotsPerLine) * kLinesPerFrame; }
+    int players() const override { return 2; }
+
+    bool save_state(std::vector<std::uint8_t>& out) override;
+    bool load_state(const std::uint8_t* data, std::size_t size) override;
+
+    const Snes& console() const { return *snes_; }
+    // The title, high scores, credits, demo race and the "push Select" screen: no driver has
+    // joined yet. $7E:0558 is 0 through all of those and 1 from a driver joining (seen on the
+    // USA dump; docs/phase0-research.md §14.4).
+    bool attract_mode() const { return snes_->wram()[0x0558] == 0; }
+    const std::string& title() const { return title_; }
+
+    // A player's controls as SNES pad bits. Gas is B and nitro is Y; nitro presses B too,
+    // since B is also the game's confirm button and nitro is the arcade's pick button.
+    // Coin presses Start and Select: Start begins at the title and pauses, Select joins.
+    static std::uint16_t pad_bits(const PlayerInput& p, bool coin);
+
+private:
+    void update_frame();
+
+    std::unique_ptr<Snes> snes_;
+    std::string title_;
+    std::string sha1_;
+    FrameBuffer fb_;
+    std::vector<std::int16_t> pcm_;  // 32 kHz stereo from the sound unit
+    // 32 kHz to 48 kHz: three samples out for every two in, by linear interpolation.
+    std::int16_t last_[2] = {0, 0};
+    int phase_ = 0;  // where the next output sample is, in thirds of an input sample after last_
+};
+
+} // namespace offroad::snes

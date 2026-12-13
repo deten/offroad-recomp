@@ -7,6 +7,8 @@ namespace offroad {
 
 struct Args {
     std::optional<std::string> romset;   // --game / --romset <zip or folder>
+    std::optional<std::string> snes;     // --snes <.sfc, .smc or a zip of one>: the SNES version
+    std::optional<std::string> edition;  // --edition arcade|snes: which version to start in
     std::optional<std::string> data_dir; // --data <dir>
     std::optional<bool> fullscreen;      // --fullscreen / --windowed
     bool verify_only = false;            // --verify: check the romset, write a report, exit

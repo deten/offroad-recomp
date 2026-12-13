@@ -1,4 +1,5 @@
 // Unit tests. They never need game files; pass --romset <path> to also verify a real romset.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -33,6 +34,7 @@
 #include "machine/snes/cart.h"
 #include "machine/snes/dsp.h"
 #include "machine/snes/snes.h"
+#include "machine/snes/snes_machine.h"
 #include "cpu/w65816/w65816.h"
 #include "cpu/spc700/spc700.h"
 #include "machine/leland/eeprom_93c46.h"
@@ -108,6 +110,28 @@ static void test_sim_clock_stall_and_speed() {
     long long frames = 0;
     for (int i = 0; i < 1000; ++i) frames += half.advance(10'000'000);  // 10 s
     CHECK(frames >= 328 && frames <= 330);
+}
+
+static void test_sim_clock_snes_rate() {
+    // The SNES: 357368 master clocks a frame at 21477272 Hz, 60.0988 frames a second.
+    SimClock c;
+    c.set_rate(21'477'272, 357'368);
+    long long frames = 0;
+    for (int i = 0; i < 100'000; ++i) frames += c.advance(1'000'000);  // 100 s
+    CHECK(frames == 100LL * 21'477'272LL / 357'368LL);                // 6009
+    // Locked to 60 Hz: the app's speed for that is 60 / 60.0988 of normal.
+    SimClock lock;
+    lock.set_rate(21'477'272, 357'368);
+    lock.set_speed_percent(60.0 / (21'477'272.0 / 357'368.0) * 100.0);
+    frames = 0;
+    for (int i = 0; i < 100'000; ++i) frames += lock.advance(1'000'000);
+    CHECK(frames >= 5999 && frames <= 6001);
+    // And the arcade at its 60 Hz lock speed.
+    SimClock arcade;
+    arcade.set_speed_percent(60.0 / timing::kFrameRateHz * 100.0);
+    frames = 0;
+    for (int i = 0; i < 100'000; ++i) frames += arcade.advance(1'000'000);
+    CHECK(frames >= 5999 && frames <= 6001);
 }
 
 static void test_romset_table() {
@@ -1283,6 +1307,78 @@ static void test_snes_machine() {
 
 }
 
+// The SNES as one of the app's machines: controls, sound at 48 kHz, save states that play
+// back the same.
+static void test_snes_as_machine() {
+    using snes::SnesMachine;
+    {
+        PlayerInput p;
+        CHECK(SnesMachine::pad_bits(p, false) == 0);
+        p.pedal = 255;
+        CHECK(SnesMachine::pad_bits(p, false) == 0x8000);  // B
+        p.pedal = 100;
+        p.nitro = true;
+        CHECK(SnesMachine::pad_bits(p, false) == 0xc000);  // B and Y
+        p = {};
+        p.steer = -1;
+        p.vertical = 1;
+        CHECK(SnesMachine::pad_bits(p, true) == (0x3000 | 0x0200 | 0x0400));  // Start, Select, Left, Down
+        p.steer = 1;
+        p.vertical = -1;
+        CHECK(SnesMachine::pad_bits(p, false) == (0x0100 | 0x0800));  // Right, Up
+    }
+    // A program that counts frames and adds up the first pad's high byte, so the state
+    // depends on the controls.
+    snes::Cartridge cart;
+    cart.rom.assign(0x8000, 0xea);
+    auto put = [&](std::uint16_t at, std::initializer_list<int> bytes) {
+        for (int v : bytes) cart.rom[at++ - 0x8000] = std::uint8_t(v);
+    };
+    put(0x8000, {0x18, 0xfb, 0xe2, 0x30,              // CLC; XCE; SEP #$30
+                 0xa9, 0x81, 0x8d, 0x00, 0x42,        // NMI and automatic pad reading on
+                 0xe6, 0x20, 0x80, 0xfc});            // loop: INC $20; BRA loop
+    put(0xa000, {0xe6, 0x10, 0xad, 0x19, 0x42, 0x18, 0x65, 0x12, 0x85, 0x12, 0x40});  // NMI: INC $10; $12 += JOY1H; RTI
+    put(0xffea, {0x00, 0xa0});
+    put(0xfffc, {0x00, 0x80});
+    SnesMachine m(std::move(cart));
+    CHECK(m.audio_channels() == 2 && m.players() == 2);
+    CHECK(m.frame_rate_hz() > 60.09 && m.frame_rate_hz() < 60.11);
+    CHECK(m.frame().direct && m.frame().width == 256 && m.frame().height == 224);
+    auto inputs = [](int f) {
+        MachineInputs in;
+        in.player[0].pedal = f % 3 == 0 ? 255 : 0;
+        in.player[0].steer = std::int8_t(f % 5 == 0 ? -1 : f % 7 == 0 ? 1 : 0);
+        in.coin[0] = f % 11 == 0;
+        return in;
+    };
+    std::vector<float> sound;
+    for (int f = 0; f < 60; ++f) {
+        m.run_frame(inputs(f));
+        m.drain_audio(sound);
+    }
+    // 60 frames are 0.998 s: 31,950 samples a channel at 32 kHz, three for every two at 48 kHz.
+    const double want = 60.0 / m.frame_rate_hz() * 48000.0;
+    CHECK(sound.size() % 2 == 0 && std::abs(double(sound.size() / 2) - want) < 4.0);
+    CHECK(m.console().wram()[0x10] == 60);
+
+    std::vector<std::uint8_t> state;
+    CHECK(m.save_state(state));
+    for (int f = 60; f < 120; ++f) m.run_frame(inputs(f));
+    const auto wram_a = m.console().wram();
+    const std::vector<std::uint32_t> pic_a = m.frame().xrgb;
+    const std::uint64_t frame_a = m.frame_number();
+    CHECK(m.console().wram()[0x12] != 0);  // the pad was read
+    CHECK(m.load_state(state.data(), state.size()));
+    CHECK(m.frame_number() == 60);
+    for (int f = 60; f < 120; ++f) m.run_frame(inputs(f));
+    CHECK(m.frame_number() == frame_a && m.frame().xrgb == pic_a);
+    CHECK(wram_a == m.console().wram());
+    // A damaged state is refused and leaves the game as it was.
+    std::vector<std::uint8_t> bad(state.begin(), state.begin() + std::ptrdiff_t(state.size() / 2));
+    CHECK(!m.load_state(bad.data(), bad.size()));
+    CHECK(m.frame_number() == frame_a);
+}
+
 // The sound unit: the loader's protocol, a program that runs and goes back to the loader,
 // and the sound chip playing a steady sample.
 static void test_snes_apu() {
@@ -1623,7 +1719,7 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     // After the title: presses to go through the menus into a race (frame, buttons, frames
     // held), with pictures along the way.
     struct Press { int frame, buttons, held; };
-    const Press presses[] = {
+    std::vector<Press> presses = {
         {620, 0x1000, 6},   // Start
         {700, 0x2000, 6},   // Select: driver 1 joins
         {800, 0x8000, 6}, {840, 0x8000, 6}, {880, 0x8000, 6},   // B three times: a name of A A A
@@ -1632,15 +1728,34 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
         {1300, 0x0100, 6}, {1340, 0x0400, 6}, {1380, 0x0400, 6},  // shop: right, down, down
         {1440, 0x8000, 6},                                      // B: start the race
     };
+    // More presses for experiments: OFFROAD_SNES_PRESSES="frame:buttons(hex):frames,...".
+    // OFFROAD_SNES_WRAM=1 saves WRAM at each checkpoint into the folder too.
+    if (const char* extra = std::getenv("OFFROAD_SNES_PRESSES")) {
+        Press p{};
+        for (const char* at = extra; *at;) {
+            if (std::sscanf(at, "%d:%x:%d", &p.frame, &p.buttons, &p.held) == 3) presses.push_back(p);
+            const char* comma = std::strchr(at, ',');
+            if (!comma) break;
+            at = comma + 1;
+        }
+    }
+    const bool dump_wram = std::getenv("OFFROAD_SNES_WRAM") != nullptr;
+    // OFFROAD_SNES_IDLE=1: no scripted presses at all (the title and its demo).
+    const bool idle = std::getenv("OFFROAD_SNES_IDLE") != nullptr;
+    if (idle) presses.clear();
+    // OFFROAD_SNES_CONFIRM=hex: press this instead of B in the menus.
+    if (const char* confirm = std::getenv("OFFROAD_SNES_CONFIRM"))
+        for (Press& p : presses)
+            if (p.buttons == 0x8000) p.buttons = int(std::strtol(confirm, nullptr, 16));
     std::vector<int> checkpoints = {1, 2, 5, 10, 30, 60, 120, 300, 600};
     for (int f = 660; f <= 3600; f += 60) checkpoints.push_back(f);
     int done = 0;
     std::vector<std::int16_t> sound;
     for (int f : checkpoints) {
         while (done < f) {
-            int buttons = done > 1500 ? 0x8000 : 0;  // then hold B (the accelerator) in the race
+            int buttons = done > 1500 && !idle ? 0x8000 : 0;  // then hold B (the accelerator) in the race
             for (const Press& p : presses)
-                if (done >= p.frame && done < p.frame + p.held) buttons = p.buttons;
+                if (done >= p.frame && done < p.frame + p.held) buttons |= p.buttons;
             m.set_pad(0, std::uint16_t(buttons));
             m.run_frame();
             m.drain_audio(sound);
@@ -1657,6 +1772,10 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
                     m.nmitimen(), m.ppu().reg[0x00], m.ppu().reg[0x05], m.ppu().reg[0x2c], vram_used, colours,
                     apu.loading() ? "loading" : "running", apu.uploaded(), apu.uploads(), apu.program_start(), apu.cpu().pc,
                     sound.size() / 2, m.hdma_used() ? ", HDMA used" : "");
+        if (dump_wram && !shots.empty()) {
+            std::ofstream o(shots / ("wram" + std::to_string(f) + ".bin"), std::ios::binary);
+            o.write(reinterpret_cast<const char*>(m.wram().data()), std::streamsize(m.wram().size()));
+        }
         if (!shots.empty())
             write_bmp(shots / ("frame" + std::to_string(f) + ".bmp"), m.ppu().frame().data(), snes::kScreenWidth,
                       snes::kScreenHeight);
@@ -1693,6 +1812,12 @@ static void test_args() {
     CHECK(!parse({"--game"}).errors.empty());
     CHECK(!parse({"--bogus"}).errors.empty());
     CHECK(parse({"--version"}).version && parse({"--version"}).errors.empty());
+    {
+        const Args a = parse({"--game=offroad.zip", "--snes=Super Off Road (USA).sfc", "--edition", "snes"});
+        CHECK(a.errors.empty() && a.snes && *a.snes == "Super Off Road (USA).sfc" && a.edition && *a.edition == "snes");
+    }
+    CHECK(!parse({"--edition", "genesis"}).errors.empty());
+    CHECK(!parse({"--snes"}).errors.empty());
 }
 
 static void test_z80_next_is_io() {
@@ -2257,6 +2382,7 @@ int main(int argc, char** argv) {
     test_sim_clock_long_run();
     test_sim_clock_display_rates();
     test_sim_clock_stall_and_speed();
+    test_sim_clock_snes_rate();
     test_romset_table();
     test_romset_missing_source();
     test_bgr233();
@@ -2276,6 +2402,7 @@ int main(int argc, char** argv) {
     test_spc700();
     test_snes_machine();
     test_snes_apu();
+    test_snes_as_machine();
     test_snes_ppu();
     test_snes_hdma();
     test_z80_next_is_io();
