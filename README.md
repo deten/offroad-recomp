@@ -12,7 +12,7 @@ This project is not affiliated with or endorsed by the game's rights holders.
 
 1. You need the arcade romset `offroad.zip` (MAME set `offroad`, rev 4), as MAME keeps it. `offroad3.zip`, `offroadt.zip` and `offroadt2p.zip` work as well; keep `offroad.zip` next to a split clone.
 2. In RecompLauncher, install Offroad Recomp and pick your `offroad.zip` when Easy Setup asks.
-3. Or download a release yourself and run `offroad-recomp --game path/to/offroad.zip`, or drop `offroad.zip` onto the window.
+3. Or download a release yourself and run `offroad-recomp --game path/to/offroad.zip`, or drop `offroad.zip` onto the window. On Linux, take the `.AppImage` (make it executable and run it) or the `.tar.gz`; both are the same build and need glibc 2.31 or later (SteamOS, Ubuntu 20.04, Debian 11, Fedora 32 and newer).
 
 ## Status
 
@@ -54,7 +54,7 @@ High scores and operator settings (EEPROM and battery RAM), settings and logs li
 
 ## Building
 
-Requires CMake 3.24+, Ninja and a C++20 compiler (MSVC 2022, GCC 12+ or Clang 15+). SDL3 and miniz are fetched automatically.
+Requires CMake 3.28+, Ninja and a C++20 compiler (MSVC 2022, GCC 12+ or Clang 15+). SDL3 and miniz are fetched automatically.
 
 ```
 cmake --preset windows-release   # or linux-release

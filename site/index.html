@@ -32,7 +32,7 @@
 <li><a href="#top" data-detail="A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&amp;#x27;s Super Off-Road, built from your own arcade romset."><span class="mi-n">01</span><span class="mi-l">Home</span></a></li>
 <li><a href="#screens" data-detail="5 screenshots of the port running the arcade game."><span class="mi-n">02</span><span class="mi-l">Screens</span></a></li>
 <li><a href="#status" data-detail="Phase 5 in progress. 7 of 10 arcade features work."><span class="mi-n">03</span><span class="mi-l">Status</span></a></li>
-<li><a href="#features" data-detail="What the port adds: 23 available, 4 planned."><span class="mi-n">04</span><span class="mi-l">Features</span></a></li>
+<li><a href="#features" data-detail="What the port adds: 24 available, 3 planned."><span class="mi-n">04</span><span class="mi-l">Features</span></a></li>
 <li><a href="#install" data-detail="RecompLauncher sets it up for you, or download it yourself."><span class="mi-n">05</span><span class="mi-l">Install</span></a></li>
 <li><a href="#progress" data-detail="The roadmap, phase by phase, and the newest changes. Now: phase 5."><span class="mi-n">06</span><span class="mi-l">Progress</span></a></li>
 <li><a href="#about" data-detail="How it works: an exact model of the arcade board, then static recompilation."><span class="mi-n">07</span><span class="mi-l">About</span></a></li>
@@ -82,8 +82,8 @@
 </section>
 <section id="features" class="sec" aria-labelledby="h-features">
 <h2 id="h-features">Features</h2>
-<p class="lede">What the port adds: 23 available, 4 planned.</p>
-<p>23 available now, 4 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
+<p class="lede">What the port adds: 24 available, 3 planned.</p>
+<p>24 available now, 3 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
 <ul class="rows">
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Arcade speed (65.96 Hz) on any display</b><span class="blurb">60 Hz, 144 Hz and variable refresh all play at the same speed.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Original View button (F1 or L1)</b><span class="blurb">Switches instantly between the arcade picture and the enhanced one.</span></div><span class="area">Display</span></li>
@@ -108,9 +108,9 @@
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Recomp Achievements, leaderboards and rich presence</b><span class="blurb">The list is a draft awaiting RecompLauncher review (docs/achievements.md).</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Track-Pak and rev 3 romsets, with a version picker</b><span class="blurb">Rev 4 is tested; rev 3 and Track-Pak are built from MAME&#x27;s description and wait for a test with those romsets. Rumble and achievements are rev 4 only for now.</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Rumble on nitro, laps, jump landings, wall hits, truck bumps and wins</b><span class="blurb">Each player feels only their own truck. Harder landings rumble harder; a lap is a short buzz.</span></div><span class="area">Controls</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>AppImage and a build for older Linux systems</b><span class="blurb">Built in the Steam Linux Runtime 3.0 SDK: glibc 2.31 and later.</span></div><span class="area">Launcher</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Per-channel sound volumes</b><span class="blurb">Phase 5. Music and effects sliders wait on decoding the sound board&#x27;s program: it shares its channels between them.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Mouse steering and full remapping</b><span class="blurb">Phase 5</span></div><span class="area">Controls</span></li>
-<li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>AppImage and a build for older Linux systems</b><span class="blurb">Phase 6</span></div><span class="area">Launcher</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>The SNES version as a third base</b><span class="blurb">Phase 7</span></div><span class="area">Play</span></li>
 </ul>
 </section>
@@ -154,14 +154,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">Unreleased</span><span>Linux releases are built in the Steam Linux Runtime 3.0 SDK, so they run on glibc 2.31 and later (SteamOS, Ubuntu 20.04, Debian 11 and newer) instead of needing a 2024 system, and come as an AppImage as well as a tarball</span></li>
+<li><span class="ver">Unreleased</span><span><code>--version</code> prints the version and exits</span></li>
+<li><span class="ver">Unreleased</span><span>config.ini is grouped and commented: each setting says what values it takes</span></li>
 <li><span class="ver">Unreleased</span><span>Gamma setting in Display, and Colour-Blind Filter: Protan (red-weak), Deutan (green-weak) or Tritan (blue-weak) shifts the colours that eye confuses toward ones it can tell apart. The filter stays on in Original View</span></li>
 <li><span class="ver">Unreleased</span><span>Output setting in Sound picks the audio device; the system default is used if that device is unplugged</span></li>
 <li><span class="ver">Unreleased</span><span>A window resized or moved under a still mouse pointer no longer moves the menu&#x27;s selection</span></li>
 <li><span class="ver">Unreleased</span><span>Frame Limit: Screen Rate, Game Rate (66 Hz: each game frame drawn once, smoothest with VRR and easiest on a battery) or Off. With vsync off the game no longer draws hundreds of frames a second</span></li>
 <li><span class="ver">Unreleased</span><span>Sound options: Cabinet character (the amp and speaker&#x27;s roll-off of the 8-bit hiss) or Clean, mono-safe Wide stereo, and Audio Latency (40, 60 or 100 ms)</span></li>
-<li><span class="ver">Unreleased</span><span>Blurred border: the bars beside the picture on wide screens, such as the Steam Deck&#x27;s, can show a dim blur of the game instead of black</span></li>
-<li><span class="ver">Unreleased</span><span>Left and Right move one place per tap in the game&#x27;s own menus (initials, birthdate, country and the Speed Shop), repeating at a steady pace when held, instead of racing through the choices. Steering in races is unchanged</span></li>
-<li><span class="ver">0.3.0-beta.1</span><span>Game events read from the game&#x27;s RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

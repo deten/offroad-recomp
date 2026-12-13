@@ -4,6 +4,9 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Linux releases are built in the Steam Linux Runtime 3.0 SDK, so they run on glibc 2.31 and later (SteamOS, Ubuntu 20.04, Debian 11 and newer) instead of needing a 2024 system, and come as an AppImage as well as a tarball
+- `--version` prints the version and exits
+- config.ini is grouped and commented: each setting says what values it takes
 - Gamma setting in Display, and Colour-Blind Filter: Protan (red-weak), Deutan (green-weak) or Tritan (blue-weak) shifts the colours that eye confuses toward ones it can tell apart. The filter stays on in Original View
 - Output setting in Sound picks the audio device; the system default is used if that device is unplugged
 - A window resized or moved under a still mouse pointer no longer moves the menu's selection

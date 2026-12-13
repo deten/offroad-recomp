@@ -34,5 +34,5 @@ port	Play	Track-Pak and rev 3 romsets, with a version picker	available	Rev 4 is 
 port	Controls	Rumble on nitro, laps, jump landings, wall hits, truck bumps and wins	available	Each player feels only their own truck. Harder landings rumble harder; a lap is a short buzz.
 port	Display	Per-channel sound volumes	planned	Phase 5. Music and effects sliders wait on decoding the sound board's program: it shares its channels between them.
 port	Controls	Mouse steering and full remapping	planned	Phase 5
-port	Launcher	AppImage and a build for older Linux systems	planned	Phase 6
+port	Launcher	AppImage and a build for older Linux systems	available	Built in the Steam Linux Runtime 3.0 SDK: glibc 2.31 and later.
 port	Play	The SNES version as a third base	planned	Phase 7
