@@ -8,6 +8,7 @@
 #include "core/config.h"
 #include "machine/machine.h"
 #include "present/hd_pack.h"
+#include "present/shader_chain.h"
 
 namespace offroad {
 
@@ -27,6 +28,8 @@ public:
     // The HD tile pack to draw with when PresentSettings::hd_tiles is on (nullptr: none).
     // The pack must outlive its use here.
     void set_hd_pack(const HdPack* pack);
+    // The slang shader to draw with when PresentSettings::shader is on (nullptr: none).
+    void set_shader(ShaderChain* chain) { shader_ = chain; }
 
     // Call after every emulated frame. Keeps the last two frames for blending.
     void submit(const FrameBuffer& fb);
@@ -69,6 +72,7 @@ private:
 
     SDL_Renderer* r_;
     const HdPack* hd_pack_ = nullptr;
+    ShaderChain* shader_ = nullptr;
     std::vector<std::uint32_t> hd_pixels_;
     // Colour adjustment of HD pictures: a table of 262,144 colours (6 bits a channel).
     std::vector<std::uint32_t> hd_lut_;

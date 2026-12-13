@@ -245,6 +245,18 @@ void Presenter::draw(const PresentSettings& s, double blend_t) {
             SDL_RenderTexture(r_, border_, nullptr, &full);
         }
     }
+    // A slang shader draws the picture itself, at the size it is shown: the CRT look,
+    // scanlines and frame blending are its to do or not.
+    if (s.shader && shader_ && shader_->loaded()) {
+        SDL_Texture* in = cur.hd_shown ? cur.hd : cur.tex;
+        const int in_w = cur.hd_shown ? cur.hd_w : w, in_h = cur.hd_shown ? cur.hd_h : h;
+        if (SDL_Texture* out = shader_->run(in, in_w, in_h, int(dst.w), int(dst.h), cur.serial)) {
+            SDL_SetTextureBlendMode(out, SDL_BLENDMODE_NONE);
+            SDL_SetTextureScaleMode(out, SDL_SCALEMODE_NEAREST);
+            SDL_RenderTexture(r_, out, nullptr, &dst);
+            return;
+        }
+    }
     if (blend) build(prev, s);
     // The CRT image is already 3x with its own pixel structure: always smooth it the rest of the way.
     auto image = [&](Slot& sl, float alpha) {

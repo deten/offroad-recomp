@@ -78,6 +78,7 @@ App::~App() {
     runtime_[1].reset();
     drop_snes_runtime();
     if (audio_) SDL_DestroyAudioStream(audio_);
+    shader_.reset();
     presenter_.reset();
     overlay_.reset();
     if (renderer_) SDL_DestroyRenderer(renderer_);
@@ -185,6 +186,9 @@ bool App::init_video() {
     SDL_Log("Renderer: %s", SDL_GetRendererName(renderer_));
     presenter_ = std::make_unique<Presenter>(renderer_);
     apply_hd_pack();
+    shader_ = std::make_unique<ShaderChain>(renderer_);
+    presenter_->set_shader(shader_.get());
+    apply_shader();
     overlay_ = std::make_unique<Overlay>(renderer_);
     overlay_->set_ui_scale(float(settings_.ui_scale) / 100.0f);
     return true;
@@ -749,6 +753,19 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::HdPack, {"HD Tile Pack (Enhanced)", pack, true}});
             v.push_back({Item::DumpTiles, {"Dump Tiles for Packs", on_off(dumper_ != nullptr), true}});
         }
+        {
+            // A folder of presets, then a preset in it.
+            const std::string& sh = settings_.shader;
+            const std::size_t slash = sh.rfind('/');
+            std::string folder = sh.empty() ? "Off" : slash == std::string::npos ? "(top)" : sh.substr(0, slash);
+            if (!sh.empty() && !shader_error_.empty()) folder += " (not loaded)";
+            v.push_back({Item::ShaderFolder, {"Shader (Enhanced)", folder, true}});
+            if (!sh.empty()) {
+                std::string name = slash == std::string::npos ? sh : sh.substr(slash + 1);
+                if (name.size() > 7 && name.compare(name.size() - 7, 7, ".slangp") == 0) name.resize(name.size() - 7);
+                v.push_back({Item::ShaderPreset, {"Shader Preset", name, true}});
+            }
+        }
         v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
         const std::string game_rate = snes_playing() ? "Game Rate (60 Hz)" : "Game Rate (66 Hz)";
         const std::string limits[] = {"Screen Rate", game_rate, "Off"};
@@ -997,7 +1014,13 @@ void App::menu_activate(int dir) {
             return;
         }
         case Item::Back: if (dir == 0) menu_back(); return;
-        case Item::ToDisplay: if (dir == 0) { page_ = Page::Display; menu_sel_ = 0; } return;
+        case Item::ToDisplay:
+            if (dir == 0) {
+                page_ = Page::Display;
+                menu_sel_ = 0;
+                scan_shaders();
+            }
+            return;
         case Item::ToSound: if (dir == 0) { page_ = Page::Sound; menu_sel_ = 0; } return;
         case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
         case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
@@ -1143,6 +1166,47 @@ void App::menu_activate(int dir) {
             if (names.size() == 1)
                 show_toast("No HD tile packs: put one in " + path_to_utf8(hd_packs_dir()));
             apply_hd_pack();
+            break;
+        }
+        case Item::ShaderFolder:
+        case Item::ShaderPreset: {
+            auto folder_of = [](const std::string& p) {
+                const std::size_t slash = p.rfind('/');
+                return slash == std::string::npos ? std::string() : p.substr(0, slash);
+            };
+            if (shader_presets_.empty()) {
+                std::string why;
+                show_toast(ShaderChain::library_found(why)
+                               ? "No shaders: put slang shaders in " + path_to_utf8(shaders_dir())
+                               : "Shaders need librashader: " + why);
+                if (item == Item::ShaderFolder && !settings_.shader.empty()) {
+                    settings_.shader.clear();
+                    apply_shader();
+                }
+                break;
+            }
+            if (item == Item::ShaderFolder) {
+                // Off, then each folder that has presets; a folder starts at its first preset.
+                std::vector<std::string> firsts{std::string()};
+                for (const auto& p : shader_presets_)
+                    if (firsts.size() == 1 || folder_of(p) != folder_of(firsts.back())) firsts.push_back(p);
+                int i = 0;
+                const std::string cur = settings_.shader.empty() ? std::string("\x01") : folder_of(settings_.shader);
+                for (int k = 1; k < int(firsts.size()); ++k)
+                    if (folder_of(firsts[std::size_t(k)]) == cur) i = k;
+                settings_.shader = firsts[std::size_t(cycle(i, int(firsts.size())))];
+            } else {
+                std::vector<std::string> same;
+                const std::string folder = folder_of(settings_.shader);
+                for (const auto& p : shader_presets_)
+                    if (folder_of(p) == folder) same.push_back(p);
+                if (same.empty()) break;
+                int i = 0;
+                for (int k = 0; k < int(same.size()); ++k)
+                    if (same[std::size_t(k)] == settings_.shader) i = k;
+                settings_.shader = same[std::size_t(cycle(i, int(same.size())))];
+            }
+            apply_shader();
             break;
         }
         case Item::DumpTiles:
@@ -1476,6 +1540,61 @@ std::vector<std::string> App::hd_pack_names() const {
         if (e.is_directory(ec)) names.push_back(path_to_utf8(e.path().filename()));
     std::sort(names.begin(), names.end());
     return names;
+}
+
+// Every .slangp under {data}/shaders, as paths from there with '/', sorted so each folder's
+// presets are together. RetroArch's whole shader collection is a few thousand.
+void App::scan_shaders() {
+    shader_presets_.clear();
+    std::error_code ec;
+    const std::filesystem::path root = shaders_dir();
+    std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
+    for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (!it->is_regular_file(ec)) continue;
+        std::string ext = path_to_utf8(it->path().extension());
+        for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (ext != ".slangp") continue;
+        std::string rel = path_to_utf8(it->path().lexically_relative(root));
+        std::replace(rel.begin(), rel.end(), '\\', '/');
+        shader_presets_.push_back(rel);
+        if (shader_presets_.size() >= 20000) break;
+    }
+    // Folder first, then name, ignoring case.
+    auto key = [](const std::string& p) {
+        const std::size_t slash = p.rfind('/');
+        std::string k = (slash == std::string::npos ? std::string() : p.substr(0, slash)) + '\x01' +
+                        (slash == std::string::npos ? p : p.substr(slash + 1));
+        for (char& c : k) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return k;
+    };
+    std::sort(shader_presets_.begin(), shader_presets_.end(),
+              [&](const std::string& a, const std::string& b) { return key(a) < key(b); });
+}
+
+// Loads the preset settings_.shader names, if it isn't loaded already. One that won't load
+// leaves shaders off and says why in the menu and the log. Big presets take a moment.
+void App::apply_shader() {
+    if (!shader_ || (settings_.shader == shader_loaded_ && shader_error_.empty())) return;
+    shader_->unload();
+    shader_loaded_.clear();
+    shader_error_.clear();
+    if (settings_.shader.empty()) return;
+    std::string error;
+    const Uint64 t0 = SDL_GetTicksNS();
+    if (!shader_->load(shaders_dir() / path_from_utf8(settings_.shader), error)) {
+        shader_error_ = error.empty() ? "unknown error" : error;
+        SDL_Log("Shader %s: %s", settings_.shader.c_str(), shader_error_.c_str());
+        // librashader's messages end in a sentence after the detail: show that, the log has all.
+        std::string brief = shader_error_.substr(0, shader_error_.find('\n'));
+        const std::size_t cut = brief.rfind("): ");
+        if (cut != std::string::npos) brief = brief.substr(cut + 3);
+        if (brief.size() > 70) brief = brief.substr(0, 67) + "...";
+        show_toast("Shader not loaded: " + brief);
+        return;
+    }
+    shader_loaded_ = settings_.shader;
+    SDL_Log("Shader %s: loaded in %.0f ms", shader_loaded_.c_str(), double(SDL_GetTicksNS() - t0) / 1e6);
+    show_toast("Shader: " + shader_loaded_);
 }
 
 // Loads the pack settings_.hd_pack names, if it isn't loaded already, and hands it to the
@@ -1975,6 +2094,7 @@ void App::render() {
         PresentSettings active = settings_.original_view ? PresentSettings::original() : settings_.enhanced;
         active.colour_filter = settings_.colour_filter;
         active.hd_tiles = !settings_.original_view && !hd_loaded_.empty();
+        active.shader = !settings_.original_view && !shader_loaded_.empty();
         presenter_->draw(active, clock_.fraction());
         if (settings_.show_hud) {
             HudStats s;

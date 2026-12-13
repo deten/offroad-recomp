@@ -151,6 +151,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     }
     if (auto v = get("enhanced.border")) s->enhanced.blur_border = *v == "blurred";
     if (auto v = get("enhanced.hd_pack")) s->hd_pack = *v;
+    if (auto v = get("enhanced.shader")) s->shader = *v;
     if (auto v = get("online.port")) s->net_port = std::clamp(int(parse_double(*v, s->net_port, 1024, 65535)), 1024, 65535);
     if (auto v = get("online.address")) s->net_address = *v;
     if (auto v = get("mods.enabled")) s->mods = *v;
@@ -252,6 +253,7 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "# black or blurred: what fills the bars beside the picture.\n"
           << "enhanced.border = " << (s.enhanced.blur_border ? "blurred" : "black") << "\n"
           << "enhanced.hd_pack = " << s.hd_pack << "\n"
+          << "enhanced.shader = " << s.shader << "\n"
           << "online.port = " << s.net_port << "\n"
           << "online.address = " << s.net_address << "\n"
           << "online.delay = " << s.net_delay << "\n"

@@ -48,6 +48,7 @@ struct PresentSettings {
     ColourFilter colour_filter = ColourFilter::None;  // set from Settings in both views, never by a profile
     bool blur_border = false;   // fill the bars beside the picture with a dim blur of it, not black
     bool hd_tiles = false;      // draw the background with the HD tile pack, when one is loaded
+    bool shader = false;        // draw the picture through the slang shader, when one is loaded
     bool neutral_colour() const {
         return brightness == 0 && contrast == 100 && saturation == 100 && gamma == 100 &&
                colour_filter == ColourFilter::None;
@@ -97,6 +98,9 @@ struct Settings {
     std::string audio_device;           // output device name; "" = the system default
     // HD tile pack: a folder in {data}/hd-packs ("" = none). Drawn in the enhanced view only.
     std::string hd_pack;
+    // Slang shader: a preset in {data}/shaders, as a path from there with '/' ("" = none).
+    // Drawn in the enhanced view only.
+    std::string shader;
 
     // Online play: the port to host on, the address last joined, and the input delay a host
     // asks for (frames before a press takes effect, which hides the network's lag).

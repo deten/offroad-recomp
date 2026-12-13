@@ -458,7 +458,7 @@ How it works:
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
-| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders, optional RetroAchievements |
+| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders (done, 8e), optional RetroAchievements |
 
 ---
 
@@ -504,7 +504,7 @@ How it works:
    - read `docs/adding-it.md`, the samples, and the SDK guide at recomplauncher.com/sdk;
    - whether players need a RecompLauncher account.
 10. Does retroachievements.org have a set for the arcade game? Check by hand.
-11. librashader interop with the SDL3 GPU API (needed only for the stretch slang-shader feature).
+11. librashader interop with the SDL3 GPU API (needed only for the stretch slang-shader feature). Answered in §15.2 (8e): the game draws with SDL's renderer, not the GPU API, and librashader draws with the renderer's own Direct3D 11 device or OpenGL context.
 
 ## 14. Phase 7: the SNES version
 
@@ -577,6 +577,7 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
 2. **8b** Online play: rollback netplay for two, for both versions.
 3. **8c** Mods: IPS and BPS patches, for both versions.
 4. **8d** HD tile packs for the SNES version.
+5. **8e** Slang shaders through librashader.
 
 ### 15.2 Progress
 - **8a: HD tile packs.** The board's background is a ROM tilemap: 4,096 8x8 tiles of 3-bit colour, in 8 palette groups, scrolled as a whole. A CPU-drawn foreground layer (VRAM) sits on top. Each pixel's 10-bit pen holds both: background in d0-d5, foreground in d6-d9. The palette decides what shows, and a pen with any foreground bits shows the foreground.
@@ -600,6 +601,12 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
 - **8d: SNES HD tile packs.** The SNES has no single background layer to replace: each pixel comes from one of up to four backgrounds or the sprites, by priority, then colour math and brightness. So the picture processor records, per pixel, the tile it shows: a per-frame table of tiles (keyed by their VRAM address, depth and palette; named by the hash of their 64 colour numbers and of their palette's colours, colour 0 left out), the pixel's row and column in the tile as stored, and whether it is mirrored. A pixel is recorded only when it shows the tile's colour as is: not clipped to black and not mixed by colour math. Each line's brightness is kept, and the composer dims pack pixels the way the console does (5 bits a channel times (b + 1) / 16), so fades match. Mode 7 and mosaic aren't recorded. The record is a new object each frame, shared with the presenter, and is made only while a pack or the dump is on.
   - Packs now keep transparency: a pixel under half opaque shows the original. Arcade packs, opaque, draw as before.
   - How it was checked. `offroad_tests --snes` with `OFFROAD_SNES_RECORD=1` gives the same picture hash over 3,600 frames as without (ec448357f8f6c98e), at 4.6 s against 3.8 s. Its HD check dumps 3,000 frames of title, demo and play (1,604 tiles), loads them as a 1x pack and a 3x pack enlarged by whole pixels, and gets back 97 frames exactly, 896 faded lines among them. A pack of solid tiles changes only recorded pixels, and nearly all of them (the rest are already that colour or on black lines). The arcade check is unchanged. In the app, a 4x bevelled pack built from the dump redrew the SNES title screen's logo and text.
+- **8e: Slang shaders.** librashader runs RetroArch's slang presets on Direct3D, OpenGL, Vulkan and Metal. SDL's renderer gives out its device and its textures (Direct3D 11 on Windows, OpenGL on Linux by default), and `SDL_FlushRenderer` makes it set all its cached state again, so a chain can draw in between.
+  - Loading: `librashader_ld.h` loads the library by a fixed name, so the game has its own small loader instead (`src/present/shader_chain.cpp`): SDL's library calls, next to the game first, then the system's path (`librashader.so` and `librashader.so.2` on Linux). It checks the C ABI (2) and takes options at the newest API version both know. Only `librashader.h`, MIT-licensed, is in the repository. The Windows package adds the official 0.12.0 DLL (MPL-2.0), unmodified and checked by SHA-256, with its license and source address.
+  - Direct3D 11: SDL's device is single-threaded, so no deferred context; the chain draws on the immediate context. SDL sets its input layout, vertex shader and its constants only once, so everything the chain may touch is saved first and put back after.
+  - OpenGL: the program, framebuffers, vertex array, buffer bindings and active unit are saved and put back; samplers are unbound (they override SDL's filtering), and scissor and blending are off while the chain draws (SDL sets both again). librashader samples the input with mipmap filters, and SDL's texture has a single level, so without `GL_TEXTURE_MAX_LEVEL` 0 the texture is incomplete and reads as black. With that set, Direct3D 11 and OpenGL give identical pictures.
+  - App: Options, Display picks a folder under `{data}/shaders`, then a preset in it (found at any depth; a whole collection is a few thousand). The shader draws the Enhanced view at the shown size, from the picture with colour settings and any HD pack applied; the CRT look, scanlines, filter and blending are skipped. A preset that won't load leaves the plain picture, with librashader's message in the log.
+  - How it was checked. A two-pass test preset (a tint from a lookup picture, then dark lines between source lines) drew the same 1280x960 picture on Direct3D 11 and OpenGL, every pixel equal, and a `#reference` preset loaded. A missing preset, a shader that doesn't compile and a missing DLL each showed the plain picture and a message. The menu went from Off through each folder and preset, and the choice was saved. Not yet tried: presets from libretro's collection, and Linux itself (the OpenGL path was tried on Windows).
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

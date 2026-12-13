@@ -4,6 +4,7 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Slang shaders (phase 8): RetroArch's `.slangp` presets, put in the data folder's `shaders` folder and chosen in Options, Display (a folder, then a preset). They draw the Enhanced view at the size it's shown, through librashader with Direct3D 11 on Windows or OpenGL on Linux. The Windows package includes librashader; on Linux bring your own `librashader.so`. Tried with test presets, not yet with libretro's collection. docs/shaders.md explains it
 - HD tile packs for the SNES version: its backgrounds and sprites, from the same pack folders and tile dump as the arcade's. Fades dim pack tiles as the console dims its own; where the console blends colours, the original pixel shows
 - Mods (phase 8): IPS and BPS patches in the data folder's `mods` folder, switched on and off in Options, Mods. They're applied to the game's own copy of your romset or SNES dump each time it loads; your files aren't changed. A modded game keeps its own saves and states, its achievements count as Casual, and online play pairs only players with the same mods. docs/mods.md explains using and making them
 - Online play (phase 8): race a friend on another computer, in the arcade or the SNES version. Options, Online Play hosts a game or joins one by address; `--host` and `--join` do it from the command line. Rollback keeps the controls immediate over a slow connection, and the two copies check each other once a second. docs/online-play.md explains it

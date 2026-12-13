@@ -106,7 +106,7 @@ private:
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
-                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles,
+                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles, ShaderFolder, ShaderPreset,
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
                       ToMods, Mod, OpenModsFolder,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
@@ -206,6 +206,14 @@ private:
     std::filesystem::path hd_packs_dir() const { return data_dir_ / "hd-packs"; }
     std::vector<std::string> hd_pack_names() const;
     void apply_hd_pack();
+    // Slang shaders: the chain (settings_.shader names its preset) and the presets found.
+    std::unique_ptr<ShaderChain> shader_;
+    std::string shader_loaded_;  // the preset shader_ holds ("" none)
+    std::string shader_error_;   // why settings_.shader didn't load
+    std::vector<std::string> shader_presets_;  // every .slangp in {data}/shaders, as settings_.shader names them
+    std::filesystem::path shaders_dir() const { return data_dir_ / "shaders"; }
+    void scan_shaders();
+    void apply_shader();
     std::unique_ptr<Overlay> overlay_;
     Input input_;
     SimClock clock_;

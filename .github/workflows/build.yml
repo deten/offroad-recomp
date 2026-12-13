@@ -31,6 +31,14 @@ jobs:
         shell: pwsh
         run: |
           cmake --install build/windows-release --prefix dist/OffroadRecomp
+          # librashader for slang shaders: the official, unmodified 0.12.0 build (MPL-2.0; its
+          # license and source address are in LICENSE-librashader.txt), checked by its hash.
+          $url = 'https://github.com/SnowflakePowered/librashader/releases/download/librashader-v0.12.0/librashader-x86_64-windows-v0.12.0-optimized.zip'
+          Invoke-WebRequest -Uri $url -OutFile librashader.zip
+          $hash = (Get-FileHash librashader.zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '521fe0f364bfa705883f9e99fb1733a3a24f0f403bcc5591b6b78f6cff289183') { throw "librashader.zip: unexpected hash $hash" }
+          Expand-Archive librashader.zip -DestinationPath librashader
+          Copy-Item librashader/librashader.dll dist/OffroadRecomp/
           Compress-Archive -Path dist/OffroadRecomp/* -DestinationPath OffroadRecomp-${{ env.PKG_VERSION }}-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:

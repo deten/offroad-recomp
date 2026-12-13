@@ -130,8 +130,11 @@ add_executable(offroad-recomp
     src/app/achievements.cpp
     src/input/input.cpp
     src/present/presenter.cpp
+    src/present/shader_chain.cpp
     src/ui/overlay.cpp
 )
+# Slang shaders: librashader's C header only; the library is loaded at run time if present.
+target_include_directories(offroad-recomp SYSTEM PRIVATE third_party/librashader/include)
 target_link_libraries(offroad-recomp PRIVATE offroad_core rl_achievements)
 add_dependencies(offroad-recomp tcc)
 if(WIN32)
@@ -142,6 +145,11 @@ endif()
 install(TARGETS offroad-recomp RUNTIME DESTINATION .)
 install(TARGETS tcc RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES third_party/tinycc/COPYING DESTINATION . RENAME LICENSE-TinyCC.txt)
+if(WIN32)
+    # Windows packages carry librashader.dll (added by the release build); its license.
+    install(FILES third_party/librashader/LICENSE-MPL-2.0.md DESTINATION . RENAME LICENSE-librashader.txt)
+    install(FILES third_party/librashader/README.md DESTINATION . RENAME README-librashader.txt)
+endif()
 install(FILES third_party/rl-achievements/LICENSE DESTINATION . RENAME LICENSE-RecompAchievements.txt)
 install(FILES third_party/rl-achievements/sdk/third_party/rcheevos/LICENSE DESTINATION . RENAME LICENSE-rcheevos.txt)
 install(FILES third_party/rl-achievements/sdk/third_party/cjson/LICENSE DESTINATION . RENAME LICENSE-cJSON.txt)
