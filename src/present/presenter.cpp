@@ -68,6 +68,7 @@ void Presenter::submit(const FrameBuffer& fb) {
         std::copy(fb.pens.begin(), fb.pens.end(), s.pens.begin());
         s.palette = fb.palette;
     }
+    s.pixel_tiles = s.direct ? fb.pixel_tiles : nullptr;
     s.has_spans = !s.direct && fb.has_spans && fb.tiles;
     if (s.has_spans) {
         s.tiles = fb.tiles;
@@ -113,10 +114,12 @@ void Presenter::build(Slot& slot, const PresentSettings& s) {
     if (slot.tex) SDL_UpdateTexture(slot.tex, nullptr, pixels_.data(), w * int(sizeof(std::uint32_t)));
     // HD tile pack: the same picture, N times the size, with the pack's tiles in the background.
     slot.hd_shown = false;
-    if (s.hd_tiles && !s.crt && hd_pack_ && !hd_pack_->empty() && slot.has_spans) {
+    if (s.hd_tiles && !s.crt && hd_pack_ && !hd_pack_->empty() && (slot.has_spans || slot.pixel_tiles)) {
         const int k = hd_pack_->scale();
-        hd_pack_->compose(slot.pens.data(), w, h, slot.palette.data(), *slot.tiles, slot.spans, slot.span_line.data(),
-                          hd_pixels_);
+        if (slot.pixel_tiles) hd_pack_->compose_pixels(slot.xrgb.data(), w, h, *slot.pixel_tiles, hd_pixels_);
+        else
+            hd_pack_->compose(slot.pens.data(), w, h, slot.palette.data(), *slot.tiles, slot.spans,
+                              slot.span_line.data(), hd_pixels_);
         if (!s.neutral_colour()) {
             if (hd_lut_key_ != key) {
                 hd_lut_.resize(std::size_t(1) << 18);

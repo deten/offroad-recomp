@@ -28,12 +28,12 @@ bool parse_hex(const std::string& s, std::size_t at, std::size_t n, std::uint64_
     return true;
 }
 
-// A PNG as XRGB pixels; empty when it can't be read.
+// A PNG as XRGB pixels, HdPack::kClear where less than half opaque; empty when it can't be read.
 std::vector<std::uint32_t> load_png(const std::filesystem::path& file, int& w, int& h) {
     std::vector<std::uint32_t> px;
     SDL_Surface* s = SDL_LoadPNG(path_to_utf8(file).c_str());
     if (!s) return px;
-    SDL_Surface* c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_XRGB8888);
+    SDL_Surface* c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ARGB8888);
     SDL_DestroySurface(s);
     if (!c) return px;
     w = c->w;
@@ -41,7 +41,8 @@ std::vector<std::uint32_t> load_png(const std::filesystem::path& file, int& w, i
     px.resize(std::size_t(w) * std::size_t(h));
     for (int y = 0; y < h; ++y) {
         const auto* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(c->pixels) + std::size_t(y) * std::size_t(c->pitch));
-        for (int x = 0; x < w; ++x) px[std::size_t(y) * std::size_t(w) + std::size_t(x)] = row[x] & 0xffffff;
+        for (int x = 0; x < w; ++x)
+            px[std::size_t(y) * std::size_t(w) + std::size_t(x)] = (row[x] >> 24) >= 0x80 ? row[x] & 0xffffff : HdPack::kClear;
     }
     SDL_DestroySurface(c);
     return px;
@@ -154,11 +155,90 @@ void HdPack::compose(const std::uint16_t* pens, int w, int h, const std::uint32_
                     const int x = s.x + i;
                     if (line[x] >> 6) continue;  // foreground ink on top
                     const std::uint32_t* sp = src + std::size_t(s.fx + i) * std::size_t(n);
-                    std::copy(sp, sp + n, dst + std::size_t(x) * std::size_t(n));
+                    std::uint32_t* dp = dst + std::size_t(x) * std::size_t(n);
+                    for (int k = 0; k < n; ++k)
+                        if (sp[k] != kClear) dp[k] = sp[k];
                 }
             }
         }
     }
+}
+
+void HdPack::compose_pixels(const std::uint32_t* xrgb, int w, int h, const PixelTiles& tiles,
+                            std::vector<std::uint32_t>& out) const {
+    const int n = std::max(scale_, 1);
+    const std::size_t ow = std::size_t(w) * std::size_t(n);
+    out.resize(ow * std::size_t(h) * std::size_t(n));
+    for (int y = 0; y < h; ++y) {
+        std::uint32_t* row = &out[std::size_t(y) * std::size_t(n) * ow];
+        for (int x = 0; x < w; ++x) {
+            const std::uint32_t c = xrgb[std::size_t(y) * std::size_t(w) + std::size_t(x)];
+            for (int i = 0; i < n; ++i) row[std::size_t(x) * std::size_t(n) + std::size_t(i)] = c;
+        }
+        for (int r = 1; r < n; ++r) std::copy(row, row + ow, row + std::size_t(r) * ow);
+    }
+    if (scale_ == 0 || tiles.pixel.size() < std::size_t(w) * std::size_t(h)) return;
+    std::vector<const std::uint32_t*> img(tiles.refs.size(), nullptr);
+    for (std::size_t i = 1; i < tiles.refs.size(); ++i) img[i] = find(tiles.refs[i].tile, tiles.refs[i].colours);
+    const int tile_w = 8 * n;
+    for (int y = 0; y < h; ++y) {
+        const int b = std::size_t(y) < tiles.bright.size() ? tiles.bright[std::size_t(y)] : 15;
+        for (int x = 0; x < w; ++x) {
+            const std::uint32_t p = tiles.pixel[std::size_t(y) * std::size_t(w) + std::size_t(x)];
+            const std::uint32_t ref = p >> 8;
+            if (!p || ref >= img.size() || !img[ref]) continue;
+            const int tx = int(p & 7), ty = int((p >> 3) & 7);
+            const bool hf = p & 0x80, vf = p & 0x40;
+            for (int j = 0; j < n; ++j) {
+                const std::uint32_t* src = img[ref] + std::size_t(ty * n + (vf ? n - 1 - j : j)) * std::size_t(tile_w);
+                std::uint32_t* dst = &out[(std::size_t(y) * std::size_t(n) + std::size_t(j)) * ow + std::size_t(x) * std::size_t(n)];
+                for (int i = 0; i < n; ++i) {
+                    std::uint32_t v = src[tx * n + (hf ? n - 1 - i : i)];
+                    if (v == kClear) continue;
+                    if (b < 15) {
+                        // Dimmed as the console dims: each channel at 5 bits, times (b + 1) / 16.
+                        std::uint32_t d = 0;
+                        for (int sh = 0; sh <= 16; sh += 8) {
+                            const std::uint32_t c5 = b == 0 ? 0 : ((v >> (sh + 3)) & 31) * std::uint32_t(b + 1) / 16;
+                            d |= (c5 << 3 | c5 >> 2) << sh;
+                        }
+                        v = d;
+                    }
+                    dst[i] = v;
+                }
+            }
+        }
+    }
+}
+
+int TileDumper::dump_pixels(const PixelTiles& tiles) {
+    std::vector<bool> used(tiles.refs.size(), false);
+    for (const std::uint32_t p : tiles.pixel)
+        if (p && (p >> 8) < used.size()) used[p >> 8] = true;
+    int added = 0;
+    for (std::size_t i = 1; i < tiles.refs.size(); ++i) {
+        if (!used[i]) continue;
+        const auto& r = tiles.refs[i];
+        const std::string name = tile_file_name(r.tile, r.colours);
+        if (!seen_.insert(name).second) continue;
+        if (!made_dir_) {
+            std::error_code ec;
+            std::filesystem::create_directories(dir_, ec);
+            made_dir_ = true;
+        }
+        const std::filesystem::path file = dir_ / name;
+        std::error_code ec;
+        if (std::filesystem::exists(file, ec)) continue;
+        SDL_Surface* surf = SDL_CreateSurface(8, 8, SDL_PIXELFORMAT_ARGB8888);
+        if (!surf) continue;
+        for (int y = 0; y < 8; ++y) {
+            auto* row = reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(surf->pixels) + std::size_t(y) * std::size_t(surf->pitch));
+            for (int x = 0; x < 8; ++x) row[x] = r.argb[std::size_t(y * 8 + x)];
+        }
+        if (SDL_SavePNG(surf, path_to_utf8(file).c_str())) ++added;
+        SDL_DestroySurface(surf);
+    }
+    return added;
 }
 
 int TileDumper::dump(const std::uint16_t* /*pens*/, const std::uint32_t* palette, const TileSet& tiles,

@@ -11,8 +11,11 @@
 // 6), direct colour, and the 34-sprite-tile limit.
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <unordered_map>
 
 #include "core/state_io.h"
+#include "machine/machine.h"
 
 namespace offroad::snes {
 
@@ -26,6 +29,11 @@ public:
     std::uint8_t read(std::uint8_t reg, std::uint8_t mdr, int line, int dot);
     void vblank_start();          // the OAM address reloads
     void render_line(int line);   // lines 1..224 become rows 0..223 of the frame
+
+    // HD tile packs: record which tile each pixel shows (backgrounds in modes 0-6 without
+    // mosaic, and sprites). tiles_frame() is the last whole frame's record, or null.
+    bool record_tiles = false;
+    std::shared_ptr<const PixelTiles> tiles_frame() const { return done_; }
 
     // 0x00RRGGBB, kScreenWidth x kScreenHeight.
     const std::array<std::uint32_t, kScreenWidth * kScreenHeight>& frame() const { return frame_; }
@@ -55,7 +63,14 @@ private:
         std::uint16_t colour;
         std::uint8_t rank;   // in front of a lower rank; 0 is the backdrop
         std::uint8_t layer;  // 0-3 BG1-4, 4 sprite with colour math, 5 backdrop, 6 sprite without
+        std::uint32_t src = 0;  // while recording: the tile shown (PixelTiles::pixel), else 0
     };
+    void draw_line(int line);
+    // The record's number for the tile whose first row is VRAM word `word`, in colours
+    // pal_base onward; made on first use in a frame.
+    std::uint32_t tile_ref(std::uint32_t word, int bpp, int pal_base);
+    std::shared_ptr<PixelTiles> rec_, done_;
+    std::unordered_map<std::uint64_t, std::uint32_t> ref_index_;
     void draw_bg(int bg, int bpp, int line, Pixel* main, Pixel* sub, const bool* win, const std::uint8_t ranks[2]);
     void draw_mode7(int line, Pixel* main, Pixel* sub, const bool win[2][kScreenWidth], const std::uint8_t ranks[2][2]);
     void draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const std::uint8_t ranks[4]);

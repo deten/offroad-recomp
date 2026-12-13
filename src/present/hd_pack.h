@@ -20,8 +20,10 @@ namespace offroad {
 //   <tile>_<colours>.png  this tile in these eight colours
 //   <tile>.png            this tile in any colours, when no file names its colours
 // <tile> is 16 hex digits, a hash of the tile's 64 colour numbers; <colours> is 8 hex
-// digits, a hash of the eight palette colours it is drawn in. Dumping (TileDumper) writes
-// every tile a game shows under exactly these names, at 1x, ready to be redrawn.
+// digits, a hash of the palette colours it is drawn in (the arcade's eight; the SNES's 3, 15
+// or 255, colour 0 being transparent). Dumping (TileDumper) writes every tile a game shows
+// under exactly these names, at 1x, ready to be redrawn. A pixel less than half opaque in a
+// pack's tile shows the original picture there.
 class HdPack {
 public:
     // Loads every tile in `dir`. Returns false, with a reason in `error`, when the folder
@@ -33,7 +35,9 @@ public:
     std::size_t count() const { return images_.size(); }
     std::size_t skipped() const { return skipped_; }
 
-    // The replacement for a tile in a palette, 8N x 8N XRGB pixels, or nullptr.
+    // The replacement for a tile in a palette, 8N x 8N XRGB pixels, or nullptr. A pixel of
+    // kClear is transparent.
+    static constexpr std::uint32_t kClear = 0xff000000u;
     const std::uint32_t* find(std::uint64_t tile, std::uint32_t colours) const;
 
     // The HD picture of a frame: w*N x h*N XRGB pixels in `out`, from its pens, its palette
@@ -43,6 +47,10 @@ public:
     void compose(const std::uint16_t* pens, int w, int h, const std::uint32_t* palette, const TileSet& tiles,
                  const std::vector<TileSpan>& spans, const std::uint32_t* span_line,
                  std::vector<std::uint32_t>& out) const;
+    // The same for a direct-colour frame (the SNES) from its per-pixel tile record: each
+    // pixel that shows a tile the pack has is drawn from the pack, dimmed as its line is.
+    void compose_pixels(const std::uint32_t* xrgb, int w, int h, const PixelTiles& tiles,
+                        std::vector<std::uint32_t>& out) const;
 
 private:
     int scale_ = 0;
@@ -74,6 +82,8 @@ public:
     // Returns how many new tiles were written.
     int dump(const std::uint16_t* pens, const std::uint32_t* palette, const TileSet& tiles,
              const std::vector<TileSpan>& spans);
+    // The same for a direct-colour frame's tile record; transparent pixels stay transparent.
+    int dump_pixels(const PixelTiles& tiles);
     std::size_t written() const { return seen_.size(); }
     const std::filesystem::path& dir() const { return dir_; }
 

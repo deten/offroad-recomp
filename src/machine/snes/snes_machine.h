@@ -27,6 +27,7 @@ public:
 
     bool save_state(std::vector<std::uint8_t>& out) override;
     bool load_state(const std::uint8_t* data, std::size_t size) override;
+    void record_tiles(bool on) override { snes_->record_tiles(on); }
     std::uint64_t sync_hash() const override {
         std::uint64_t h = 1469598103934665603ull;  // FNV-1a over work RAM
         for (const std::uint8_t b : snes_->wram()) h = (h ^ b) * 1099511628211ull;

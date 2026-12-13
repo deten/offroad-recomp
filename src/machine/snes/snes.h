@@ -42,6 +42,7 @@ public:
     void set_pad(int port, std::uint16_t buttons) { pads_[port & 1] = buttons; }
 
     const Ppu& ppu() const { return ppu_; }
+    void record_tiles(bool on) { ppu_.record_tiles = on; }
     const std::vector<std::uint8_t>& rom() const { return cart_.rom; }
     const std::array<std::uint8_t, 0x20000>& wram() const { return wram_; }
     // Writes one byte of WRAM, as the tests do to set up a situation.

@@ -42,6 +42,22 @@ struct TileSpan {
     std::uint16_t tile = 0;
 };
 
+// Which tile each pixel of a frame shows, for HD tile packs on machines that draw tiles a
+// pixel at a time with effects over them (the SNES). A pixel names a tile only when it shows
+// that tile's colour as is: no colour math, at most dimmed by the line's brightness.
+struct PixelTiles {
+    struct Ref {
+        std::uint64_t tile = 0;     // hash of the tile's 64 colour numbers
+        std::uint32_t colours = 0;  // hash of its palette's colours (all but colour 0, transparent)
+        std::array<std::uint32_t, 64> argb{};  // the tile as drawn, 0 where transparent (for dumps)
+    };
+    std::vector<Ref> refs;                // refs[0] is unused
+    // width x height: 0, or ref << 8 | mirrored across << 7 | mirrored up-down << 6 |
+    // the tile's row << 3 | its column, of the pixel's tile as stored (before mirroring).
+    std::vector<std::uint32_t> pixel;
+    std::vector<std::uint8_t> bright;     // each line's brightness, 0-15 (15: full)
+};
+
 // The machine's output for one frame, exactly as the hardware composes it. The arcade
 // board: 10-bit pens (background d0-d5, VRAM foreground d6-d9) into a 1024-entry palette,
 // 320x240. A machine that makes colours directly (the SNES, 256x224) fills `xrgb` instead,
@@ -64,6 +80,8 @@ struct FrameBuffer {
     std::vector<TileSpan> spans;
     std::array<std::uint32_t, kHeight + 1> span_line{};
     bool has_spans = false;
+    // A direct-colour machine's tiles, pixel by pixel, while recording; else null.
+    std::shared_ptr<const PixelTiles> pixel_tiles;
 };
 
 // Palette RAM byte -> colour. MAME: palette_device::BGR_233 (R = bits 0-2, G = 3-5, B = 6-7).

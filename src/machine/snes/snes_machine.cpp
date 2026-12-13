@@ -42,6 +42,7 @@ void SnesMachine::run_frame(const MachineInputs& in) {
 void SnesMachine::update_frame() {
     const auto& f = snes_->ppu().frame();
     std::memcpy(fb_.xrgb.data(), f.data(), f.size() * sizeof(std::uint32_t));
+    fb_.pixel_tiles = snes_->ppu().record_tiles ? snes_->ppu().tiles_frame() : nullptr;
 }
 
 void SnesMachine::drain_audio(std::vector<float>& out) {

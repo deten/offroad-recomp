@@ -279,10 +279,13 @@ void Ppu::draw_bg(int bg, int bpp, int line, Pixel* main, Pixel* sub, const bool
 
     int cached = -1;
     std::uint8_t row[8];
-    auto put = [&](int x, int ci, std::uint16_t entry) {
+    auto pal_base = [&](std::uint16_t entry) {
         const int pal = (entry >> 10) & 7;
-        const int index = bpp == 8 ? ci : bpp == 4 ? pal * 16 + ci : pal_offset + pal * 4 + ci;
-        const Pixel p{colour(index), ranks[(entry >> 13) & 1], std::uint8_t(bg)};
+        return bpp == 8 ? 0 : bpp == 4 ? pal * 16 : pal_offset + pal * 4;
+    };
+    const bool record = rec_ != nullptr;
+    auto put = [&](int x, int ci, std::uint16_t entry, std::uint32_t src) {
+        const Pixel p{colour(pal_base(entry) + ci), ranks[(entry >> 13) & 1], std::uint8_t(bg), src};
         if (on_main && !(mask_main && win[x]) && p.rank > main[x].rank) main[x] = p;
         if (on_sub && !(mask_sub && win[x]) && p.rank > sub[x].rank) sub[x] = p;
     };
@@ -306,9 +309,15 @@ void Ppu::draw_bg(int bg, int bpp, int line, Pixel* main, Pixel* sub, const bool
             if (fy >= 8) tile += 16;
             tile &= 0x3ff;
             decode_row(vram, chr_base + std::uint32_t(tile * words_per_tile + (fy & 7)), bpp, row);
+            // Recording: the tile, its row, and which way it is mirrored; the column per pixel.
+            const std::uint32_t src =
+                record ? tile_ref(chr_base + std::uint32_t(tile * words_per_tile), bpp, pal_base(entry)) << 8 |
+                             (flip ? 0x80u : 0u) | ((entry & 0x8000) ? 0x40u : 0u) | std::uint32_t(fy & 7) << 3
+                       : 0;
             for (int i = 0; i < n; ++i) {
-                const int ci = row[(flip ? fx - i : fx + i) & 7];
-                if (ci) put(x + i, ci, entry);
+                const int col = (flip ? fx - i : fx + i) & 7;
+                const int ci = row[col];
+                if (ci) put(x + i, ci, entry, record ? src | std::uint32_t(col) : 0);
             }
             x += n;
         }
@@ -335,7 +344,7 @@ void Ppu::draw_bg(int bg, int bpp, int line, Pixel* main, Pixel* sub, const bool
             cached = key;
         }
         const int ci = row[fx & 7];
-        if (ci) put(x, ci, entry);
+        if (ci) put(x, ci, entry, 0);  // mosaic: not recorded
     }
 }
 
@@ -387,6 +396,10 @@ void Ppu::draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const
     std::uint8_t prio[kScreenWidth];
     bool math[kScreenWidth];
     bool filled[kScreenWidth] = {};
+    std::uint32_t srcs[kScreenWidth];
+    const bool record = rec_ != nullptr;
+    std::uint64_t ref_key = ~0ull;
+    std::uint32_t ref = 0;
     int in_range = 0;
     std::uint32_t decoded = ~0u;  // the VRAM word of the row in pixels
     std::uint8_t pixels[8];
@@ -421,19 +434,73 @@ void Ppu::draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const
             col[sx] = colour(128 + pal * 16 + ci);
             prio[sx] = std::uint8_t((attr >> 4) & 3);
             math[sx] = pal >= 4;
+            if (record) {
+                const std::uint32_t first_row = word - std::uint32_t(dy & 7);
+                const std::uint64_t key = std::uint64_t(first_row) | std::uint64_t(pal) << 16;
+                if (key != ref_key) {
+                    ref = tile_ref(first_row, 4, 128 + pal * 16);
+                    ref_key = key;
+                }
+                srcs[sx] = ref << 8 | ((attr & 0x40) ? 0x80u : 0u) | ((attr & 0x80) ? 0x40u : 0u) |
+                           std::uint32_t(dy & 7) << 3 | std::uint32_t(fx & 7);
+            }
         }
     }
     const bool mask_main = reg[0x2e] & 0x10, mask_sub = reg[0x2f] & 0x10;
     for (int x = 0; x < kScreenWidth; ++x) {
         if (!filled[x]) continue;
-        const Pixel p{col[x], ranks[prio[x]], std::uint8_t(math[x] ? 4 : 6)};
+        const Pixel p{col[x], ranks[prio[x]], std::uint8_t(math[x] ? 4 : 6), record ? srcs[x] : 0u};
         if (on_main && !(mask_main && win[x]) && p.rank > main[x].rank) main[x] = p;
         if (on_sub && !(mask_sub && win[x]) && p.rank > sub[x].rank) sub[x] = p;
     }
 }
 
+std::uint32_t Ppu::tile_ref(std::uint32_t word, int bpp, int pal_base) {
+    const std::uint64_t key = std::uint64_t(word & 0x7fff) | std::uint64_t(bpp) << 16 | std::uint64_t(pal_base) << 24;
+    const auto it = ref_index_.find(key);
+    if (it != ref_index_.end()) return it->second;
+    PixelTiles::Ref r;
+    std::uint64_t h = 1469598103934665603ull;  // FNV-1a over the 64 colour numbers
+    for (int y = 0; y < 8; ++y) {
+        std::uint8_t row[8];
+        decode_row(vram, word + std::uint32_t(y), bpp, row);
+        for (int x = 0; x < 8; ++x) {
+            h = (h ^ row[x]) * 1099511628211ull;
+            r.argb[std::size_t(y * 8 + x)] = row[x] ? 0xff000000u | kRgb.v[colour(pal_base + row[x]) & 0x7fff] : 0u;
+        }
+    }
+    r.tile = h;
+    std::uint32_t c = 2166136261u;  // FNV-1a over the colours' red, green and blue bytes
+    for (int i = 1; i < (1 << bpp); ++i) {
+        const std::uint32_t rgb = kRgb.v[colour(pal_base + i) & 0x7fff];
+        for (int b = 16; b >= 0; b -= 8) c = (c ^ ((rgb >> b) & 0xff)) * 16777619u;
+    }
+    r.colours = c;
+    const std::uint32_t n = std::uint32_t(rec_->refs.size());
+    if (n >= (1u << 24)) return 0;  // the record is full: not recorded
+    rec_->refs.push_back(r);
+    ref_index_.emplace(key, n);
+    return n;
+}
+
 void Ppu::render_line(int line) {
     if (line < 1 || line > kScreenHeight) return;
+    if (line == 1) {
+        // A new frame's record, a new object: the last one may still be on its way to the screen.
+        rec_.reset();
+        ref_index_.clear();
+        if (record_tiles) {
+            rec_ = std::make_shared<PixelTiles>();
+            rec_->refs.resize(1);
+            rec_->pixel.assign(std::size_t(kScreenWidth) * kScreenHeight, 0);
+            rec_->bright.assign(kScreenHeight, 15);
+        }
+    }
+    draw_line(line);
+    if (line == kScreenHeight) done_ = rec_;
+}
+
+void Ppu::draw_line(int line) {
     std::uint32_t* out = &frame_[std::size_t(line - 1) * kScreenWidth];
     if (reg[0x00] & 0x80) {  // forced blank
         std::fill(out, out + kScreenWidth, 0u);
@@ -479,8 +546,12 @@ void Ppu::render_line(int line) {
     if (bright == 15 && clip_mode == 0 && (prevent_mode == 3 || (adsub & 0x3f) == 0)) {
         // No clipping, no colour math, full brightness: the main screen as it is.
         for (int x = 0; x < kScreenWidth; ++x) out[x] = kRgb.v[main[x].colour & 0x7fff];
+        if (rec_)
+            for (int x = 0; x < kScreenWidth; ++x) rec_->pixel[std::size_t(line - 1) * kScreenWidth + std::size_t(x)] = main[x].src;
         return;
     }
+    std::uint32_t* rec = rec_ ? &rec_->pixel[std::size_t(line - 1) * kScreenWidth] : nullptr;
+    if (rec_) rec_->bright[std::size_t(line - 1)] = std::uint8_t(bright);
     for (int x = 0; x < kScreenWidth; ++x) {
         const Pixel& m = main[x];
         const bool inside = win[5][x];
@@ -488,7 +559,9 @@ void Ppu::render_line(int line) {
         const bool allowed = prevent_mode == 0 || (prevent_mode == 1 && inside) || (prevent_mode == 2 && !inside);
         int r = m.colour & 31, g = (m.colour >> 5) & 31, b = (m.colour >> 10) & 31;
         if (black) r = g = b = 0;
-        if (allowed && m.layer != 6 && (adsub & (1 << m.layer))) {
+        const bool mixed = allowed && m.layer != 6 && (adsub & (1 << m.layer));
+        if (rec) rec[x] = black || mixed ? 0 : m.src;  // shown as the tile has it, only dimmed
+        if (mixed) {
             bool half = (adsub & 0x40) && !black;
             std::uint16_t other = fixed;
             if (cgwsel & 0x02) {

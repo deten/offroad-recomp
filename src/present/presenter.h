@@ -51,6 +51,7 @@ private:
         std::vector<TileSpan> spans;
         std::array<std::uint32_t, FrameBuffer::kHeight + 1> span_line{};
         bool has_spans = false;
+        std::shared_ptr<const PixelTiles> pixel_tiles;  // a direct-colour frame's tiles
         SDL_Texture* hd = nullptr;  // w*N x h*N, made when an HD pack draws this frame
         int hd_w = 0, hd_h = 0;
         bool hd_shown = false;

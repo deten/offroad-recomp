@@ -1950,6 +1950,8 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     trace_bytes = std::clamp(trace_bytes, 1, 0x20000);
     std::ofstream trace;
     if (trace_from >= 0 && !shots.empty()) trace.open(shots / "trace.bin", std::ios::binary | std::ios::trunc);
+    // OFFROAD_SNES_RECORD=1: record each pixel's tile, as for HD packs (the pictures must not change).
+    if (std::getenv("OFFROAD_SNES_RECORD")) m.record_tiles(true);
     std::vector<int> checkpoints = {1, 2, 5, 10, 30, 60, 120, 300, 600};
     for (int f = 660; f <= frames; f += 60) checkpoints.push_back(f);
     int done = 0;
@@ -2900,6 +2902,106 @@ static void test_netplay() {
 // Netplay with a real game: two machines from the same files, the guest's started on its
 // own and then given the host's, over a bad network, both players coining up and racing
 // with changing controls. Both must agree throughout and match a plain run.
+// HD packs for the SNES: a pack of the game's own tiles, dumped from its pictures, gives the
+// pictures back exactly (at 1x and 3x, with fades); a pack of solid tiles changes exactly the
+// pixels the record names, and only those.
+static bool snes_hd_check(const snes::Cartridge& cart) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "offroad-snes-hd-check";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    constexpr int kFrames = 3000;
+    auto run = [&](auto&& each) {
+        snes::SnesMachine m(cart);
+        m.record_tiles(true);
+        std::vector<float> discard;
+        for (int f = 0; f < kFrames; ++f) {
+            MachineInputs in;
+            // The title and demo, then Start now and then, and the gas held.
+            in.player[0].nitro = (f % 240) < 4 && f > 900;
+            in.coin[0] = (f % 300) < 4 && f > 900;
+            in.player[0].pedal = f > 1500 ? 255 : 0;
+            m.run_frame(in);
+            m.drain_audio(discard);
+            if (!each(m, f)) return false;
+        }
+        return true;
+    };
+    TileDumper dump(dir / "x1");
+    run([&](snes::SnesMachine& m, int) {
+        if (m.frame().pixel_tiles) dump.dump_pixels(*m.frame().pixel_tiles);
+        return true;
+    });
+    std::printf("SNES HD check: %zu tiles dumped\n", dump.written());
+    fs::create_directories(dir / "x3", ec);
+    fs::create_directories(dir / "one", ec);
+    SDL_Surface* solid = SDL_CreateSurface(8, 8, SDL_PIXELFORMAT_ARGB8888);
+    SDL_FillSurfaceRect(solid, nullptr, 0xffff00ffu);
+    for (const auto& e : fs::directory_iterator(dir / "x1", ec)) {
+        SDL_SavePNG(solid, path_to_utf8(dir / "one" / e.path().filename()).c_str());
+        SDL_Surface* s = SDL_LoadPNG(path_to_utf8(e.path()).c_str());
+        if (!s) return false;
+        SDL_Surface* big = SDL_CreateSurface(24, 24, s->format);
+        SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+        SDL_BlitSurfaceScaled(s, nullptr, big, nullptr, SDL_SCALEMODE_NEAREST);
+        SDL_SavePNG(big, path_to_utf8(dir / "x3" / e.path().filename()).c_str());
+        SDL_DestroySurface(big);
+        SDL_DestroySurface(s);
+    }
+    SDL_DestroySurface(solid);
+    HdPack x1, x3, one;
+    std::string error;
+    if (!x1.load(dir / "x1", error) || !x3.load(dir / "x3", error) || !one.load(dir / "one", error)) {
+        std::printf("SNES HD check: pack didn't load: %s\n", error.c_str());
+        return false;
+    }
+    if (x1.count() != dump.written() || x3.scale() != 3 || x1.scale() != 1) return false;
+    int compared = 0, dimmed = 0;
+    std::size_t replaced = 0, recorded = 0;
+    std::vector<std::uint32_t> out;
+    const bool ok = run([&](snes::SnesMachine& m, int f) {
+        const FrameBuffer& fb = m.frame();
+        if (f % 31 != 0 || !fb.pixel_tiles) return true;
+        const PixelTiles& t = *fb.pixel_tiles;
+        const int w = fb.width, h = fb.height;
+        ++compared;
+        for (int y = 0; y < h; ++y) dimmed += t.bright[std::size_t(y)] < 15 && t.bright[std::size_t(y)] > 0;
+        x1.compose_pixels(fb.xrgb.data(), w, h, t, out);
+        for (int i = 0; i < w * h; ++i)
+            if (out[std::size_t(i)] != fb.xrgb[std::size_t(i)]) {
+                std::printf("SNES HD check: 1x differs at frame %d pixel %d: %06x, not %06x\n", f, i,
+                            unsigned(out[std::size_t(i)]), unsigned(fb.xrgb[std::size_t(i)]));
+                return false;
+            }
+        x3.compose_pixels(fb.xrgb.data(), w, h, t, out);
+        for (int y = 0; y < h * 3; ++y)
+            for (int x = 0; x < w * 3; ++x)
+                if (out[std::size_t(y) * std::size_t(w) * 3 + std::size_t(x)] !=
+                    fb.xrgb[std::size_t(y / 3) * std::size_t(w) + std::size_t(x / 3)]) {
+                    std::printf("SNES HD check: 3x differs at frame %d (%d, %d)\n", f, x, y);
+                    return false;
+                }
+        one.compose_pixels(fb.xrgb.data(), w, h, t, out);
+        for (int i = 0; i < w * h; ++i) {
+            const bool named = t.pixel[std::size_t(i)] != 0;
+            recorded += named;
+            const bool changed = out[std::size_t(i)] != fb.xrgb[std::size_t(i)];
+            replaced += changed;
+            // A named pixel takes the solid colour (dimmed like its line); others stay.
+            if (!named && changed) {
+                std::printf("SNES HD check: frame %d pixel %d changed without a tile\n", f, i);
+                return false;
+            }
+        }
+        return true;
+    });
+    std::printf("SNES HD check: %d frames at 1x and 3x identical (%d dimmed lines); solid pack drew %zu of %zu "
+                "recorded pixels: %s\n",
+                compared, dimmed, replaced, recorded, ok ? "OK" : "FAILED");
+    if (!std::getenv("OFFROAD_HD_KEEP")) fs::remove_all(dir, ec);  // =1: keep the dumps to look at
+    return ok && compared > 50 && replaced > recorded / 2;
+}
+
 template <class Make>
 static bool netplay_machine_check(const char* label, Make make, int warmup) {
     TestWire wire;
@@ -3391,7 +3493,9 @@ int main(int argc, char** argv) {
         snes::Cartridge c;
         std::string err;
         if (!snes::load_cart(file, &c, &err)) return 1;
-        return netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600) ? 0 : 1;
+        const bool hd_ok = snes_hd_check(c);
+        const bool net_ok = netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600);
+        return hd_ok && net_ok ? 0 : 1;
     }
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;

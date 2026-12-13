@@ -458,7 +458,7 @@ How it works:
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
-| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a), online play (done, 8b), mods (done, 8c), slang shaders, optional RetroAchievements |
+| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders, optional RetroAchievements |
 
 ---
 
@@ -576,6 +576,7 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
 1. **8a** HD tile packs for the arcade background.
 2. **8b** Online play: rollback netplay for two, for both versions.
 3. **8c** Mods: IPS and BPS patches, for both versions.
+4. **8d** HD tile packs for the SNES version.
 
 ### 15.2 Progress
 - **8a: HD tile packs.** The board's background is a ROM tilemap: 4,096 8x8 tiles of 3-bit colour, in 8 palette groups, scrolled as a whole. A CPU-drawn foreground layer (VRAM) sits on top. Each pixel's 10-bit pen holds both: background in d0-d5, foreground in d6-d9. The palette decides what shows, and a pen with any foreground bits shows the foreground.
@@ -596,6 +597,9 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
   - `src/core/mods`: IPS (with runs and the truncation extension) and BPS (all four actions; source, target and patch CRC-32s checked, so a patch for other data is refused). A mod is a folder in `{data}/mods` with an optional `mod.ini` (name, author, version, description). Arcade patches are named after the MAME file they patch and applied to that file's bytes where the loader placed them, every other byte for the sound CPU's interleaved ROMs; the file's size must stay the same. SNES patches (`snes.ips` / `snes.bps`) apply to the headerless ROM and may resize it.
   - App: the enabled mods are a setting (`mods.enabled`, folder names). They are applied after the romset or cartridge is checked, so the check and the ROM's identity are the original's. A modded version's NVRAM, code map and states go in `{data}/modded/<version>-<hash>`, the hash covering every patch applied. Options, Mods switches each mod and reloads both versions; it lists patches that failed and opens the folder. Achievements turn Casual; the netplay game id includes the hash.
   - How it was checked. Unit tests apply hand-made IPS patches (records, a run, growth, truncation, a cut-off patch refused with the data unchanged) and a BPS patch using every action, including a backwards source copy; the wrong source and a damaged patch are refused. A mod folder test patches one interleaved sound ROM file and changes exactly one byte of the region, reports a patch for a file the version lacks and a damaged one, and patches a SNES ROM. In the app, an IPS patch of two strings in `03-22121-04.u58t` showed "Mods Active" where the panels say "Insert Coin", with the log naming the patch, achievements Casual and saves in their own folder; switching it off on the Mods page restarted the game unmodded.
+- **8d: SNES HD tile packs.** The SNES has no single background layer to replace: each pixel comes from one of up to four backgrounds or the sprites, by priority, then colour math and brightness. So the picture processor records, per pixel, the tile it shows: a per-frame table of tiles (keyed by their VRAM address, depth and palette; named by the hash of their 64 colour numbers and of their palette's colours, colour 0 left out), the pixel's row and column in the tile as stored, and whether it is mirrored. A pixel is recorded only when it shows the tile's colour as is: not clipped to black and not mixed by colour math. Each line's brightness is kept, and the composer dims pack pixels the way the console does (5 bits a channel times (b + 1) / 16), so fades match. Mode 7 and mosaic aren't recorded. The record is a new object each frame, shared with the presenter, and is made only while a pack or the dump is on.
+  - Packs now keep transparency: a pixel under half opaque shows the original. Arcade packs, opaque, draw as before.
+  - How it was checked. `offroad_tests --snes` with `OFFROAD_SNES_RECORD=1` gives the same picture hash over 3,600 frames as without (ec448357f8f6c98e), at 4.6 s against 3.8 s. Its HD check dumps 3,000 frames of title, demo and play (1,604 tiles), loads them as a 1x pack and a 3x pack enlarged by whole pixels, and gets back 97 frames exactly, 896 faded lines among them. A pack of solid tiles changes only recorded pixels, and nearly all of them (the rest are already that colour or on black lines). The arcade check is unchanged. In the app, a 4x bevelled pack built from the dump redrew the SNES title screen's logo and text.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

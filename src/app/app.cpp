@@ -1857,6 +1857,7 @@ void App::tick() {
                 mine.coin[seat] = in.coin[0];
                 menu_vertical(mine, seat);
             }
+            machine_->record_tiles(dumper_ || !hd_loaded_.empty());
             net::SeatInput local;
             local.player = mine.player[seat];
             local.coin = mine.coin[seat];
@@ -1873,6 +1874,7 @@ void App::tick() {
             const FrameBuffer& fb = machine_->frame();
             dumper_->dump(fb.pens.data(), fb.palette.data(), *fb.tiles, fb.spans);
         }
+        if (dumper_ && machine_->frame().pixel_tiles) dumper_->dump_pixels(*machine_->frame().pixel_tiles);
         watch_game();
         if (settings_.rewind && (machine_->frame_number() & 1) == 0) {
             machine_->save_state(state_buf_);
