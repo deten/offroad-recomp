@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- RecompLauncher: the game's page has an Open Mods Folder button, and the launcher knows where the mods folder is
+
 ## [0.5.0-beta.1] - 2026-12-13
 
 - RetroAchievements (phase 8), optional: the SNES version can earn RetroAchievements' achievements for the game, in casual mode, with your account. Turn it on in Options, RetroAchievements, restart, and sign in there; only RetroAchievements' token is kept. The rules wait while the arcade version runs or a mod is on. Tried against a stand-in server, not yet the real one. docs/retroachievements.md explains it

@@ -795,6 +795,11 @@
       {
         "path": "{data}/logs"
       }
+    ],
+    "mods": [
+      {
+        "path": "{data}/mods"
+      }
     ]
   },
   "actions": [
@@ -802,6 +807,11 @@
       "id": "logs",
       "label": "Open Logs Folder",
       "open": "logs"
+    },
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
     }
   ],
   "exit_codes": {
