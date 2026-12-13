@@ -1,0 +1,68 @@
+#pragma once
+// The SNES picture processor (S-PPU1 and S-PPU2): its memories, the registers the CPU writes
+// through $2100-$213F, and a renderer that draws one scanline at a time from them.
+//
+// Drawn: background modes 0-7 (2, 4 and 8 bits per pixel, 8x8 and 16x16 tiles, all four
+// tilemap sizes), mode 7 with its wrap modes and EXTBG, sprites (all eight size pairs, flips,
+// the 32-per-line limit), both windows with their logic, colour math (add or subtract,
+// halving, fixed colour or sub screen, the colour window's clip and prevent regions),
+// mosaic and master brightness. Not yet: high resolution (modes 5 and 6 and pseudo-hires
+// are drawn at 256 pixels from the main screen), interlace, offset-per-tile (modes 2, 4 and
+// 6), direct colour, and the 34-sprite-tile limit.
+#include <array>
+#include <cstdint>
+
+namespace offroad::snes {
+
+constexpr int kScreenWidth = 256;
+constexpr int kScreenHeight = 224;
+
+class Ppu {
+public:
+    // CPU access to $2100-$213F. Reads need the open-bus value and the beam position.
+    void write(std::uint8_t reg, std::uint8_t v);
+    std::uint8_t read(std::uint8_t reg, std::uint8_t mdr, int line, int dot);
+    void vblank_start();          // the OAM address reloads
+    void render_line(int line);   // lines 1..224 become rows 0..223 of the frame
+
+    // 0x00RRGGBB, kScreenWidth x kScreenHeight.
+    const std::array<std::uint32_t, kScreenWidth * kScreenHeight>& frame() const { return frame_; }
+
+    std::array<std::uint16_t, 0x8000> vram{};
+    std::array<std::uint8_t, 512> cgram{};
+    std::array<std::uint8_t, 544> oam{};
+    // The last value written to each register; write-twice registers (scrolls, mode 7)
+    // keep their 16-bit value in reg16.
+    std::array<std::uint8_t, 0x40> reg{};
+    std::array<std::uint16_t, 0x40> reg16{};
+
+private:
+    std::uint16_t vram_address() const;
+    void vram_step(bool high);
+    std::uint16_t colour(int index) const { return std::uint16_t(cgram[std::size_t(index) * 2] | cgram[std::size_t(index) * 2 + 1] << 8); }
+
+    struct Pixel {
+        std::uint16_t colour;
+        std::uint8_t rank;   // in front of a lower rank; 0 is the backdrop
+        std::uint8_t layer;  // 0-3 BG1-4, 4 sprite with colour math, 5 backdrop, 6 sprite without
+    };
+    void draw_bg(int bg, int bpp, int line, Pixel* main, Pixel* sub, const bool* win, const std::uint8_t ranks[2]);
+    void draw_mode7(int line, Pixel* main, Pixel* sub, const bool win[2][kScreenWidth], const std::uint8_t ranks[2][2]);
+    void draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const std::uint8_t ranks[4]);
+    void window(int layer, bool* out) const;
+
+    std::uint8_t scroll_latch_ = 0, mode7_latch_ = 0;
+    std::uint16_t m7_hofs_ = 0, m7_vofs_ = 0;
+    std::uint16_t vram_addr_ = 0, vram_prefetch_ = 0;
+    std::uint16_t cg_addr_ = 0;
+    std::uint8_t cg_latch_ = 0;
+    std::uint16_t oam_addr_ = 0, oam_reload_ = 0;
+    std::uint8_t oam_latch_ = 0;
+    std::uint8_t fixed_[3] = {};  // fixed colour: red, green, blue (5 bits each)
+    std::uint16_t hcount_latch_ = 0, vcount_latch_ = 0;
+    std::uint8_t latch_flip_h_ = 0, latch_flip_v_ = 0, counters_latched_ = 0;
+
+    std::array<std::uint32_t, kScreenWidth * kScreenHeight> frame_{};
+};
+
+} // namespace offroad::snes

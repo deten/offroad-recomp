@@ -72,6 +72,7 @@ add_library(offroad_core STATIC
     src/audio/post.cpp
     src/input/bindings.cpp
     src/machine/snes/cart.cpp
+    src/machine/snes/ppu.cpp
     src/machine/snes/snes.cpp
     src/recomp/tcc.cpp
     src/recomp/z80_decode.cpp

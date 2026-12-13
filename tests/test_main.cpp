@@ -1129,7 +1129,7 @@ static void test_snes_machine() {
     put(0xfffc, {0x00, 0x80});
     snes::Snes m(std::move(cart));
     m.run_frame();
-    CHECK(m.vram()[0] == 0x2211 && m.vram()[1] == 0x4433);
+    CHECK(m.ppu().vram[0] == 0x2211 && m.ppu().vram[1] == 0x4433);
     CHECK(m.wram()[0] == 132 && m.wram()[1] == 14 && m.wram()[2] == 2);
     CHECK(m.wram()[0x10] == 1 && m.nmi_count() == 1);
     m.run_frame();
@@ -1279,8 +1279,108 @@ static int w65816_suite(const std::filesystem::path& dir) {
     return state_fail || cycle_fail ? 1 : 0;
 }
 
-// A real dump, when given: --snes <file>.
-static int snes_dump_check(const std::filesystem::path& file) {
+// A 24-bit BMP of a 0x00RRGGBB picture.
+static bool write_bmp(const std::filesystem::path& file, const std::uint32_t* px, int w, int h) {
+    std::ofstream f(file, std::ios::binary);
+    if (!f) return false;
+    const int row = (w * 3 + 3) & ~3;
+    const std::uint32_t size = std::uint32_t(54 + row * h);
+    std::uint8_t hdr[54] = {'B', 'M'};
+    auto put32 = [&](int at, std::uint32_t v) { for (int i = 0; i < 4; ++i) hdr[at + i] = std::uint8_t(v >> (i * 8)); };
+    put32(2, size);
+    put32(10, 54);
+    put32(14, 40);
+    put32(18, std::uint32_t(w));
+    put32(22, std::uint32_t(h));
+    hdr[26] = 1;
+    hdr[28] = 24;
+    f.write(reinterpret_cast<const char*>(hdr), 54);
+    std::vector<std::uint8_t> line(std::size_t(row), 0);
+    for (int y = h - 1; y >= 0; --y) {
+        for (int x = 0; x < w; ++x) {
+            const std::uint32_t c = px[y * w + x];
+            line[std::size_t(x) * 3] = std::uint8_t(c);
+            line[std::size_t(x) * 3 + 1] = std::uint8_t(c >> 8);
+            line[std::size_t(x) * 3 + 2] = std::uint8_t(c >> 16);
+        }
+        f.write(reinterpret_cast<const char*>(line.data()), row);
+    }
+    return bool(f);
+}
+
+// The picture processor on its own: a background tile, a sprite in front of it, colour
+// math with the fixed colour, a window hiding part of the background, and brightness.
+static void test_snes_ppu() {
+    snes::Ppu p;
+    p.write(0x00, 0x0f);  // full brightness
+    p.write(0x05, 0x01);  // mode 1
+    p.write(0x07, 0x04);  // BG1 tilemap at word $0400
+    p.write(0x0b, 0x01);  // BG1 characters at word $1000
+    p.write(0x01, 0x02);  // sprite characters at word $4000
+    p.write(0x2c, 0x11);  // main screen: BG1 and sprites
+    p.vram[0x400] = 1;    // tile 1 at the top left
+    for (int i = 0; i < 8; ++i) {
+        p.vram[0x1010 + std::size_t(i)] = 0x00ff;  // tile 1: colour 1 everywhere
+        p.vram[0x4000 + std::size_t(i)] = 0x00ff;  // sprite tile 0: colour 1 everywhere
+    }
+    auto set_colour = [&](int i, std::uint16_t c) {
+        p.cgram[std::size_t(i) * 2] = std::uint8_t(c);
+        p.cgram[std::size_t(i) * 2 + 1] = std::uint8_t(c >> 8);
+    };
+    set_colour(0, 0x7c00);    // backdrop blue
+    set_colour(1, 0x001f);    // red
+    set_colour(129, 0x03e0);  // sprite palette 0, colour 1: green
+    for (int i = 0; i < 128; ++i) p.oam[std::size_t(i) * 4 + 1] = 0xf0;  // all sprites below the screen
+    p.oam[0] = 16;    // sprite 0 at x 16, y 0
+    p.oam[1] = 0;
+    p.oam[3] = 0x30;  // priority 3
+    auto px = [&](int x) { return p.frame()[std::size_t(x)]; };
+    p.render_line(1);
+    CHECK(px(0) == 0xff0000 && px(7) == 0xff0000 && px(8) == 0x0000ff && px(16) == 0x00ff00 && px(24) == 0x0000ff);
+    p.write(0x31, 0x01);         // colour math on BG1: add
+    p.write(0x32, 0x40 | 0x1f);  // fixed colour: green 31
+    p.render_line(1);
+    CHECK(px(0) == 0xffff00 && px(8) == 0x0000ff && px(16) == 0x00ff00);
+    p.write(0x23, 0x02);  // BG1 uses window 1
+    p.write(0x26, 0);
+    p.write(0x27, 3);     // window 1 from x 0 to 3
+    p.write(0x2e, 0x01);  // and hides BG1 there on the main screen
+    p.render_line(1);
+    CHECK(px(2) == 0x0000ff && px(5) == 0xffff00);
+    p.write(0x00, 0x07);  // half brightness
+    p.render_line(1);
+    CHECK(px(8) == 0x00007b);
+    p.write(0x00, 0x8f);  // forced blank
+    p.render_line(1);
+    CHECK(px(8) == 0);
+}
+
+// HDMA: a table changes the brightness for the first two lines.
+static void test_snes_hdma() {
+    snes::Cartridge cart;
+    cart.rom.assign(0x8000, 0xea);
+    auto put = [&](std::uint16_t at, std::initializer_list<int> bytes) {
+        for (int v : bytes) cart.rom[at++ - 0x8000] = std::uint8_t(v);
+    };
+    put(0x8000, {0x18, 0xfb, 0xe2, 0x30,
+                 0xa9, 0x0f, 0x8d, 0x00, 0x21,                    // INIDISP: full brightness
+                 0x9c, 0x21, 0x21, 0xa9, 0xff, 0x8d, 0x22, 0x21, 0xa9, 0x7f, 0x8d, 0x22, 0x21,  // backdrop white
+                 0x9c, 0x00, 0x43, 0x9c, 0x01, 0x43,              // HDMA 0: one byte to $2100
+                 0xa9, 0x00, 0x8d, 0x02, 0x43, 0xa9, 0x90, 0x8d, 0x03, 0x43, 0x9c, 0x04, 0x43,  // table at $00:9000
+                 0xa9, 0x01, 0x8d, 0x0c, 0x42,                    // HDMA on
+                 0x80, 0xfe});
+    put(0x9000, {0x01, 0x0f, 0x01, 0x05, 0x00});  // 1 line at 15, then 1 line at 5, then stop
+    put(0xfffc, {0x00, 0x80});
+    snes::Snes m(std::move(cart));
+    m.run_frame();
+    m.run_frame();
+    const auto& f = m.ppu().frame();
+    CHECK(f[0] == 0xffffff && f[256] == 0x5a5a5a && f[256 * 100] == 0x5a5a5a);
+    CHECK(m.hdma_used());
+}
+
+// A real dump, when given: --snes <file> [folder for pictures of the frames].
+static int snes_dump_check(const std::filesystem::path& file, const std::filesystem::path& shots = {}) {
     snes::Cartridge c;
     std::string err;
     if (!snes::load_cart(file, &c, &err)) {
@@ -1297,23 +1397,43 @@ static int snes_dump_check(const std::filesystem::path& file) {
     // Run the game and report what it has done by a few points in time.
     snes::Snes m(std::move(c));
     std::printf("Reset: PC %02X:%04X, %s mode\n", m.cpu().pb, m.cpu().pc, m.cpu().e ? "emulation" : "native");
-    const int checkpoints[] = {1, 2, 5, 10, 30, 60, 120, 300, 600};
+    // After the title: presses to go through the menus into a race (frame, buttons, frames
+    // held), with pictures along the way.
+    struct Press { int frame, buttons, held; };
+    const Press presses[] = {
+        {620, 0x1000, 6},   // Start
+        {700, 0x2000, 6},   // Select: driver 1 joins
+        {800, 0x8000, 6}, {840, 0x8000, 6}, {880, 0x8000, 6},   // B three times: a name of A A A
+        {940, 0x0800, 6},                                       // up: round to EXIT
+        {1000, 0x8000, 6},                                      // B: done
+        {1300, 0x0100, 6}, {1340, 0x0400, 6}, {1380, 0x0400, 6},  // shop: right, down, down
+        {1440, 0x8000, 6},                                      // B: start the race
+    };
+    std::vector<int> checkpoints = {1, 2, 5, 10, 30, 60, 120, 300, 600};
+    for (int f = 660; f <= 3600; f += 60) checkpoints.push_back(f);
     int done = 0;
     for (int f : checkpoints) {
         while (done < f) {
+            int buttons = done > 1500 ? 0x8000 : 0;  // then hold B (the accelerator) in the race
+            for (const Press& p : presses)
+                if (done >= p.frame && done < p.frame + p.held) buttons = p.buttons;
+            m.set_pad(0, std::uint16_t(buttons));
             m.run_frame();
             ++done;
         }
         int vram_used = 0, colours = 0;
-        for (std::uint16_t w : m.vram()) vram_used += w != 0;
-        for (int i = 0; i < 256; ++i) colours += (m.cgram()[std::size_t(i) * 2] | m.cgram()[std::size_t(i) * 2 + 1]) != 0;
+        for (std::uint16_t w : m.ppu().vram) vram_used += w != 0;
+        for (int i = 0; i < 256; ++i) colours += (m.ppu().cgram[std::size_t(i) * 2] | m.ppu().cgram[std::size_t(i) * 2 + 1]) != 0;
         const auto& apu = m.apu();
         std::printf("Frame %3d: PC %02X:%04X, %llu instructions, NMIs %u (NMITIMEN %02X), INIDISP %02X, BGMODE %02X, "
                     "TM %02X, VRAM words %d, colours %d, sound: %s, %u bytes, start %04X%s\n",
                     f, m.cpu().pb, m.cpu().pc, static_cast<unsigned long long>(m.cpu().instructions), m.nmi_count(),
-                    m.nmitimen(), m.ppu_reg(0x00), m.ppu_reg(0x05), m.ppu_reg(0x2c), vram_used, colours,
+                    m.nmitimen(), m.ppu().reg[0x00], m.ppu().reg[0x05], m.ppu().reg[0x2c], vram_used, colours,
                     apu.state == snes::ApuStub::Running ? "running" : apu.state == snes::ApuStub::Receiving ? "receiving" : "waiting",
                     apu.uploaded, apu.start, m.hdma_used() ? ", HDMA used" : "");
+        if (!shots.empty())
+            write_bmp(shots / ("frame" + std::to_string(f) + ".bmp"), m.ppu().frame().data(), snes::kScreenWidth,
+                      snes::kScreenHeight);
     }
     return 0;
 }
@@ -1879,8 +1999,10 @@ static bool romset_lookup_check(const std::filesystem::path& zip) {
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--w65816-tests")
         return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
-    if (argc == 3 && std::string(argv[1]) == "--snes")
-        return snes_dump_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
+    if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--snes")
+        return snes_dump_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))),
+                               argc == 4 ? std::filesystem::path(std::u8string(argv[3], argv[3] + std::strlen(argv[3])))
+                                         : std::filesystem::path());
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;
         auto rep = load_romset(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), &r);
@@ -1918,6 +2040,8 @@ int main(int argc, char** argv) {
     test_w65816_modes();
     test_w65816_control();
     test_snes_machine();
+    test_snes_ppu();
+    test_snes_hdma();
     test_z80_next_is_io();
     test_z80_interrupts();
     test_z80_decode();

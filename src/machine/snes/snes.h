@@ -1,14 +1,14 @@
 #pragma once
-// The SNES around a LoROM cartridge: the 5A22's bus, registers, DMA and timing, the PPU's
-// memories as the CPU writes them, and the sound unit's upload protocol. Stage 7b of the
-// SNES plan (docs/phase0-research.md §14): enough for the game's own code to run frames.
-// Drawing (7c) and the sound processor (7d) build on what is kept here.
+// The SNES around a LoROM cartridge: the 5A22's bus, registers, DMA, HDMA and timing, the
+// picture processor (ppu.h), and the sound unit's upload protocol. The SNES plan is in
+// docs/phase0-research.md §14; the sound processor itself (7d) is still to come.
 #include <array>
 #include <cstdint>
 #include <vector>
 
 #include "cpu/w65816/w65816.h"
 #include "machine/snes/cart.h"
+#include "machine/snes/ppu.h"
 
 namespace offroad::snes {
 
@@ -44,23 +44,17 @@ public:
     explicit Snes(Cartridge cart);
 
     void reset();
-    // Runs until the end of the current frame (the start of line 0 of the next).
+    // Runs until the end of the current frame (the start of line 0 of the next). The
+    // picture is drawn line by line as it goes.
     void run_frame();
 
     // Controllers in the SNES's own bit order: B Y Select Start Up Down Left Right in the
     // high byte, A X L R in the top half of the low byte.
     void set_pad(int port, std::uint16_t buttons) { pads_[port & 1] = buttons; }
 
-    // What the CPU has written so far, for the renderer and reports.
+    const Ppu& ppu() const { return ppu_; }
     const std::vector<std::uint8_t>& rom() const { return cart_.rom; }
-    const std::array<std::uint16_t, 0x8000>& vram() const { return vram_; }
-    const std::array<std::uint8_t, 512>& cgram() const { return cgram_; }
-    const std::array<std::uint8_t, 544>& oam() const { return oam_; }
     const std::array<std::uint8_t, 0x20000>& wram() const { return wram_; }
-    // The last value written to each PPU register $2100-$213F (write-twice registers keep
-    // their two bytes in ppu_word()).
-    std::uint8_t ppu_reg(int r) const { return ppu_w_[r & 0x3f]; }
-    std::uint16_t ppu_word(int r) const { return ppu_w16_[r & 0x3f]; }
     const ApuStub& apu() const { return apu_; }
     const w65816::Cpu& cpu() const { return cpu_; }
     std::uint64_t frame() const { return frame_; }
@@ -75,9 +69,9 @@ private:
     static void bus_io(void* ctx);
 
     std::uint8_t read(std::uint32_t a);
+    void write(std::uint32_t a, std::uint8_t v);
     std::uint8_t peek_a(std::uint32_t a);  // an A-bus access without its time (also DMA's)
     void poke_a(std::uint32_t a, std::uint8_t v);
-    void write(std::uint32_t a, std::uint8_t v);
     int access_cost(std::uint32_t a) const;
     void advance(int clocks);
     void start_line();
@@ -87,34 +81,18 @@ private:
     std::uint8_t read_cpu_reg(std::uint16_t addr);
     void write_cpu_reg(std::uint16_t addr, std::uint8_t v);
     void run_dma(std::uint8_t channels);
+    void hdma_start_frame();
+    int hdma_line();                               // returns the clocks it took
+    void hdma_load(int channel);
     void auto_joypad();
-
-    std::uint16_t vram_address() const;
-    void vram_step(bool high);
 
     Cartridge cart_;
     w65816::Cpu cpu_;
     w65816::Bus bus_;
+    Ppu ppu_;
 
     std::array<std::uint8_t, 0x20000> wram_{};
     std::uint32_t wram_port_ = 0;
-    std::array<std::uint16_t, 0x8000> vram_{};
-    std::array<std::uint8_t, 512> cgram_{};
-    std::array<std::uint8_t, 544> oam_{};
-    std::array<std::uint8_t, 0x40> ppu_w_{};
-    std::array<std::uint16_t, 0x40> ppu_w16_{};
-    std::uint8_t scroll_latch_ = 0, mode7_latch_ = 0;
-    std::uint16_t m7_hofs_ = 0, m7_vofs_ = 0;
-    std::uint16_t vram_addr_ = 0;
-    std::uint16_t vram_prefetch_ = 0;
-    std::uint8_t vmain_ = 0;
-    std::uint16_t cg_addr_ = 0;     // byte address in CGRAM
-    std::uint8_t cg_latch_ = 0;
-    std::uint16_t oam_addr_ = 0;    // byte address in OAM
-    std::uint16_t oam_reload_ = 0;
-    std::uint8_t oam_latch_ = 0;
-    std::uint16_t hcount_latch_ = 0, vcount_latch_ = 0;
-    std::uint8_t latch_flip_h_ = 0, latch_flip_v_ = 0, counters_latched_ = 0;
     std::uint16_t mult_ = 0;        // $4216/7: product or remainder
     std::uint16_t quot_ = 0;        // $4214/5
     std::uint8_t wrmpya_ = 0xff;
@@ -123,6 +101,8 @@ private:
     std::uint16_t htime_ = 0x1ff, vtime_ = 0x1ff;
     std::uint8_t rdnmi_ = 0, timeup_ = 0;
     std::array<std::uint8_t, 0x80> dma_{};  // $4300-$437F
+    std::uint8_t hdma_active_ = 0;          // channels still running this frame
+    std::uint8_t hdma_transfer_ = 0;        // channels that transfer on the next line
     std::uint16_t pads_[2] = {};
     std::uint16_t joy_[4] = {};             // $4218-$421F
     std::uint32_t serial_[2] = {};          // $4016/$4017 shift registers

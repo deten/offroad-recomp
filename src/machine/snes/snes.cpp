@@ -14,6 +14,7 @@ constexpr std::uint8_t kDmaPattern[8][4] = {
 constexpr int kDmaPatternLen[8] = {1, 2, 2, 4, 4, 4, 2, 4};
 constexpr int kIoClocks = 6;
 constexpr int kHblankStart = 274 * 4;
+constexpr int kHdmaDot = 1104;  // HDMA runs as each visible line's drawing ends
 } // namespace
 
 // --- sound unit stand-in ----------------------------------------------------------------
@@ -179,6 +180,8 @@ void Snes::advance(int clocks) {
         dot_ += step;
         master_ += std::uint64_t(step);
         clocks -= step;
+        if (before < kHdmaDot && dot_ >= kHdmaDot && line_ <= kScreenHeight && (hdma_active_ & hdmaen_))
+            clocks += hdma_line();
         if (mode == 1 || (mode == 3 && line_ == vtime_)) {
             const int target = htime_ * 4;
             if (target >= before && target < dot_) {
@@ -202,7 +205,9 @@ void Snes::start_line() {
     if (line_ == 0) {
         rdnmi_ &= 0x7f;
         hdma_seen_ |= hdmaen_;
+        hdma_start_frame();
     }
+    if (line_ >= 1 && line_ <= kScreenHeight) ppu_.render_line(line_);
     if (line_ == kVblankLine) {
         rdnmi_ |= 0x80;
         if (nmitimen_ & 0x80) {
@@ -213,7 +218,7 @@ void Snes::start_line() {
             auto_joypad();
             joy_busy_until_ = kVblankLine + 3;
         }
-        if (!(ppu_w_[0] & 0x80)) oam_addr_ = oam_reload_;
+        ppu_.vblank_start();
     }
     if (((nmitimen_ >> 4) & 3) == 2 && line_ == vtime_) {
         timeup_ = 0x80;
@@ -225,6 +230,80 @@ void Snes::auto_joypad() {
     joy_[0] = pads_[0];
     joy_[1] = pads_[1];
     joy_[2] = joy_[3] = 0;
+}
+
+// --- HDMA -------------------------------------------------------------------------------
+// Each channel walks a table of (line count, data) entries, writing a few bytes to a PPU
+// register on each line: the usual way to change scrolling or colours down the screen.
+
+void Snes::hdma_load(int c) {
+    std::uint8_t* r = &dma_[std::size_t(c) * 16];
+    std::uint16_t addr = std::uint16_t(r[8] | r[9] << 8);
+    const std::uint32_t bank = std::uint32_t(r[4]) << 16;
+    r[10] = peek_a(bank | addr);
+    addr = std::uint16_t(addr + 1);
+    if (r[0] & 0x40) {  // indirect: the table holds pointers to the data
+        r[5] = peek_a(bank | addr);
+        r[6] = peek_a(bank | std::uint16_t(addr + 1));
+        addr = std::uint16_t(addr + 2);
+    }
+    r[8] = std::uint8_t(addr);
+    r[9] = std::uint8_t(addr >> 8);
+    if (r[10] == 0) hdma_active_ &= std::uint8_t(~(1 << c));
+    hdma_transfer_ |= std::uint8_t(1 << c);
+}
+
+void Snes::hdma_start_frame() {
+    hdma_active_ = 0;
+    hdma_transfer_ = 0;
+    for (int c = 0; c < 8; ++c) {
+        if (!(hdmaen_ & (1 << c))) continue;
+        std::uint8_t* r = &dma_[std::size_t(c) * 16];
+        r[8] = r[2];
+        r[9] = r[3];
+        hdma_active_ |= std::uint8_t(1 << c);
+        hdma_load(c);
+    }
+}
+
+int Snes::hdma_line() {
+    int clocks = 18;
+    for (int c = 0; c < 8; ++c) {
+        const std::uint8_t bit = std::uint8_t(1 << c);
+        if (!(hdma_active_ & hdmaen_ & bit)) continue;
+        std::uint8_t* r = &dma_[std::size_t(c) * 16];
+        clocks += 8;
+        if (hdma_transfer_ & bit) {
+            const int mode = r[0] & 7;
+            const bool indirect = (r[0] & 0x40) != 0;
+            for (int i = 0; i < kDmaPatternLen[mode]; ++i) {
+                std::uint32_t a;
+                if (indirect) {
+                    const std::uint16_t p = std::uint16_t(r[5] | r[6] << 8);
+                    a = std::uint32_t(r[7]) << 16 | p;
+                    r[5] = std::uint8_t(p + 1);
+                    r[6] = std::uint8_t((p + 1) >> 8);
+                } else {
+                    const std::uint16_t p = std::uint16_t(r[8] | r[9] << 8);
+                    a = std::uint32_t(r[4]) << 16 | p;
+                    r[8] = std::uint8_t(p + 1);
+                    r[9] = std::uint8_t((p + 1) >> 8);
+                }
+                const std::uint8_t b = std::uint8_t(r[1] + kDmaPattern[mode][i]);
+                if (r[0] & 0x80) poke_a(a, read_b(b));
+                else write_b(b, peek_a(a));
+                clocks += 8;
+            }
+        }
+        r[10] = std::uint8_t(r[10] - 1);
+        if (r[10] & 0x80) hdma_transfer_ |= bit;  // repeat: every line of the entry
+        else hdma_transfer_ &= std::uint8_t(~bit);
+        if ((r[10] & 0x7f) == 0) {
+            hdma_load(c);
+            clocks += (r[0] & 0x40) ? 24 : 8;
+        }
+    }
+    return clocks;
 }
 
 // --- CPU registers ----------------------------------------------------------------------
@@ -343,182 +422,37 @@ void Snes::run_dma(std::uint8_t channels) {
 
 // --- B bus: PPU, sound ports, WRAM port -------------------------------------------------
 
-std::uint16_t Snes::vram_address() const {
-    const std::uint16_t a = vram_addr_;
-    switch ((vmain_ >> 2) & 3) {
-        case 1: return std::uint16_t(((a & 0xff00) | (a & 0x001f) << 3 | (a >> 5 & 7)) & 0x7fff);
-        case 2: return std::uint16_t(((a & 0xfe00) | (a & 0x003f) << 3 | (a >> 6 & 7)) & 0x7fff);
-        case 3: return std::uint16_t(((a & 0xfc00) | (a & 0x007f) << 3 | (a >> 7 & 7)) & 0x7fff);
-        default: return std::uint16_t(a & 0x7fff);
-    }
-}
-
-void Snes::vram_step(bool high) {
-    if (high != ((vmain_ & 0x80) != 0)) return;
-    static constexpr std::uint16_t kStep[4] = {1, 32, 128, 128};
-    vram_addr_ = std::uint16_t(vram_addr_ + kStep[vmain_ & 3]);
-}
-
 std::uint8_t Snes::read_b(std::uint8_t reg) {
-    if (reg >= 0x40 && reg < 0x80) {
+    if (reg < 0x40) return ppu_.read(reg, mdr_, line_, dot_);
+    if (reg < 0x80) {
         apu_.poll();
         return apu_.to_cpu[reg & 3];
     }
-    switch (reg) {
-        case 0x34: case 0x35: case 0x36: {
-            const std::int32_t prod = std::int32_t(std::int16_t(ppu_w16_[0x1b])) * std::int8_t(ppu_w_[0x1c]);
-            return std::uint8_t(prod >> ((reg - 0x34) * 8));
-        }
-        case 0x37:
-            hcount_latch_ = std::uint16_t(dot_ / 4);
-            vcount_latch_ = std::uint16_t(line_);
-            counters_latched_ = 1;
-            return mdr_;
-        case 0x38: {
-            const std::uint8_t v = oam_addr_ < 0x200 ? oam_[oam_addr_] : oam_[0x200 + (oam_addr_ & 0x1f)];
-            oam_addr_ = (oam_addr_ + 1) & 0x3ff;
-            return v;
-        }
-        case 0x39: {
-            const std::uint8_t v = std::uint8_t(vram_prefetch_);
-            if (!(vmain_ & 0x80)) {
-                vram_prefetch_ = vram_[vram_address()];
-                vram_step(false);
-            }
-            return v;
-        }
-        case 0x3a: {
-            const std::uint8_t v = std::uint8_t(vram_prefetch_ >> 8);
-            if (vmain_ & 0x80) {
-                vram_prefetch_ = vram_[vram_address()];
-                vram_step(true);
-            }
-            return v;
-        }
-        case 0x3b: {
-            std::uint8_t v = cgram_[cg_addr_];
-            if (cg_addr_ & 1) v = std::uint8_t((v & 0x7f) | (mdr_ & 0x80));
-            cg_addr_ = (cg_addr_ + 1) & 0x1ff;
-            return v;
-        }
-        case 0x3c: {
-            const std::uint8_t v = latch_flip_h_ ? std::uint8_t((hcount_latch_ >> 8 & 1) | (mdr_ & 0xfe))
-                                                 : std::uint8_t(hcount_latch_);
-            latch_flip_h_ ^= 1;
-            return v;
-        }
-        case 0x3d: {
-            const std::uint8_t v = latch_flip_v_ ? std::uint8_t((vcount_latch_ >> 8 & 1) | (mdr_ & 0xfe))
-                                                 : std::uint8_t(vcount_latch_);
-            latch_flip_v_ ^= 1;
-            return v;
-        }
-        case 0x3e: return std::uint8_t(0x01 | (mdr_ & 0x10));
-        case 0x3f: {
-            const std::uint8_t v = std::uint8_t((counters_latched_ ? 0x40 : 0) | (mdr_ & 0x20) | 0x02);
-            counters_latched_ = 0;
-            latch_flip_h_ = latch_flip_v_ = 0;
-            return v;
-        }
-        case 0x80: {
-            const std::uint8_t v = wram_[wram_port_ & 0x1ffff];
-            wram_port_ = (wram_port_ + 1) & 0x1ffff;
-            return v;
-        }
-        default: return mdr_;
+    if (reg == 0x80) {
+        const std::uint8_t v = wram_[wram_port_ & 0x1ffff];
+        wram_port_ = (wram_port_ + 1) & 0x1ffff;
+        return v;
     }
+    return mdr_;
 }
 
 void Snes::write_b(std::uint8_t reg, std::uint8_t v) {
-    if (reg >= 0x40 && reg < 0x80) {
+    if (reg < 0x40) {
+        ppu_.write(reg, v);
+        return;
+    }
+    if (reg < 0x80) {
         apu_.cpu_write(reg & 3, v);
         return;
     }
-    if (reg >= 0x80) {
-        switch (reg) {
-            case 0x80:
-                wram_[wram_port_ & 0x1ffff] = v;
-                wram_port_ = (wram_port_ + 1) & 0x1ffff;
-                break;
-            case 0x81: wram_port_ = (wram_port_ & 0x1ff00) | v; break;
-            case 0x82: wram_port_ = (wram_port_ & 0x100ff) | std::uint32_t(v) << 8; break;
-            case 0x83: wram_port_ = (wram_port_ & 0x0ffff) | std::uint32_t(v & 1) << 16; break;
-            default: break;
-        }
-        return;
-    }
-    ppu_w_[reg] = v;
     switch (reg) {
-        case 0x02:
-            oam_reload_ = std::uint16_t((oam_reload_ & 0x200) | v << 1);
-            oam_addr_ = oam_reload_;
+        case 0x80:
+            wram_[wram_port_ & 0x1ffff] = v;
+            wram_port_ = (wram_port_ + 1) & 0x1ffff;
             break;
-        case 0x03:
-            oam_reload_ = std::uint16_t((oam_reload_ & 0x1fe) | (v & 1) << 9);
-            oam_addr_ = oam_reload_;
-            break;
-        case 0x04:
-            if (oam_addr_ < 0x200) {
-                if (!(oam_addr_ & 1)) oam_latch_ = v;
-                else {
-                    oam_[oam_addr_ - 1] = oam_latch_;
-                    oam_[oam_addr_] = v;
-                }
-            } else {
-                oam_[0x200 + (oam_addr_ & 0x1f)] = v;
-            }
-            oam_addr_ = (oam_addr_ + 1) & 0x3ff;
-            break;
-        case 0x0d: case 0x0f: case 0x11: case 0x13:  // BGn horizontal scroll
-            ppu_w16_[reg] = std::uint16_t(v << 8 | (scroll_latch_ & ~7) | (ppu_w16_[reg] >> 8 & 7));
-            scroll_latch_ = v;
-            if (reg == 0x0d) {
-                m7_hofs_ = std::uint16_t(v << 8 | mode7_latch_);
-                mode7_latch_ = v;
-            }
-            break;
-        case 0x0e: case 0x10: case 0x12: case 0x14:  // BGn vertical scroll
-            ppu_w16_[reg] = std::uint16_t(v << 8 | scroll_latch_);
-            scroll_latch_ = v;
-            if (reg == 0x0e) {
-                m7_vofs_ = std::uint16_t(v << 8 | mode7_latch_);
-                mode7_latch_ = v;
-            }
-            break;
-        case 0x15: vmain_ = v; break;
-        case 0x16:
-            vram_addr_ = std::uint16_t((vram_addr_ & 0xff00) | v);
-            vram_prefetch_ = vram_[vram_address()];
-            break;
-        case 0x17:
-            vram_addr_ = std::uint16_t((vram_addr_ & 0x00ff) | v << 8);
-            vram_prefetch_ = vram_[vram_address()];
-            break;
-        case 0x18: {
-            std::uint16_t& w = vram_[vram_address()];
-            w = std::uint16_t((w & 0xff00) | v);
-            vram_step(false);
-            break;
-        }
-        case 0x19: {
-            std::uint16_t& w = vram_[vram_address()];
-            w = std::uint16_t((w & 0x00ff) | v << 8);
-            vram_step(true);
-            break;
-        }
-        case 0x1b: case 0x1c: case 0x1d: case 0x1e: case 0x1f: case 0x20:  // mode 7 matrix and centre
-            ppu_w16_[reg] = std::uint16_t(v << 8 | mode7_latch_);
-            mode7_latch_ = v;
-            break;
-        case 0x21: cg_addr_ = std::uint16_t(v << 1); break;
-        case 0x22:
-            if (!(cg_addr_ & 1)) cg_latch_ = v;
-            else {
-                cgram_[cg_addr_ - 1] = cg_latch_;
-                cgram_[cg_addr_] = v & 0x7f;
-            }
-            cg_addr_ = (cg_addr_ + 1) & 0x1ff;
-            break;
+        case 0x81: wram_port_ = (wram_port_ & 0x1ff00) | v; break;
+        case 0x82: wram_port_ = (wram_port_ & 0x100ff) | std::uint32_t(v) << 8; break;
+        case 0x83: wram_port_ = (wram_port_ & 0x0ffff) | std::uint32_t(v & 1) << 16; break;
         default: break;
     }
 }
