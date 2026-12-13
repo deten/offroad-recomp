@@ -11,6 +11,10 @@
 #include "machine/snes/cart.h"
 #include "machine/snes/ppu.h"
 
+namespace offroad::recomp::w65 {
+class Runtime;
+}
+
 namespace offroad::snes {
 
 // NTSC timing, in master clocks (21.477 MHz).
@@ -29,6 +33,9 @@ public:
     // Runs until the end of the current frame (the start of line 0 of the next). The
     // picture is drawn line by line as it goes.
     void run_frame();
+    // Recompiled code for the CPU (recomp/w65816_runtime.h), or nullptr for the interpreter.
+    // Either runs the game the same; the runtime must outlive its use here.
+    void set_runtime(recomp::w65::Runtime* rt) { runtime_ = rt; }
 
     // Controllers in the SNES's own bit order: B Y Select Start Up Down Left Right in the
     // high byte, A X L R in the top half of the low byte.
@@ -54,6 +61,7 @@ private:
     static std::uint8_t bus_read(void* ctx, std::uint32_t a);
     static void bus_write(void* ctx, std::uint32_t a, std::uint8_t v);
     static void bus_io(void* ctx);
+    static void bus_fetch(void* ctx, std::uint32_t a, std::uint32_t count, std::uint8_t last);
 
     std::uint8_t read(std::uint32_t a);
     void write(std::uint32_t a, std::uint8_t v);
@@ -105,6 +113,7 @@ private:
     std::uint32_t nmi_count_ = 0;
     std::uint8_t hdma_seen_ = 0;
     int joy_busy_until_ = -1;
+    recomp::w65::Runtime* runtime_ = nullptr;
 };
 
 } // namespace offroad::snes

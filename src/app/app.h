@@ -23,6 +23,7 @@
 #include "machine/leland/offroad_ram.h"
 #include "present/presenter.h"
 #include "recomp/runtime.h"
+#include "recomp/w65816_runtime.h"
 #include "recomp/tcc.h"
 #include "ui/overlay.h"
 
@@ -70,6 +71,8 @@ private:
     void poll_recompile();
     void stop_recompile();
     void save_codemap();
+    std::filesystem::path snes_dir() const { return data_dir_ / "versions" / "snes-usa"; }
+    void drop_snes_runtime();
 
     // What the game is doing, read from its RAM after each real frame: rumble, achievement
     // events and rich presence.
@@ -162,6 +165,10 @@ private:
     bool compiler_tried_ = false;
     std::unique_ptr<recomp::Runtime> runtime_[2];
     std::unique_ptr<recomp::Runtime> pending_[2];
+    std::unique_ptr<recomp::w65::Runtime> snes_runtime_;
+    std::unique_ptr<recomp::w65::Runtime> snes_pending_;
+    bool building_snes_ = false;  // what recomp_thread_ is building
+    std::string snes_recomp_status_ = "interpreter";
     std::thread recomp_thread_;
     std::atomic<bool> recomp_done_{false};
     std::string recomp_error_;

@@ -72,6 +72,7 @@ App::~App() {
     if (offroad_) { offroad_->set_runtime(0, nullptr); offroad_->set_runtime(1, nullptr); }
     runtime_[0].reset();
     runtime_[1].reset();
+    drop_snes_runtime();
     if (audio_) SDL_DestroyAudioStream(audio_);
     presenter_.reset();
     overlay_.reset();
@@ -302,12 +303,22 @@ bool App::load_snes_from(const std::filesystem::path& p) {
             cart.id == snes::CartId::Known ? "" : ", not a known dump: it may not play as tested");
     snes_error_.clear();
     const bool playing = snes_playing();
+    stop_recompile();
+    save_codemap();
+    drop_snes_runtime();
     if (playing) machine_ = nullptr;
     snes_ = std::make_unique<snes::SnesMachine>(std::move(cart));
     settings_.snes_file = path_to_utf8(std::filesystem::absolute(p));
     save();
     if (playing || !machine_) set_edition(Edition::Snes);
+    if (snes_playing()) start_recompile();
     return true;
+}
+
+void App::drop_snes_runtime() {
+    if (snes_) snes_->set_runtime(nullptr);
+    snes_runtime_.reset();
+    snes_recomp_status_ = "interpreter";
 }
 
 void App::open_file(const std::filesystem::path& p) {
@@ -359,7 +370,7 @@ void App::set_edition(Edition e) {
     const bool changed = machine_ != next;
     edition_ = e;
     machine_ = next;
-    game_dir_ = e == Edition::Snes ? data_dir_ / "versions" / "snes-usa" : arcade_dir_;
+    game_dir_ = e == Edition::Snes ? snes_dir() : arcade_dir_;
     std::error_code ec;
     std::filesystem::create_directories(game_dir_, ec);
     clock_.set_rate(machine_->clock_hz(), machine_->frame_ticks());
@@ -376,6 +387,8 @@ void App::set_edition(Edition e) {
         if (audio_) SDL_ClearAudioStream(audio_);
         watcher_.resync();
         SDL_Log("Playing the %s version", e == Edition::Snes ? "SNES" : "arcade");
+        // Each version's code is compiled when it is first played.
+        if (e == Edition::Snes ? !snes_runtime_ : !runtime_[0]) start_recompile();
     }
 }
 
@@ -398,8 +411,9 @@ std::string App::edition_label() const {
 }
 
 // --- recompiled code ---------------------------------------------------------------------
-// Entry points met while playing are kept in <data>/codemap.txt ("m" master, "s" slave),
-// so each start compiles more of the game up front.
+// Entry points met while playing are kept in a codemap.txt beside each version's saves: the
+// arcade's ("m" master, "s" slave) and the SNES's ("offset mode" lines), so each start
+// compiles more of the game up front. One build runs at a time, for the version playing.
 
 namespace {
 void split_codemap(const std::string& text, std::string out[2]) {
@@ -412,24 +426,57 @@ void split_codemap(const std::string& text, std::string out[2]) {
         pos = end + 1;
     }
 }
+
+std::string read_text(const std::filesystem::path& file) {
+    std::ifstream f(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), {});
+}
+
+void write_text(const std::filesystem::path& file, const std::string& text) {
+    const auto tmp = std::filesystem::path(file).concat(".tmp");
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f << text;
+        if (!f) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, file, ec);
+}
 } // namespace
 
 void App::start_recompile() {
-    if (!settings_.recompile || !offroad_ || recomp_thread_.joinable()) return;
+    if (!settings_.recompile || recomp_thread_.joinable()) return;
+    if (!snes_playing() && !offroad_) return;
     if (!compiler_tried_) {
         compiler_tried_ = true;
         if (!compiler_.load()) SDL_Log("Recompiled code unavailable, using the interpreter: %s", compiler_.error().c_str());
     }
     if (!compiler_.loaded()) return;
 
+    recomp_done_ = false;
+    if (snes_playing()) {
+        std::string entries = read_text(snes_dir() / "codemap.txt");
+        if (snes_runtime_) entries += snes_runtime_->entries_text();
+        snes_pending_ = std::make_unique<recomp::w65::Runtime>(snes_->rom().data(), snes_->rom().size());
+        building_snes_ = true;
+        recomp_thread_ = std::thread([this, e = std::move(entries)] {
+            const Uint64 t0 = SDL_GetTicksNS();
+            std::string err;
+            const bool ok = snes_pending_->build(compiler_, e, &err);
+            recomp_error_ = ok ? std::string() : err;
+            SDL_Log("Recompiled SNES code: %zu instructions, built in %.0f ms%s%s", snes_pending_->instruction_count(),
+                    double(SDL_GetTicksNS() - t0) / 1e6, ok ? "" : ", failed: ", ok ? "" : err.substr(0, 400).c_str());
+            recomp_done_ = true;
+        });
+        return;
+    }
+
     std::string entries[2];
-    std::ifstream f(game_dir_ / "codemap.txt", std::ios::binary);
-    split_codemap(std::string(std::istreambuf_iterator<char>(f), {}), entries);
+    split_codemap(read_text(arcade_dir_ / "codemap.txt"), entries);
     for (int n = 0; n < 2; ++n)
         if (runtime_[n]) entries[n] += runtime_[n]->entries_text();
     for (int n = 0; n < 2; ++n) pending_[n] = std::make_unique<recomp::Runtime>(offroad_->code_layout(n));
-
-    recomp_done_ = false;
+    building_snes_ = false;
     recomp_thread_ = std::thread([this, e0 = std::move(entries[0]), e1 = std::move(entries[1])] {
         const Uint64 t0 = SDL_GetTicksNS();
         std::string err;
@@ -445,6 +492,17 @@ void App::start_recompile() {
 void App::poll_recompile() {
     if (!recomp_thread_.joinable() || !recomp_done_) return;
     recomp_thread_.join();
+    if (building_snes_) {
+        if (!recomp_error_.empty() || !snes_) {
+            snes_pending_.reset();
+            if (!snes_runtime_) snes_recomp_status_ = "interpreter (recompile failed)";
+            return;
+        }
+        snes_->set_runtime(snes_pending_.get());
+        snes_runtime_ = std::move(snes_pending_);
+        snes_recomp_status_ = "recompiled";
+        return;
+    }
     if (!recomp_error_.empty() || !offroad_) {
         pending_[0].reset();
         pending_[1].reset();
@@ -462,30 +520,29 @@ void App::stop_recompile() {
     if (recomp_thread_.joinable()) recomp_thread_.join();
     pending_[0].reset();
     pending_[1].reset();
+    snes_pending_.reset();
 }
 
 void App::save_codemap() {
-    if (!runtime_[0] || !(runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries())) return;
-    std::string out;
-    for (int n = 0; n < 2; ++n) {
-        const std::string text = runtime_[n]->entries_text();
-        std::size_t pos = 0;
-        while (pos < text.size()) {
-            std::size_t end = text.find('\n', pos);
-            if (end == std::string::npos) end = text.size();
-            if (end > pos) out += (n ? "s " : "m ") + text.substr(pos, end - pos) + "\n";
-            pos = end + 1;
+    if (runtime_[0] && (runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries())) {
+        std::string out;
+        for (int n = 0; n < 2; ++n) {
+            const std::string text = runtime_[n]->entries_text();
+            std::size_t pos = 0;
+            while (pos < text.size()) {
+                std::size_t end = text.find('\n', pos);
+                if (end == std::string::npos) end = text.size();
+                if (end > pos) out += (n ? "s " : "m ") + text.substr(pos, end - pos) + "\n";
+                pos = end + 1;
+            }
         }
+        write_text(arcade_dir_ / "codemap.txt", out);
     }
-    const auto file = game_dir_ / "codemap.txt";
-    const auto tmp = std::filesystem::path(file).concat(".tmp");
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << out;
-        if (!f) return;
+    if (snes_runtime_ && snes_runtime_->has_new_entries()) {
+        std::error_code ec;
+        std::filesystem::create_directories(snes_dir(), ec);
+        write_text(snes_dir() / "codemap.txt", snes_runtime_->entries_text());
     }
-    std::error_code ec;
-    std::filesystem::rename(tmp, file, ec);
 }
 
 void SDLCALL App::on_dialog(void* self, const char* const* files, int) {
@@ -724,11 +781,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::RunAhead, {"Run-Ahead", ahead[std::clamp(settings_.run_ahead, 0, 2)], true}});
         v.push_back({Item::PauseUnfocused, {"Pause in Background", on_off(settings_.pause_unfocused), true}});
         v.push_back({Item::Hints, {"Control Hints", on_off(settings_.control_hints), true}});
-        if (!snes_playing()) {
-            if (report_ && report_->available.size() > 1)
-                v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
-            v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
-        }
+        if (!snes_playing() && report_ && report_->available.size() > 1)
+            v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
+        v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::HowTo) {
         // The controls for the device used last: the keyboard, or that controller's buttons.
@@ -990,6 +1045,7 @@ void App::set_recompile(bool on) {
     runtime_[0].reset();
     runtime_[1].reset();
     recomp_status_ = "interpreter";
+    drop_snes_runtime();
 }
 
 // --- the game's own state: rumble, achievements, presence ------------------------------
@@ -1345,7 +1401,9 @@ void App::tick() {
         machine_->save_nvram(game_dir_);
         nvram_saved_ns_ = now;
         // Code found while playing: keep it, and compile it in the background.
-        if (runtime_[0] && (runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries())) {
+        const bool found = snes_playing() ? snes_runtime_ && snes_runtime_->has_new_entries()
+                                          : runtime_[0] && (runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries());
+        if (found) {
             save_codemap();
             start_recompile();
         }
@@ -1419,7 +1477,7 @@ void App::render() {
             s.active = &active;
             s.steer = settings_.steer_mode;
             s.machine = machine_->name();
-            s.cpu = snes_playing() ? "interpreter" : recomp_status_.c_str();
+            s.cpu = snes_playing() ? snes_recomp_status_.c_str() : recomp_status_.c_str();
             s.game = ach_.presence_text().c_str();
             overlay_->hud(s);
         }

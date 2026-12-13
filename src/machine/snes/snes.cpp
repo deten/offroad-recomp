@@ -1,5 +1,7 @@
 #include "machine/snes/snes.h"
 
+#include "recomp/w65816_runtime.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -24,6 +26,7 @@ Snes::Snes(Cartridge cart) : cart_(std::move(cart)) {
     bus_.read = &Snes::bus_read;
     bus_.write = &Snes::bus_write;
     bus_.io = &Snes::bus_io;
+    bus_.fetch = &Snes::bus_fetch;
     cpu_.bus = &bus_;
     reset();
 }
@@ -43,7 +46,8 @@ void Snes::reset() {
 
 void Snes::run_frame() {
     frame_done_ = false;
-    while (!frame_done_) cpu_.step();
+    if (runtime_) runtime_->run(cpu_, &frame_done_);
+    else while (!frame_done_) cpu_.step();
     sync_apu();
 }
 
@@ -67,6 +71,14 @@ void Snes::serialize(StateIO& st) {
 std::uint8_t Snes::bus_read(void* ctx, std::uint32_t a) { return static_cast<Snes*>(ctx)->read(a); }
 void Snes::bus_write(void* ctx, std::uint32_t a, std::uint8_t v) { static_cast<Snes*>(ctx)->write(a, v); }
 void Snes::bus_io(void* ctx) { static_cast<Snes*>(ctx)->advance(kIoClocks); }
+// Compiled code runs from ROM in a bank's upper half, where every byte costs the same, and
+// reading code has no effect but its time and the open bus. One advance over all of them
+// passes the same points in the line (HDMA, the H/V IRQ, the line's end) as one per byte.
+void Snes::bus_fetch(void* ctx, std::uint32_t a, std::uint32_t count, std::uint8_t last) {
+    auto* s = static_cast<Snes*>(ctx);
+    s->advance(s->access_cost(a) * int(count));
+    s->mdr_ = last;
+}
 
 int Snes::access_cost(std::uint32_t a) const {
     const std::uint32_t bank = a >> 16, addr = a & 0xffff;

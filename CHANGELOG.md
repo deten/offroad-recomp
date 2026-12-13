@@ -5,6 +5,7 @@ Notable changes, newest first.
 ## [Unreleased]
 
 - The SNES version (Super Off Road, USA) plays in the window, from your own cartridge dump (.sfc, .smc or a zip of one) given with `--snes`, dropped on the window or kept next to the executable. The pause menu's Version line and a title-screen button switch between it and the arcade instantly; with only one of them, the other's entry says to add it. Settings are shared, saves are kept apart, and save states, rewind and run-ahead work there too. `--edition snes` starts in it
+- The SNES version's 65816 code is recompiled too, like the arcade's Z80s, and matches the interpreter cycle for cycle (the public 65816 test suite and a scripted game, frame by frame). Recompiled Code in Options covers both versions, and each keeps its own code map
 - RecompLauncher asks for the SNES dump as an optional add-on
 - 60 Hz Lock runs at 60.00 frames a second instead of 60.02
 - Title-screen buttons stay on screen in narrow windows

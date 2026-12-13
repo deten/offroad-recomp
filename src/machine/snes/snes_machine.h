@@ -29,6 +29,9 @@ public:
     bool load_state(const std::uint8_t* data, std::size_t size) override;
 
     const Snes& console() const { return *snes_; }
+    // Recompiled code for the CPU, or nullptr; see Snes::set_runtime.
+    void set_runtime(recomp::w65::Runtime* rt) { snes_->set_runtime(rt); }
+    const std::vector<std::uint8_t>& rom() const { return snes_->rom(); }
     // The title, high scores, credits, demo race and the "push Select" screen: no driver has
     // joined yet. $7E:0558 is 0 through all of those and 1 from a driver joining (seen on the
     // USA dump; docs/phase0-research.md §14.4).

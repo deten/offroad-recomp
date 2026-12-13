@@ -1,11 +1,13 @@
 // Unit tests. They never need game files; pass --romset <path> to also verify a real romset.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -20,6 +22,8 @@
 #include "recomp/z80_decode.h"
 #include "recomp/translate.h"
 #include "recomp/runtime.h"
+#include "recomp/w65816_runtime.h"
+#include "recomp/w65816_translate.h"
 #include <memory>
 #include <random>
 #include "core/config.h"
@@ -1463,6 +1467,115 @@ static void test_snes_apu() {
     }
 }
 
+// The recompiler's code for each instruction alone: one function per opcode and mode, each
+// fetching its opcode and running the body the translator writes for it.
+struct W65Singles {
+    using Fn = int (*)(w65816_regs*, const std::uint8_t*);
+    std::unique_ptr<recomp::CompiledModule> mod;
+    Fn fn[256][8] = {};
+    bool build(recomp::Compiler& cc) {
+        static const recomp::w65::Mode kModes[5] = {0, 1, 2, 3, recomp::w65::kEmulation};
+        std::string src = recomp::w65::w65816_sem_source();
+        src += recomp::w65::translate_prelude();
+        char name[32];
+        for (int op = 0; op < 256; ++op)
+            for (recomp::w65::Mode m : kModes) {
+                std::snprintf(name, sizeof name, "w65i_%02x_%u", op, unsigned(m));
+                src += std::string("int ") + name + "(w65816_regs* r, const uint8_t* k) {\n"
+                       "    uint32_t ea; uint16_t t, u, lo; uint8_t b;\n    (void)ea; (void)t; (void)u; (void)lo; (void)b; (void)k;\n";
+                src += recomp::w65::instruction_body(std::uint8_t(op), m, nullptr);
+                if (m == recomp::w65::kEmulation || op == 0xfb) src += "    if (r->e) r->s = (uint16_t)(0x0100u | (r->s & 0xffu));\n";
+                src += "    r->instructions++;\n    return 0;\n}\n";
+            }
+        mod = cc.compile(src, {});
+        if (!mod) return false;
+        for (int op = 0; op < 256; ++op)
+            for (recomp::w65::Mode m : kModes) {
+                std::snprintf(name, sizeof name, "w65i_%02x_%u", op, unsigned(m));
+                fn[op][m] = reinterpret_cast<Fn>(mod->symbol(name));
+                if (!fn[op][m]) return false;
+            }
+        return true;
+    }
+};
+
+// Every opcode in every mode, from random states, through the interpreter and through the
+// recompiler's code: the same registers after, and the same bus cycles (address, value and
+// kind) in the same order.
+static void test_w65816_recompiled() {
+    recomp::Compiler cc;
+    if (!cc.load()) { std::printf("FAIL embedded compiler: %s\n", cc.error().c_str()); ++g_failures; return; }
+    W65Singles singles;
+    if (!singles.build(cc)) { std::printf("FAIL 65816 singles: %s\n", cc.error().c_str()); ++g_failures; return; }
+    struct HashBus : w65816::Bus {
+        std::map<std::uint32_t, std::uint8_t> written;
+        std::vector<std::uint64_t> log;  // kind << 40 | addr << 8 | value
+        std::uint32_t seed = 0;
+        std::uint8_t peek(std::uint32_t a) const {
+            auto it = written.find(a);
+            if (it != written.end()) return it->second;
+            std::uint32_t h = (a ^ seed) * 2654435761u;
+            return std::uint8_t(h >> 24 ^ h >> 13);
+        }
+        HashBus() {
+            w65816::Bus::ctx = this;
+            read = [](void* c, std::uint32_t a) -> std::uint8_t {
+                auto* b = static_cast<HashBus*>(c);
+                const std::uint8_t v = b->peek(a);
+                b->log.push_back(1ull << 40 | std::uint64_t(a) << 8 | v);
+                return v;
+            };
+            write = [](void* c, std::uint32_t a, std::uint8_t v) {
+                auto* b = static_cast<HashBus*>(c);
+                b->log.push_back(2ull << 40 | std::uint64_t(a) << 8 | v);
+                b->written[a] = v;
+            };
+            io = [](void* c) { static_cast<HashBus*>(c)->log.push_back(3ull << 40); };
+            fetch = [](void* c, std::uint32_t a, std::uint32_t n, std::uint8_t last) {
+                auto* b = static_cast<HashBus*>(c);
+                std::uint8_t v = 0;
+                for (std::uint32_t i = 0; i < n; ++i) v = b->read(c, (a & 0xff0000u) | ((a + i) & 0xffffu));
+                if (v != last) b->log.push_back(4ull << 40);  // the code was told a different byte
+            };
+        }
+    };
+    std::mt19937 rng(816);
+    int bad = 0;
+    for (int op = 0; op < 256; ++op)
+        for (recomp::w65::Mode m : {recomp::w65::Mode(0), recomp::w65::Mode(1), recomp::w65::Mode(2), recomp::w65::Mode(3),
+                                    recomp::w65::kEmulation})
+            for (int trial = 0; trial < 12; ++trial) {
+                HashBus b1, b2;
+                b1.seed = b2.seed = rng();
+                w65816::Cpu c1;
+                c1.a = std::uint16_t(rng()); c1.x = std::uint16_t(rng()); c1.y = std::uint16_t(rng());
+                c1.s = std::uint16_t(rng()); c1.d = trial & 1 ? std::uint16_t(rng()) : std::uint16_t(rng() & 0xff00);
+                c1.pc = std::uint16_t(rng()); c1.pb = std::uint8_t(rng()); c1.db = std::uint8_t(rng());
+                c1.p = std::uint8_t(rng());
+                c1.e = m == recomp::w65::kEmulation;
+                if (!c1.e) c1.p = std::uint8_t((c1.p & ~0x30) | (m & 3) << 4);
+                w65_fix_mode(&c1);
+                const std::uint32_t at = std::uint32_t(c1.pb) << 16 | c1.pc;
+                b1.written[at] = b2.written[at] = std::uint8_t(op);
+                w65816::Cpu c2 = c1;
+                c1.bus = &b1;
+                c2.bus = &b2;
+                std::uint8_t k[4];
+                for (int i = 0; i < 4; ++i) k[i] = b2.peek(std::uint32_t(c2.pb) << 16 | std::uint16_t(c2.pc + i));
+                c1.step();
+                singles.fn[op][m](&c2, k);
+                const bool same = c1.a == c2.a && c1.x == c2.x && c1.y == c2.y && c1.s == c2.s && c1.d == c2.d &&
+                                  c1.pc == c2.pc && c1.pb == c2.pb && c1.db == c2.db && c1.p == c2.p && c1.e == c2.e &&
+                                  c1.waiting == c2.waiting && c1.stopped == c2.stopped &&
+                                  c1.instructions == c2.instructions && b1.log == b2.log;
+                if (!same && bad++ < 8)
+                    std::printf("FAIL 65816 recompiled %02x (%s) mode %u: pc %04x/%04x p %02x/%02x a %04x/%04x cycles %zu/%zu\n", op,
+                                w65816::mnemonic(std::uint8_t(op)), unsigned(m), c1.pc, c2.pc, c1.p, c2.p, c1.a, c2.a,
+                                b1.log.size(), b2.log.size());
+            }
+    if (bad) g_failures += bad;
+}
+
 // The public per-instruction 65816 suite (SingleStepTests), converted to flat text, when
 // given: --w65816-tests <folder>. Checks registers, memory and every bus cycle.
 struct SstBus : w65816::Bus {
@@ -1482,10 +1595,22 @@ struct SstBus : w65816::Bus {
             b->mem[a] = v;
         };
         io = [](void* c) { static_cast<SstBus*>(c)->log.push_back({-1, -1, 'i'}); };
+        fetch = [](void* c, std::uint32_t a, std::uint32_t n, std::uint8_t last) {
+            auto* b = static_cast<SstBus*>(c);
+            std::uint8_t v = 0;
+            for (std::uint32_t i = 0; i < n; ++i) v = b->read(c, (a & 0xff0000u) | ((a + i) & 0xffffu));
+            if (v != last) b->log.push_back({-2, -2, 'x'});
+        };
     }
 };
 
-static int w65816_suite(const std::filesystem::path& dir) {
+static int w65816_suite(const std::filesystem::path& dir, bool recompiled) {
+    recomp::Compiler cc;
+    W65Singles singles;
+    if (recompiled && (!cc.load() || !singles.build(cc))) {
+        std::printf("can't build the recompiled instructions: %s\n", cc.error().c_str());
+        return 1;
+    }
     std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(dir))
         if (e.path().extension() == ".txt") files.push_back(e.path());
@@ -1535,10 +1660,18 @@ static int w65816_suite(const std::filesystem::path& dir) {
             w65_fix_mode(&c);  // emulation mode keeps S in page 1; 8-bit X and Y have no high byte
             bus.log.clear();
             const std::uint8_t op = bus.mem[std::uint32_t(c.pb) << 16 | c.pc];
-            c.step();
+            auto step = [&] {
+                if (recompiled && !c.waiting && !c.stopped) {
+                    std::uint8_t k[4];
+                    for (int i = 0; i < 4; ++i) k[i] = bus.mem[std::uint32_t(c.pb) << 16 | std::uint16_t(c.pc + i)];
+                    singles.fn[k[0]][recomp::w65::mode_of(c)](&c, k);
+                }
+                else c.step();
+            };
+            step();
             if (op == 0xcb || op == 0xdb) c.step();  // the suite records one cycle of the halted CPU
             if (op == 0x44 || op == 0x54)  // block moves repeat themselves until done
-                for (int guard = 0; guard < 70000 && c.pc == std::uint16_t(ini[0]); ++guard) c.step();
+                for (int guard = 0; guard < 70000 && c.pc == std::uint16_t(ini[0]); ++guard) step();
             const unsigned got[10] = {c.pc, c.s, c.p, c.a, c.x, c.y, c.db, c.d, c.pb, c.e};
             std::string why;
             static const char* const kReg[10] = {"pc", "s", "p", "a", "x", "y", "dbr", "d", "pbr", "e"};
@@ -1712,6 +1845,40 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
                 h.checksum_matches ? "matches" : "DOES NOT MATCH", h.reset, h.nmi, h.irq);
     if (c.id != snes::CartId::Known) return 1;
 
+    // OFFROAD_SNES_RECOMP=<entries file>: a second console runs on recompiled code beside
+    // the interpreted one, and the two must match after every frame. Entry points met along
+    // the way are compiled in as the app does it, and kept in the file for the next run.
+    const char* recomp_file = std::getenv("OFFROAD_SNES_RECOMP");
+    std::unique_ptr<snes::Snes> twin;
+    recomp::Compiler cc;
+    std::unique_ptr<recomp::w65::Runtime> rt;
+    std::string entries;
+    double ms_interp = 0, ms_recomp = 0, ms_build = 0;
+    auto build = [&] {
+        auto next = std::make_unique<recomp::w65::Runtime>(twin->rom().data(), twin->rom().size());
+        std::string e;
+        const auto t0 = std::chrono::steady_clock::now();
+        if (!next->build(cc, entries, &e)) {
+            std::printf("Recompile failed: %s\n", e.substr(0, 2000).c_str());
+            return false;
+        }
+        ms_build += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        twin->set_runtime(next.get());
+        rt = std::move(next);
+        return true;
+    };
+    if (recomp_file) {
+        if (!cc.load()) {
+            std::printf("Embedded compiler: %s\n", cc.error().c_str());
+            return 1;
+        }
+        twin = std::make_unique<snes::Snes>(c);
+        std::ifstream in(recomp_file, std::ios::binary);
+        entries.assign(std::istreambuf_iterator<char>(in), {});
+        if (!build()) return 1;
+        std::printf("Recompiled: %zu instructions, %zu KB of C\n", rt->instruction_count(), rt->source_size() / 1024);
+    }
+
     // Run the game and report what it has done by a few points in time.
     auto owned = std::make_unique<snes::Snes>(std::move(c));
     snes::Snes& m = *owned;
@@ -1732,8 +1899,12 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     // OFFROAD_SNES_WRAM=1 saves WRAM at each checkpoint into the folder too.
     if (const char* extra = std::getenv("OFFROAD_SNES_PRESSES")) {
         Press p{};
+        unsigned buttons = 0;
         for (const char* at = extra; *at;) {
-            if (std::sscanf(at, "%d:%x:%d", &p.frame, &p.buttons, &p.held) == 3) presses.push_back(p);
+            if (std::sscanf(at, "%d:%x:%d", &p.frame, &buttons, &p.held) == 3) {
+                p.buttons = int(buttons);
+                presses.push_back(p);
+            }
             const char* comma = std::strchr(at, ',');
             if (!comma) break;
             at = comma + 1;
@@ -1757,9 +1928,44 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
             for (const Press& p : presses)
                 if (done >= p.frame && done < p.frame + p.held) buttons |= p.buttons;
             m.set_pad(0, std::uint16_t(buttons));
+            const auto t0 = std::chrono::steady_clock::now();
             m.run_frame();
+            const auto t1 = std::chrono::steady_clock::now();
+            ms_interp += std::chrono::duration<double, std::milli>(t1 - t0).count();
+            const std::size_t had = sound.size();
             m.drain_audio(sound);
             ++done;
+            if (twin) {
+                twin->set_pad(0, std::uint16_t(buttons));
+                const auto t2 = std::chrono::steady_clock::now();
+                twin->run_frame();
+                ms_recomp += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t2).count();
+                std::vector<std::int16_t> twin_sound;
+                twin->drain_audio(twin_sound);
+                const auto& a = m.cpu();
+                const auto& b = twin->cpu();
+                std::string why;
+                if (a.a != b.a || a.x != b.x || a.y != b.y || a.s != b.s || a.d != b.d || a.pc != b.pc || a.pb != b.pb ||
+                    a.db != b.db || a.p != b.p || a.e != b.e || a.instructions != b.instructions)
+                    why += " registers";
+                if (m.master_clock() != twin->master_clock()) why += " clock";
+                if (m.wram() != twin->wram()) why += " WRAM";
+                if (m.ppu().frame() != twin->ppu().frame()) why += " picture";
+                if (!std::equal(twin_sound.begin(), twin_sound.end(), sound.begin() + std::ptrdiff_t(had), sound.end()) ||
+                    twin_sound.size() != sound.size() - had)
+                    why += " sound";
+                if (!why.empty()) {
+                    std::printf("Recompiled run differs after frame %d:%s (PC %02X:%04X / %02X:%04X, %llu / %llu instructions)\n",
+                                done, why.c_str(), a.pb, a.pc, b.pb, b.pc, static_cast<unsigned long long>(a.instructions),
+                                static_cast<unsigned long long>(b.instructions));
+                    return 1;
+                }
+                // As the app does: what was met while playing is compiled in now and then.
+                if (done % 300 == 0 && rt->has_new_entries()) {
+                    entries = rt->entries_text();
+                    if (!build()) return 1;
+                }
+            }
         }
         int vram_used = 0, colours = 0;
         for (std::uint16_t w : m.ppu().vram) vram_used += w != 0;
@@ -1787,6 +1993,15 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     }
     std::printf("Sound: %zu samples, peak %lld, mean level %.1f\n", sound.size() / 2, peak,
                 sound.empty() ? 0.0 : double(sum) / double(sound.size()));
+    if (twin) {
+        const auto& st = rt->stats();
+        std::printf("Recompiled run matched every frame. Code: %zu instructions compiled; %llu calls into it, %llu "
+                    "instructions interpreted. Time: interpreter %.0f ms, recompiled %.0f ms, compiling %.0f ms\n",
+                    rt->instruction_count(), static_cast<unsigned long long>(st.compiled_calls),
+                    static_cast<unsigned long long>(st.interpreted_steps), ms_interp, ms_recomp, ms_build);
+        std::ofstream out(recomp_file, std::ios::binary | std::ios::trunc);
+        out << rt->entries_text();
+    }
     if (!shots.empty()) write_wav(shots / "sound.wav", sound, snes::Apu::kSampleRate);
     return 0;
 }
@@ -2356,8 +2571,10 @@ static bool romset_lookup_check(const std::filesystem::path& zip) {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[1]) == "--w65816-tests" && std::string(argv[3]) == "recompiled")
+        return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), true);
     if (argc == 3 && std::string(argv[1]) == "--w65816-tests")
-        return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
+        return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), false);
     if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--snes")
         return snes_dump_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))),
                                argc == 4 ? std::filesystem::path(std::u8string(argv[3], argv[3] + std::strlen(argv[3])))
@@ -2403,6 +2620,7 @@ int main(int argc, char** argv) {
     test_snes_machine();
     test_snes_apu();
     test_snes_as_machine();
+    test_w65816_recompiled();
     test_snes_ppu();
     test_snes_hdma();
     test_z80_next_is_io();

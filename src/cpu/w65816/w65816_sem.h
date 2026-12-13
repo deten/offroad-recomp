@@ -39,6 +39,10 @@ typedef struct w65816_bus {
     uint8_t (*read)(void* ctx, uint32_t addr);   /* 24-bit address */
     void (*write)(void* ctx, uint32_t addr, uint8_t v);
     void (*io)(void* ctx);                       /* one internal operation cycle */
+    /* Recompiled code only: `count` bytes of code read from `addr` on (the address wraps in
+     * its bank), whose values the code already knows; the last is `last`. The bus charges
+     * their time and leaves `last` on the data bus, as `count` reads would. */
+    void (*fetch)(void* ctx, uint32_t addr, uint32_t count, uint8_t last);
 } w65816_bus;
 
 typedef struct w65816_regs {

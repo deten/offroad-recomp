@@ -83,7 +83,11 @@ add_library(offroad_core STATIC
     src/recomp/codemap.cpp
     src/recomp/translate.cpp
     src/recomp/runtime.cpp
+    src/recomp/w65816_map.cpp
+    src/recomp/w65816_translate.cpp
+    src/recomp/w65816_runtime.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/gen/w65816_sem_text.cpp
 )
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
@@ -91,6 +95,13 @@ add_custom_command(
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp -DNAME=offroad::recomp::z80_sem_source
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_text.cmake
     DEPENDS src/cpu/z80/z80_sem.h cmake/embed_text.cmake
+    VERBATIM)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/w65816_sem_text.cpp
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/src/cpu/w65816/w65816_sem.h
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gen/w65816_sem_text.cpp -DNAME=offroad::recomp::w65::w65816_sem_source
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_text.cmake
+    DEPENDS src/cpu/w65816/w65816_sem.h cmake/embed_text.cmake
     VERBATIM)
 target_include_directories(offroad_core PUBLIC src)
 target_link_libraries(offroad_core PUBLIC SDL3::SDL3 miniz)
