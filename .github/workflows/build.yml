@@ -133,6 +133,10 @@ jobs:
           Unofficial native runtime for Ironman Ivan Stewart's Super Off-Road. Bring your own files:
           you need the MAME `offroad` (rev 4) romset as `offroad.zip`. No game data is included.
 
+          For the SNES version as well, add your own dump of Super Off Road (USA) with
+          `--snes path/to/dump.sfc` or by dropping it onto the window; switch versions from the
+          pause menu or the title screen.
+
           Run `offroad-recomp --game path/to/offroad.zip`, or install through RecompLauncher.
 
           Pre-release builds are for testing. The changes below say what is new and what has not

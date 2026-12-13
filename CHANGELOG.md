@@ -2,7 +2,7 @@
 
 Notable changes, newest first.
 
-## [Unreleased]
+## [0.4.0-beta.1] - 2026-12-13
 
 - The SNES version (Super Off Road, USA) plays in the window, from your own cartridge dump (.sfc, .smc or a zip of one) given with `--snes`, dropped on the window or kept next to the executable. The pause menu's Version line and a title-screen button switch between it and the arcade instantly; with only one of them, the other's entry says to add it. Settings are shared, saves are kept apart, and save states, rewind and run-ahead work there too. `--edition snes` starts in it
 - The SNES version's 65816 code is recompiled too, like the arcade's Z80s, and matches the interpreter cycle for cycle (the public 65816 test suite and a scripted game, frame by frame). Recompiled Code in Options covers both versions, and each keeps its own code map
@@ -23,6 +23,7 @@ Notable changes, newest first.
 - Sound options: Cabinet character (the amp and speaker's roll-off of the 8-bit hiss) or Clean, mono-safe Wide stereo, and Audio Latency (40, 60 or 100 ms)
 - Blurred border: the bars beside the picture on wide screens, such as the Steam Deck's, can show a dim blur of the game instead of black
 - Left and Right move one place per tap in the game's own menus (initials, birthdate, country and the Speed Shop), repeating at a steady pace when held, instead of racing through the choices. Steering in races is unchanged
+- Not yet tried: the SNES version played by hand on a controller (its rumble, a win and its achievement events have only run in scripted games), and a Steam Deck. Achievements unlock once RecompLauncher has reviewed the list
 
 ## [0.3.0-beta.1] - 2026-12-12
 

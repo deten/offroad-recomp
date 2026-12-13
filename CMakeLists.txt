@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)  # FetchContent_Declare(EXCLUDE_FROM_ALL)
 
 project(OffroadRecomp
-    VERSION 0.3.0
+    VERSION 0.4.0
     DESCRIPTION "Unofficial native runtime for the Super Off-Road arcade romset (bring your own files)"
     LANGUAGES C CXX)
 
