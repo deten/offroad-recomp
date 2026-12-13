@@ -145,6 +145,7 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">Unreleased</span><span>The SNES version runs in about 57% of the time it took (the picture is drawn faster, unchanged to the pixel), leaving room for run-ahead on slower PCs and the Steam Deck</span></li>
 <li><span class="ver">Unreleased</span><span>SNES version: between races the hint bar says how to finish a name (pick EXIT, one Up from the top row of letters) and how to leave the shop (Start Next Race)</span></li>
 <li><span class="ver">0.4.0-beta.1</span><span>The SNES version (Super Off Road, USA) plays in the window, from your own cartridge dump (.sfc, .smc or a zip of one) given with <code>--snes</code>, dropped on the window or kept next to the executable. The pause menu&#x27;s Version line and a title-screen button switch between it and the arcade instantly; with only one of them, the other&#x27;s entry says to add it. Settings are shared, saves are kept apart, and save states, rewind and run-ahead work there too. <code>--edition snes</code> starts in it</span></li>
 <li><span class="ver">0.4.0-beta.1</span><span>The SNES version&#x27;s 65816 code is recompiled too, like the arcade&#x27;s Z80s, and matches the interpreter cycle for cycle (the public 65816 test suite and a scripted game, frame by frame). Recompiled Code in Options covers both versions, and each keeps its own code map</span></li>
@@ -152,7 +153,6 @@
 <li><span class="ver">0.4.0-beta.1</span><span>Loading a state or rewinding marks achievements Casual in the SNES version too</span></li>
 <li><span class="ver">0.4.0-beta.1</span><span>RecompLauncher asks for the SNES dump as an optional add-on</span></li>
 <li><span class="ver">0.4.0-beta.1</span><span>60 Hz Lock runs at 60.00 frames a second instead of 60.02</span></li>
-<li><span class="ver">0.4.0-beta.1</span><span>Title-screen buttons stay on screen in narrow windows</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

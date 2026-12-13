@@ -1855,6 +1855,7 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     std::unique_ptr<recomp::w65::Runtime> rt;
     std::string entries;
     double ms_interp = 0, ms_recomp = 0, ms_build = 0;
+    std::uint64_t picture_hash = 1469598103934665603ull;
     auto build = [&] {
         auto next = std::make_unique<recomp::w65::Runtime>(twin->rom().data(), twin->rom().size());
         std::string e;
@@ -1968,6 +1969,8 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
             m.run_frame();
             const auto t1 = std::chrono::steady_clock::now();
             ms_interp += std::chrono::duration<double, std::milli>(t1 - t0).count();
+            // A hash of every picture, to show a change to the renderer leaves them all alone.
+            for (const std::uint32_t px : m.ppu().frame()) picture_hash = (picture_hash ^ px) * 1099511628211ull;
             const std::size_t had = sound.size();
             m.drain_audio(sound);
             ++done;
@@ -2048,6 +2051,8 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
         peak = std::max<long long>(peak, std::abs(int(v)));
         sum += std::abs(int(v));
     }
+    std::printf("Pictures: hash %016llx over %d frames; running the console took %.0f ms\n",
+                static_cast<unsigned long long>(picture_hash), done, ms_interp);
     std::printf("Sound: %zu samples, peak %lld, mean level %.1f\n", sound.size() / 2, peak,
                 sound.empty() ? 0.0 : double(sum) / double(sound.size()));
     if (twin) {

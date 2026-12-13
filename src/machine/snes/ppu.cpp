@@ -28,23 +28,38 @@ constexpr std::uint8_t kSpriteSizes[8][2][2] = {
 
 int sign13(std::uint16_t v) { return (v & 0x1000) ? int(v | ~0x1fff) : int(v & 0x1fff); }
 
-// One row of a tile, as colour numbers (0 is transparent).
-void decode_row(const std::array<std::uint16_t, 0x8000>& vram, std::uint32_t word, int bpp, std::uint8_t out[8]) {
-    std::uint16_t planes[4] = {vram[word & 0x7fff], 0, 0, 0};
-    if (bpp >= 4) planes[1] = vram[(word + 8) & 0x7fff];
-    if (bpp == 8) {
-        planes[2] = vram[(word + 16) & 0x7fff];
-        planes[3] = vram[(word + 24) & 0x7fff];
+// A plane byte spread out to one bit per pixel: byte i of the result is bit 7-i of b.
+struct Spread {
+    std::uint64_t v[256];
+    constexpr Spread() : v() {
+        for (int b = 0; b < 256; ++b)
+            for (int i = 0; i < 8; ++i)
+                if (b & (0x80 >> i)) v[b] |= std::uint64_t(1) << (i * 8);
     }
-    for (int i = 0; i < 8; ++i) {
-        const int bit = 7 - i;
-        int c = 0;
-        for (int p = 0; p < bpp / 2; ++p) {
-            c |= ((planes[p] >> bit) & 1) << (p * 2);
-            c |= ((planes[p] >> (bit + 8)) & 1) << (p * 2 + 1);
+};
+constexpr Spread kSpread;
+
+// A 15-bit colour at full brightness, as the frame stores it (8 bits a channel).
+struct Rgb {
+    std::uint32_t v[0x8000];
+    constexpr Rgb() : v() {
+        for (int c = 0; c < 0x8000; ++c) {
+            const int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
+            v[c] = std::uint32_t((r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2));
         }
-        out[i] = std::uint8_t(c);
     }
+};
+const Rgb kRgb;
+
+// One row of a tile, as colour numbers (0 is transparent), pixel i in out[i].
+void decode_row(const std::array<std::uint16_t, 0x8000>& vram, std::uint32_t word, int bpp, std::uint8_t out[8]) {
+    std::uint64_t c = 0;
+    for (int p = 0; p < bpp / 2; ++p) {
+        const std::uint16_t plane = vram[(word + std::uint32_t(p) * 8) & 0x7fff];
+        c |= kSpread.v[plane & 0xff] << (p * 2);
+        c |= kSpread.v[plane >> 8] << (p * 2 + 1);
+    }
+    for (int i = 0; i < 8; ++i) out[i] = std::uint8_t(c >> (i * 8));
 }
 
 } // namespace
@@ -220,6 +235,10 @@ void Ppu::window(int layer, bool* out) const {
     const int sel = (layer < 4 ? reg[0x23 + layer / 2] >> ((layer & 1) * 4) : reg[0x25] >> ((layer - 4) * 4)) & 0xf;
     const int logic = (layer < 4 ? reg[0x2a] >> (layer * 2) : reg[0x2b] >> ((layer - 4) * 2)) & 3;
     const bool e1 = sel & 2, i1 = sel & 1, e2 = sel & 8, i2 = sel & 4;
+    if (!e1 && !e2) {
+        std::fill(out, out + kScreenWidth, false);
+        return;
+    }
     for (int x = 0; x < kScreenWidth; ++x) {
         const bool w1 = (x >= reg[0x26] && x <= reg[0x27]) != i1;
         const bool w2 = (x >= reg[0x28] && x <= reg[0x29]) != i2;
@@ -260,6 +279,41 @@ void Ppu::draw_bg(int bg, int bpp, int line, Pixel* main, Pixel* sub, const bool
 
     int cached = -1;
     std::uint8_t row[8];
+    auto put = [&](int x, int ci, std::uint16_t entry) {
+        const int pal = (entry >> 10) & 7;
+        const int index = bpp == 8 ? ci : bpp == 4 ? pal * 16 + ci : pal_offset + pal * 4 + ci;
+        const Pixel p{colour(index), ranks[(entry >> 13) & 1], std::uint8_t(bg)};
+        if (on_main && !(mask_main && win[x]) && p.rank > main[x].rank) main[x] = p;
+        if (on_sub && !(mask_sub && win[x]) && p.rank > sub[x].rank) sub[x] = p;
+    };
+    if (mosaic == 1) {
+        // A span at a time: the pixels up to the next 8-pixel column of the map share one
+        // map entry and one tile row.
+        for (int x = 0; x < kScreenWidth;) {
+            const int px = (x + hofs) & 0x3ff;
+            const int n = std::min(8 - (px & 7), kScreenWidth - x);
+            const int tx = (px / tile_px) & (wide ? 63 : 31);
+            std::uint32_t addr = map_base + std::uint32_t((ty & 31) * 32 + (tx & 31));
+            if (tx & 32) addr += 0x400;
+            if (ty & 32) addr += wide ? 0x800 : 0x400;
+            const std::uint16_t entry = vram[addr & 0x7fff];
+            int fx = px % tile_px, fy = y % tile_px;
+            const bool flip = entry & 0x4000;
+            if (flip) fx = tile_px - 1 - fx;
+            if (entry & 0x8000) fy = tile_px - 1 - fy;
+            int tile = entry & 0x3ff;
+            if (fx >= 8) tile += 1;
+            if (fy >= 8) tile += 16;
+            tile &= 0x3ff;
+            decode_row(vram, chr_base + std::uint32_t(tile * words_per_tile + (fy & 7)), bpp, row);
+            for (int i = 0; i < n; ++i) {
+                const int ci = row[(flip ? fx - i : fx + i) & 7];
+                if (ci) put(x + i, ci, entry);
+            }
+            x += n;
+        }
+        return;
+    }
     for (int x = 0; x < kScreenWidth; ++x) {
         const int sx = mosaic > 1 ? x - x % mosaic : x;
         const int px = (sx + hofs) & 0x3ff;
@@ -281,12 +335,7 @@ void Ppu::draw_bg(int bg, int bpp, int line, Pixel* main, Pixel* sub, const bool
             cached = key;
         }
         const int ci = row[fx & 7];
-        if (!ci) continue;
-        const int pal = (entry >> 10) & 7;
-        const int index = bpp == 8 ? ci : bpp == 4 ? pal * 16 + ci : pal_offset + pal * 4 + ci;
-        const Pixel p{colour(index), ranks[(entry >> 13) & 1], std::uint8_t(bg)};
-        if (on_main && !(mask_main && win[x]) && p.rank > main[x].rank) main[x] = p;
-        if (on_sub && !(mask_sub && win[x]) && p.rank > sub[x].rank) sub[x] = p;
+        if (ci) put(x, ci, entry);
     }
 }
 
@@ -339,6 +388,8 @@ void Ppu::draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const
     bool math[kScreenWidth];
     bool filled[kScreenWidth] = {};
     int in_range = 0;
+    std::uint32_t decoded = ~0u;  // the VRAM word of the row in pixels
+    std::uint8_t pixels[8];
     for (int n = 0; n < 128; ++n) {
         const int i = (first + n) & 127;
         const std::uint8_t* s = &oam[std::size_t(i) * 4];
@@ -360,8 +411,10 @@ void Ppu::draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const
             const int low = tile & 0xff;
             const int chr = (((low & 0x0f) + (fx >> 3)) & 0x0f) | (((low & 0xf0) + ((dy >> 3) << 4)) & 0xf0);
             const std::uint32_t word = base + ((tile & 0x100) ? gap : 0) + std::uint32_t(chr * 16 + (dy & 7));
-            std::uint8_t pixels[8];
-            decode_row(vram, word, 4, pixels);
+            if (word != decoded) {
+                decode_row(vram, word, 4, pixels);
+                decoded = word;
+            }
             const int ci = pixels[fx & 7];
             if (!ci) continue;
             filled[sx] = true;
@@ -423,6 +476,11 @@ void Ppu::render_line(int line) {
     const std::uint8_t cgwsel = reg[0x30], adsub = reg[0x31];
     const int clip_mode = cgwsel >> 6, prevent_mode = (cgwsel >> 4) & 3;
     const int bright = reg[0x00] & 0x0f;
+    if (bright == 15 && clip_mode == 0 && (prevent_mode == 3 || (adsub & 0x3f) == 0)) {
+        // No clipping, no colour math, full brightness: the main screen as it is.
+        for (int x = 0; x < kScreenWidth; ++x) out[x] = kRgb.v[main[x].colour & 0x7fff];
+        return;
+    }
     for (int x = 0; x < kScreenWidth; ++x) {
         const Pixel& m = main[x];
         const bool inside = win[5][x];

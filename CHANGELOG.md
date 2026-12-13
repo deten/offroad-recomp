@@ -4,6 +4,7 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- The SNES version runs in about 57% of the time it took (the picture is drawn faster, unchanged to the pixel), leaving room for run-ahead on slower PCs and the Steam Deck
 - SNES version: between races the hint bar says how to finish a name (pick EXIT, one Up from the top row of letters) and how to leave the shop (Start Next Race)
 
 ## [0.4.0-beta.1] - 2026-12-13
