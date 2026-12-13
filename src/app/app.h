@@ -21,6 +21,7 @@
 #include "input/input.h"
 #include "machine/machine.h"
 #include "machine/leland/offroad_ram.h"
+#include "machine/snes/snes_ram.h"
 #include "present/presenter.h"
 #include "recomp/runtime.h"
 #include "recomp/w65816_runtime.h"
@@ -77,7 +78,8 @@ private:
     // What the game is doing, read from its RAM after each real frame: rumble, achievement
     // events and rich presence.
     void watch_game();
-    void on_game_event(const leland::GameEvent& e);
+    void on_game_event(const GameEvent& e);
+    void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
     enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons };
@@ -115,7 +117,7 @@ private:
     std::vector<float> stereo_buf_;
     bool ui_script_active() const { return !ui_script_.empty(); }
     void ui_script_shot();
-    struct UiStep { long frame; std::string what; };
+    struct UiStep { long frame; std::string what; bool game = false; };  // game: by the machine's frame
     std::vector<UiStep> ui_script_;
     long ui_frame_ = 0;
     std::string ui_shot_;
@@ -124,9 +126,11 @@ private:
     int rewind_ticks_ = 0;
 
     leland::GameWatcher watcher_;
-    std::vector<leland::GameEvent> events_;
+    snes::Watcher snes_watcher_;
+    std::vector<GameEvent> events_;
     std::array<Uint64, 3> last_knock_{};  // last wall or bump rumble, per player (SDL ticks)
-    int race_track_ = -1;
+    std::string race_track_;  // the track of the race on, or last run; empty when unknown
+    bool race_reverse_ = false;
     Achievements ach_;
 
     RewindBuffer rewind_{600};  // a snapshot every second frame: about 18 seconds

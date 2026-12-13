@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <SDL3/SDL.h>
 
 #include <optional>
@@ -67,8 +68,10 @@ public:
     // emulated frames about to run, then call sample_frame() n times.
     void begin_frames(int n);
     MachineInputs sample_frame();
+    // Scripted checks hold keys as a player would; they count as held with the real ones.
+    void script_key(SDL_Scancode sc, bool held) { if (sc > 0 && sc < SDL_SCANCODE_COUNT) script_keys_[sc] = held; }
     // Rewind is held: R on the keyboard, or the left trigger past halfway.
-    bool rewind_held() const;
+    bool rewind_held();
     // Rumble player n's controller (0-2): low/high motor strength 0..1, scaled by the
     // rumble setting.
     void rumble(int player, float low, float high, int ms);
@@ -105,6 +108,9 @@ public:
     std::optional<Captured> take_capture() { auto c = captured_; captured_.reset(); return c; }
 
 private:
+    const bool* keyboard();  // the keyboard's held keys, with the scripted ones
+    std::array<bool, SDL_SCANCODE_COUNT> script_keys_{};
+    std::array<bool, SDL_SCANCODE_COUNT> held_keys_{};
     PadInfo* find(SDL_JoystickID id);
     void add_pad(SDL_JoystickID id);
     void remove_pad(SDL_JoystickID id);

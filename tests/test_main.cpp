@@ -39,6 +39,7 @@
 #include "machine/snes/dsp.h"
 #include "machine/snes/snes.h"
 #include "machine/snes/snes_machine.h"
+#include "machine/snes/snes_ram.h"
 #include "cpu/w65816/w65816.h"
 #include "cpu/spc700/spc700.h"
 #include "machine/leland/eeprom_93c46.h"
@@ -1885,7 +1886,7 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     std::printf("Reset: PC %02X:%04X, %s mode\n", m.cpu().pb, m.cpu().pc, m.cpu().e ? "emulation" : "native");
     // After the title: presses to go through the menus into a race (frame, buttons, frames
     // held), with pictures along the way.
-    struct Press { int frame, buttons, held; };
+    struct Press { int frame, buttons, held, pad = 0; };
     std::vector<Press> presses = {
         {620, 0x1000, 6},   // Start
         {700, 0x2000, 6},   // Select: driver 1 joins
@@ -1895,14 +1896,16 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
         {1300, 0x0100, 6}, {1340, 0x0400, 6}, {1380, 0x0400, 6},  // shop: right, down, down
         {1440, 0x8000, 6},                                      // B: start the race
     };
-    // More presses for experiments: OFFROAD_SNES_PRESSES="frame:buttons(hex):frames,...".
+    // More presses for experiments: OFFROAD_SNES_PRESSES="frame:buttons(hex):frames[:pad],...".
     // OFFROAD_SNES_WRAM=1 saves WRAM at each checkpoint into the folder too.
     if (const char* extra = std::getenv("OFFROAD_SNES_PRESSES")) {
         Press p{};
         unsigned buttons = 0;
         for (const char* at = extra; *at;) {
-            if (std::sscanf(at, "%d:%x:%d", &p.frame, &buttons, &p.held) == 3) {
+            p.pad = 0;
+            if (std::sscanf(at, "%d:%x:%d:%d", &p.frame, &buttons, &p.held, &p.pad) >= 3) {
                 p.buttons = int(buttons);
+                p.pad = std::clamp(p.pad, 0, 1);
                 presses.push_back(p);
             }
             const char* comma = std::strchr(at, ',');
@@ -1911,23 +1914,56 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
         }
     }
     const bool dump_wram = std::getenv("OFFROAD_SNES_WRAM") != nullptr;
+    // OFFROAD_SNES_POKE="frame:addr(hex):value(hex),...": write WRAM bytes before that frame.
+    struct Poke { int frame; unsigned addr, value; };
+    std::vector<Poke> pokes;
+    if (const char* list = std::getenv("OFFROAD_SNES_POKE"))
+        for (const char* at = list; *at;) {
+            Poke k{};
+            if (std::sscanf(at, "%d:%x:%x", &k.frame, &k.addr, &k.value) == 3) pokes.push_back(k);
+            const char* comma = std::strchr(at, ',');
+            if (!comma) break;
+            at = comma + 1;
+        }
     // OFFROAD_SNES_IDLE=1: no scripted presses at all (the title and its demo).
     const bool idle = std::getenv("OFFROAD_SNES_IDLE") != nullptr;
+    // OFFROAD_SNES_NOGAS=1: don't hold B from frame 1500 on (the presses do all of it).
+    const bool gas = !idle && std::getenv("OFFROAD_SNES_NOGAS") == nullptr;
     if (idle) presses.clear();
     // OFFROAD_SNES_CONFIRM=hex: press this instead of B in the menus.
     if (const char* confirm = std::getenv("OFFROAD_SNES_CONFIRM"))
         for (Press& p : presses)
             if (p.buttons == 0x8000) p.buttons = int(std::strtol(confirm, nullptr, 16));
+    // OFFROAD_SNES_FRAMES=n runs longer than a minute. OFFROAD_SNES_TRACE=from:to saves WRAM
+    // after every frame in that range, one after another, to trace.bin in the folder
+    // (from:to:bytes keeps only the first bytes of each).
+    int frames = 3600;
+    if (const char* n = std::getenv("OFFROAD_SNES_FRAMES")) frames = std::max(600, std::atoi(n));
+    int trace_from = -1, trace_to = -1, trace_bytes = 0x20000;
+    if (const char* t = std::getenv("OFFROAD_SNES_TRACE")) std::sscanf(t, "%d:%d:%i", &trace_from, &trace_to, &trace_bytes);
+    trace_bytes = std::clamp(trace_bytes, 1, 0x20000);
+    std::ofstream trace;
+    if (trace_from >= 0 && !shots.empty()) trace.open(shots / "trace.bin", std::ios::binary | std::ios::trunc);
     std::vector<int> checkpoints = {1, 2, 5, 10, 30, 60, 120, 300, 600};
-    for (int f = 660; f <= 3600; f += 60) checkpoints.push_back(f);
+    for (int f = 660; f <= frames; f += 60) checkpoints.push_back(f);
     int done = 0;
     std::vector<std::int16_t> sound;
+    // The events the app would act on, as they happen.
+    snes::Watcher watcher;
+    std::vector<GameEvent> events;
+    std::string presence;
     for (int f : checkpoints) {
         while (done < f) {
-            int buttons = done > 1500 && !idle ? 0x8000 : 0;  // then hold B (the accelerator) in the race
+            int pad[2] = {done > 1500 && gas ? 0x8000 : 0, 0};  // then hold B (the accelerator) in the race
             for (const Press& p : presses)
-                if (done >= p.frame && done < p.frame + p.held) buttons |= p.buttons;
-            m.set_pad(0, std::uint16_t(buttons));
+                if (done >= p.frame && done < p.frame + p.held) pad[p.pad] |= p.buttons;
+            m.set_pad(0, std::uint16_t(pad[0]));
+            m.set_pad(1, std::uint16_t(pad[1]));
+            for (const Poke& k : pokes)
+                if (k.frame == done) {
+                    m.poke_wram(k.addr, std::uint8_t(k.value));
+                    if (twin) twin->poke_wram(k.addr, std::uint8_t(k.value));
+                }
             const auto t0 = std::chrono::steady_clock::now();
             m.run_frame();
             const auto t1 = std::chrono::steady_clock::now();
@@ -1935,8 +1971,29 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
             const std::size_t had = sound.size();
             m.drain_audio(sound);
             ++done;
+            events.clear();
+            watcher.update(m.wram().data(), events);
+            for (const GameEvent& e : events) {
+                static const char* kinds[] = {"race start", "lap", "nitro", "result", "landing", "wall", "bump"};
+                const auto& v = watcher.view();
+                std::printf("Event at frame %d: %s", done, kinds[int(e.kind)]);
+                if (e.truck >= 0) std::printf(", driver %d, value %d", e.truck + 1, e.value);
+                if (e.kind == GameEventKind::RaceStart)
+                    std::printf(" (%s%s, race %d)", snes::track_name(e.value) ? snes::track_name(e.value) : "?",
+                                v.reverse ? ", reverse" : "", v.race + 1);
+                if (e.kind == GameEventKind::RaceResult)
+                    std::printf(" (money $%d, nitros used %d)", v.driver[e.truck].money, watcher.nitros_used(e.truck));
+                std::printf("\n");
+            }
+            if (snes::presence_text(watcher.view()) != presence) {
+                presence = snes::presence_text(watcher.view());
+                std::printf("Presence at frame %d: %s\n", done, presence.c_str());
+            }
+            if (trace.is_open() && done >= trace_from && done <= trace_to)
+                trace.write(reinterpret_cast<const char*>(m.wram().data()), std::streamsize(trace_bytes));
             if (twin) {
-                twin->set_pad(0, std::uint16_t(buttons));
+                twin->set_pad(0, std::uint16_t(pad[0]));
+                twin->set_pad(1, std::uint16_t(pad[1]));
                 const auto t2 = std::chrono::steady_clock::now();
                 twin->run_frame();
                 ms_recomp += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t2).count();
@@ -2346,6 +2403,93 @@ static void test_rewind_buffer() {
     CHECK(a == b);
 }
 
+// The SNES game's events, on hand-made WRAM: a two-player race on a reversed track, laps,
+// a nitro, positions, the result read once the prize is in; the title's demo reports nothing.
+static void test_snes_watcher() {
+    namespace R = snes::ram;
+    std::vector<std::uint8_t> m(0x20000, 0);
+    auto set_money = [&](int d, const char* digits) {
+        for (int i = 0; i < 6; ++i) m[std::size_t(R::kMoney + R::kMoneyStride * d + i)] = std::uint8_t(digits[i]);
+    };
+    snes::Watcher w;
+    std::vector<GameEvent> ev;
+    m[R::kRacers] = 3;
+    m[R::kPlayers] = 3;  // drivers 1 and 2
+    m[R::kMode] = 0x15;
+    m[R::kTrack] = 12;
+    m[R::kReverse] = 1;
+    for (int d = 0; d < 4; ++d) {
+        m[std::size_t(R::kLap + d)] = 1;
+        m[std::size_t(R::kNitro + d)] = d < 2 ? 0x10 : 0x15;
+        set_money(d, "\x01\0\0\0\0\0");
+    }
+    w.update(m.data(), ev);
+    CHECK(ev.empty() && !w.view().racing && w.view().humans() == 2);
+    CHECK(w.view().driver[0].money == 100000 && w.view().driver[2].nitro == 15);
+    CHECK(snes::presence_text(w.view()) == "Between races");
+    m[R::kMode] = R::kRacing;
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 1 && ev[0].kind == GameEventKind::RaceStart && ev[0].value == 12);
+    CHECK(std::string(snes::track_name(12)) == "Leapin' Lizards" && w.view().reverse);
+    CHECK(w.view().driver[0].position == -1);  // no running order yet
+    CHECK(snes::presence_text(w.view()) == "Leapin' Lizards (reverse), lap 1 of 4 (2 players)");
+    ev.clear();
+    const std::uint8_t order[4] = {1, 0, 3, 2};
+    for (int i = 0; i < 4; ++i) m[std::size_t(R::kOrder + i)] = order[i];
+    m[R::kLap + 0] = 2;
+    m[R::kLap + 2] = 2;     // a computer driver: no event
+    m[R::kNitro + 1] = 0x09;  // 10 -> 9 (BCD)
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 2 && ev[0].kind == GameEventKind::Lap && ev[0].truck == 0 && ev[0].value == 1);
+    CHECK(ev[1].kind == GameEventKind::Nitro && ev[1].truck == 1 && ev[1].value == 9 && w.nitros_used(1) == 1);
+    CHECK(snes::presence_text(w.view()) == "Leapin' Lizards (reverse), lap 2 of 4, 2nd place (2 players)");
+    ev.clear();
+    m[R::kNitro + 1] = 0x10;  // picked one up: no event
+    w.update(m.data(), ev);
+    CHECK(ev.empty());
+    // The race ends with driver 2 leading, driver 1 second; the prizes arrive two frames later,
+    // not yet carried.
+    m[R::kMode] = 0x05;
+    w.update(m.data(), ev);
+    CHECK(ev.empty() && !w.view().racing);
+    m[std::size_t(R::kMoney + R::kMoneyStride * 1 + 1)] = 15;  // +$150,000
+    m[std::size_t(R::kMoney + 1)] = 10;                         // +$100,000
+    for (int f = 1; f < R::kResultDelay; ++f) w.update(m.data(), ev);
+    CHECK(ev.empty());
+    w.update(m.data(), ev);
+    CHECK(ev.size() == 2 && ev[0].kind == GameEventKind::RaceResult && ev[0].truck == 0 && ev[0].value == 2);
+    CHECK(ev[1].truck == 1 && ev[1].value == 1);
+    CHECK(w.view().driver[0].money == 200000 && w.view().driver[1].money == 250000);
+    // A borrow in progress: a digit of -1 still reads right.
+    set_money(0, "\x01\xff\0\0\0\0");
+    w.update(m.data(), ev);
+    CHECK(w.view().driver[0].money == 90000);
+    // Loading a state while results wait drops them.
+    ev.clear();
+    m[R::kMode] = R::kRacing;
+    w.update(m.data(), ev);
+    m[R::kMode] = 0x05;
+    w.update(m.data(), ev);
+    w.resync();
+    for (int f = 0; f < R::kResultDelay + 2; ++f) w.update(m.data(), ev);
+    CHECK(ev.size() == 1 && ev[0].kind == GameEventKind::RaceStart);
+
+    // The title's demo: nobody joined, the game flag clear, 99 nitros each.
+    std::vector<std::uint8_t> d(0x20000, 0);
+    snes::Watcher demo;
+    std::vector<GameEvent> dev;
+    d[R::kMode] = 0x05;
+    demo.update(d.data(), dev);
+    d[R::kMode] = R::kRacing;
+    for (int i = 0; i < 4; ++i) d[std::size_t(R::kNitro + i)] = 0x99;
+    demo.update(d.data(), dev);
+    d[R::kNitro] = 0x98;
+    d[R::kLap] = 2;
+    demo.update(d.data(), dev);
+    CHECK(dev.empty() && demo.view().attract && !demo.view().racing);
+    CHECK(snes::presence_text(demo.view()) == "On the title screen");
+}
+
 // Game events from RAM, on hand-made RAM: a race starts, a player laps, uses nitro and
 // finishes; the same in attract mode (a demo race) reports nothing.
 static void test_game_watcher() {
@@ -2636,6 +2780,7 @@ int main(int argc, char** argv) {
     test_leland_save_state();
     test_rewind_buffer();
     test_game_watcher();
+    test_snes_watcher();
     test_leland_recompiled_blank();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;

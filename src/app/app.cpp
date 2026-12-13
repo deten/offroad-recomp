@@ -385,7 +385,7 @@ void App::set_edition(Edition e) {
         machine_->drain_audio(audio_buf_);
         audio_buf_.clear();
         if (audio_) SDL_ClearAudioStream(audio_);
-        watcher_.resync();
+        resync_watchers();
         SDL_Log("Playing the %s version", e == Edition::Snes ? "SNES" : "arcade");
         // Each version's code is compiled when it is first played.
         if (e == Edition::Snes ? !snes_runtime_ : !runtime_[0]) start_recompile();
@@ -1052,12 +1052,16 @@ void App::set_recompile(bool on) {
 
 void App::watch_game() {
     ach_.frame();
-    leland::OffroadMachine* arcade = arcade_playing();
-    if (!arcade) {
-        // The SNES's RAM map (stage 7g) isn't done: no events yet.
-        if (snes_playing()) ach_.presence("Playing the SNES version");
+    if (snes_playing()) {
+        if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
+        events_.clear();
+        snes_watcher_.update(snes_->console().wram().data(), events_);
+        for (const auto& e : events_) on_game_event(e);
+        ach_.presence(snes::presence_text(snes_watcher_.view()));
         return;
     }
+    leland::OffroadMachine* arcade = arcade_playing();
+    if (!arcade) return;
     // The RAM map was worked out on rev 4. Other versions get presence by name only until
     // their own maps are checked: no rumble or achievement events read from the wrong place.
     if (romset_.version != GameVersion::Rev4) {
@@ -1071,14 +1075,20 @@ void App::watch_game() {
     ach_.presence(leland::presence_text(watcher_.view()));
 }
 
-void App::on_game_event(const leland::GameEvent& e) {
-    using K = leland::GameEventKind;
+// Events from either version's watcher. The SNES version's achievement events and its
+// leaderboard are its own ("snes_" names, board 2): a win there isn't an arcade win.
+void App::on_game_event(const GameEvent& e) {
+    using K = GameEventKind;
+    const bool snes = snes_playing();
     switch (e.kind) {
-        case K::RaceStart:
-            race_track_ = e.value;
+        case K::RaceStart: {
+            const char* name = snes ? snes::track_name(e.value) : leland::track_name(e.value);
+            race_track_ = name ? name : "";
+            race_reverse_ = snes && snes_watcher_.view().reverse;
             race_start_ns_ = SDL_GetTicksNS();
-            SDL_Log("Race start: %s", leland::track_name(e.value) ? leland::track_name(e.value) : "unknown track");
+            SDL_Log("Race start: %s%s", name ? name : "unknown track", race_reverse_ ? " (reverse)" : "");
             break;
+        }
         case K::Lap:
             input_.rumble(e.truck, 0.0f, 0.18f, 70);  // a small buzz
             break;
@@ -1104,22 +1114,30 @@ void App::on_game_event(const leland::GameEvent& e) {
             break;
         }
         case K::RaceResult: {
-            const auto& v = watcher_.view();
-            ach_.event("race_finished");
+            const std::string pre = snes ? "snes_" : "";
+            const int humans = snes ? snes_watcher_.view().humans() : watcher_.view().humans();
+            const int used = snes ? snes_watcher_.nitros_used(e.truck) : watcher_.nitros_used(e.truck);
+            ach_.event(pre + "race_finished");
             if (e.value == 1) {
                 input_.rumble(e.truck, 0.6f, 0.9f, 900);
-                ach_.event("race_won");
-                if (const char* name = leland::track_name(race_track_)) {
-                    std::string slug = "race_won_";
-                    for (const char* c = name; *c; ++c)
-                        slug += *c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(*c)));
+                ach_.event(pre + "race_won");
+                if (!race_track_.empty()) {
+                    // "Leapin' Lizards" -> race_won_leapin_lizards
+                    std::string slug = pre + "race_won_";
+                    for (const char c : race_track_) {
+                        const auto u = static_cast<unsigned char>(c);
+                        if (std::isalnum(u)) slug += char(std::tolower(u));
+                        else if (c == ' ' || c == '-') slug += '_';
+                    }
                     ach_.event(slug);
                 }
-                if (watcher_.nitros_used(e.truck) == 0) ach_.event("race_won_no_nitro");
-                if (v.humans() >= 2) ach_.event("race_won_multiplayer");
-                if (v.humans() >= 3) ach_.event("race_won_three_players");
+                if (race_reverse_) ach_.event(pre + "race_won_reverse");
+                if (used == 0) ach_.event(pre + "race_won_no_nitro");
+                if (humans >= 2) ach_.event(pre + "race_won_multiplayer");
+                if (!snes && humans >= 3) ach_.event("race_won_three_players");
             }
-            ach_.lboard(1, v.truck[e.truck].money * 1000);
+            if (snes) ach_.lboard(2, snes_watcher_.view().driver[e.truck].money);
+            else ach_.lboard(1, watcher_.view().truck[e.truck].money * 1000);
             break;
         }
     }
@@ -1176,11 +1194,9 @@ void App::load_slot(int slot) {
         return;
     }
     presenter_->submit(machine_->frame());
-    watcher_.resync();
-    if (arcade_playing()) {
-        ach_.casual("save_state");
-        ach_.save_loaded();
-    }
+    resync_watchers();
+    ach_.casual("save_state");
+    ach_.save_loaded();
     show_toast("Loaded slot " + std::to_string(slot));
     close_menu();
 }
@@ -1195,15 +1211,24 @@ void App::run_ui_script(std::vector<Action>& actions) {
         for (std::size_t pos = 0; pos < list.size();) {
             const std::size_t end = std::min(list.find(',', pos), list.size());
             const std::string item = list.substr(pos, end - pos);
+            // "g620:coin" counts the playing machine's frames rather than the window's, for
+            // steps that must meet the game at a point however long starting up took.
             const std::size_t colon = item.find(':');
-            if (colon != std::string::npos) ui_script_.push_back({std::atol(item.c_str()), item.substr(colon + 1)});
+            const bool game = !item.empty() && item[0] == 'g';
+            if (colon != std::string::npos)
+                ui_script_.push_back({std::atol(item.c_str() + (game ? 1 : 0)), item.substr(colon + 1), game});
             pos = end + 1;
         }
         return;
     }
-    while (!ui_script_.empty() && ui_script_.front().frame <= ui_frame_) {
-        const std::string w = ui_script_.front().what;
-        ui_script_.erase(ui_script_.begin());
+    const long game_frame = machine_ ? long(machine_->frame_number()) : 0;
+    for (;;) {
+        auto due = std::find_if(ui_script_.begin(), ui_script_.end(), [&](const UiStep& u) {
+            return u.frame <= (u.game ? game_frame : ui_frame_);
+        });
+        if (due == ui_script_.end()) break;
+        const std::string w = due->what;
+        ui_script_.erase(due);
         static const std::pair<const char*, Action> names[] = {
             {"menu", Action::Menu}, {"back", Action::Back}, {"up", Action::Up}, {"down", Action::Down},
             {"left", Action::Left}, {"right", Action::Right}, {"confirm", Action::Confirm}};
@@ -1214,13 +1239,16 @@ void App::run_ui_script(std::vector<Action>& actions) {
         if (w == "nitro") nitro_frames_ = 6;
         if (w.rfind("rewind=", 0) == 0) rewind_ticks_ = std::atoi(w.c_str() + 7);
         if (w.rfind("shot=", 0) == 0) ui_shot_ = w.substr(5);
-        if (w.rfind("key=", 0) == 0) {  // key=NAME: a key press, as SDL names keys (W, Space, Left Ctrl)
+        // key=NAME presses a key, as SDL names keys (W, Space, Left Ctrl); keyup=NAME lets it go.
+        if (w.rfind("key=", 0) == 0 || w.rfind("keyup=", 0) == 0) {
+            const bool down = w[3] == '=';
             SDL_Event k{};
-            k.type = SDL_EVENT_KEY_DOWN;
-            k.key.scancode = SDL_GetScancodeFromName(w.c_str() + 4);
+            k.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            k.key.scancode = SDL_GetScancodeFromName(w.c_str() + (down ? 4 : 6));
             k.key.key = SDL_GetKeyFromScancode(k.key.scancode, SDL_KMOD_NONE, false);
-            k.key.down = true;
+            k.key.down = down;
             SDL_PushEvent(&k);
+            input_.script_key(k.key.scancode, down);
         }
         if (w.rfind("size=", 0) == 0) {  // size=WxH: resize the window (a Steam Deck is 1280x800)
             int sw = 0, sh = 0;
@@ -1358,8 +1386,8 @@ void App::tick() {
     if (rewinding) {
         for (int i = 0; i < steps; ++i)
             if (rewind_.pop(state_buf_)) machine_->load_state(state_buf_.data(), state_buf_.size());
-        watcher_.resync();
-        if (arcade_playing()) ach_.casual("rewind");
+        resync_watchers();
+        ach_.casual("rewind");
         presenter_->submit(machine_->frame());
         audio_buf_.clear();
         machine_->drain_audio(audio_buf_);
@@ -1511,8 +1539,9 @@ void App::render() {
     float hint_h = 0;
     if (page_ == Page::Closed && !show_pads_ && settings_.control_hints) {
         const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
-        const bool racing = arcade_playing() && !offroad_->attract_mode() && romset_.version == GameVersion::Rev4 &&
-                            watcher_.view().racing;
+        const bool racing = snes_playing() ? snes_watcher_.view().racing
+                                           : arcade_playing() && !offroad_->attract_mode() &&
+                                                 romset_.version == GameVersion::Rev4 && watcher_.view().racing;
         // In a race the hints show for its first 12 seconds, then fade.
         const float alpha = racing ? float(std::clamp(13.0 - race_s, 0.0, 1.0)) : 1.0f;
         // On the title screen the bar sits at the bottom, under the Options and Exit buttons;

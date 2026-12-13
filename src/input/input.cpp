@@ -320,11 +320,18 @@ void Input::begin_frames(int n) {
     }
 }
 
+const bool* Input::keyboard() {
+    int n = 0;
+    const bool* real = SDL_GetKeyboardState(&n);
+    for (int i = 0; i < SDL_SCANCODE_COUNT; ++i) held_keys_[std::size_t(i)] = (i < n && real[i]) || script_keys_[std::size_t(i)];
+    return held_keys_.data();
+}
+
 MachineInputs Input::sample_frame() {
     MachineInputs in;
 
     // Keyboard drives player 1.
-    const bool* k = SDL_GetKeyboardState(nullptr);
+    const bool* k = keyboard();
     auto& p1 = in.player[0];
     const Uint64 now = SDL_GetTicksNS();
     // Left/right held on the keyboard (player 1) and on each player's D-pad or stick.
@@ -391,8 +398,8 @@ MachineInputs Input::sample_frame() {
     return in;
 }
 
-bool Input::rewind_held() const {
-    const bool* k = SDL_GetKeyboardState(nullptr);
+bool Input::rewind_held() {
+    const bool* k = keyboard();
     if (key_held(k, Bind::Rewind)) return true;
     for (const auto& p : pads_)
         if (pad_held(p.pad, pad_[int(Bind::Rewind)])) return true;

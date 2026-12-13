@@ -44,6 +44,8 @@ public:
     const Ppu& ppu() const { return ppu_; }
     const std::vector<std::uint8_t>& rom() const { return cart_.rom; }
     const std::array<std::uint8_t, 0x20000>& wram() const { return wram_; }
+    // Writes one byte of WRAM, as the tests do to set up a situation.
+    void poke_wram(std::uint32_t addr, std::uint8_t value) { wram_[addr & 0x1ffff] = value; }
     const Apu& apu() const { return apu_; }
 
     // The whole console, for save states, rewind and run-ahead. The cartridge isn't in it.

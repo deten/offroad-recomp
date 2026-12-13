@@ -15,9 +15,24 @@
     {"id": 9, "title": "Big Dukes Victor", "description": "Win on Big Dukes.", "points": 10, "event": "race_won_big_dukes"},
     {"id": 10, "title": "Blaster Victor", "description": "Win on Blaster.", "points": 10, "event": "race_won_blaster"},
     {"id": 11, "title": "Hurricane Gulch Victor", "description": "Win on Hurricane Gulch.", "points": 10, "event": "race_won_hurricane_gulch"},
-    {"id": 12, "title": "Cliffhanger Victor", "description": "Win on Cliffhanger.", "points": 25, "event": "race_won_cliffhanger"}
+    {"id": 12, "title": "Cliffhanger Victor", "description": "Win on Cliffhanger.", "points": 25, "event": "race_won_cliffhanger"},
+    {"id": 13, "title": "Console Debut", "description": "Finish a race in the SNES version.", "points": 5, "event": "snes_race_finished", "bonus": true},
+    {"id": 14, "title": "Living Room Victory", "description": "Win a race in the SNES version.", "points": 10, "event": "snes_race_won", "bonus": true},
+    {"id": 15, "title": "Running on Empty", "description": "Win an SNES race without using a single nitro.", "points": 25, "event": "snes_race_won_no_nitro", "bonus": true},
+    {"id": 16, "title": "Couch Rivalry", "description": "Win an SNES race against a second player.", "points": 10, "event": "snes_race_won_multiplayer", "bonus": true},
+    {"id": 17, "title": "Wrong Way Winner", "description": "Win an SNES race on a track run in reverse.", "points": 10, "event": "snes_race_won_reverse", "bonus": true},
+    {"id": 18, "title": "Wipeout Victor", "description": "Win on Wipeout in the SNES version.", "points": 10, "event": "snes_race_won_wipeout", "bonus": true},
+    {"id": 19, "title": "Cutoff Pass Victor", "description": "Win on Cutoff Pass in the SNES version.", "points": 10, "event": "snes_race_won_cutoff_pass", "bonus": true},
+    {"id": 20, "title": "Boulder Hill Victor", "description": "Win on Boulder Hill in the SNES version.", "points": 10, "event": "snes_race_won_boulder_hill", "bonus": true},
+    {"id": 21, "title": "Redoubt-about Victor", "description": "Win on Redoubt-about in the SNES version.", "points": 10, "event": "snes_race_won_redoubt_about", "bonus": true},
+    {"id": 22, "title": "Rio Trio Victor", "description": "Win on Rio Trio in the SNES version.", "points": 10, "event": "snes_race_won_rio_trio", "bonus": true},
+    {"id": 23, "title": "Leapin' Lizards Victor", "description": "Win on Leapin' Lizards in the SNES version.", "points": 10, "event": "snes_race_won_leapin_lizards", "bonus": true},
+    {"id": 24, "title": "Shortcut Victor", "description": "Win on Shortcut in the SNES version.", "points": 10, "event": "snes_race_won_shortcut", "bonus": true},
+    {"id": 25, "title": "Pig Bog Victor", "description": "Win on Pig Bog in the SNES version.", "points": 10, "event": "snes_race_won_pig_bog", "bonus": true},
+    {"id": 26, "title": "Volcano Valley Victor", "description": "Win on Volcano Valley in the SNES version.", "points": 25, "event": "snes_race_won_volcano_valley", "bonus": true}
   ],
   "leaderboards": [
-    {"id": 1, "title": "Prize Money", "description": "Your money after a race, in dollars.", "format": "score"}
+    {"id": 1, "title": "Prize Money", "description": "Your money after a race, in dollars.", "format": "score"},
+    {"id": 2, "title": "SNES Prize Money", "description": "Your money after a race in the SNES version, in dollars.", "format": "score"}
   ]
 }

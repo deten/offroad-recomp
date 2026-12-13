@@ -101,7 +101,7 @@
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Rumble on nitro, laps, jump landings, wall hits, truck bumps and wins</b><span class="blurb">Each player feels only their own truck. Harder landings rumble harder; a lap is a short buzz.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Rebinding keys and controller buttons</b><span class="blurb">The menus keep Enter, Esc, Backspace, the arrows and Start, so a binding can&#x27;t lock anyone out.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>AppImage and a build for older Linux systems</b><span class="blurb">Built in the Steam Linux Runtime 3.0 SDK: glibc 2.31 and later.</span></div><span class="area">Launcher</span></li>
-<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>The SNES version (Super Off Road, USA), switched from the menus</b><span class="blurb">Phase 7. Plays with sound, save states, rewind and run-ahead from your own dump, its 65816 code recompiled like the arcade&#x27;s. No events, rumble or achievements until its RAM map (7g).</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>The SNES version (Super Off Road, USA), switched from the menus</b><span class="blurb">Phase 7. Plays with sound, save states, rewind and run-ahead from your own dump, its 65816 code recompiled like the arcade&#x27;s. Rumble for laps, nitros and wins, rich presence and its own draft achievements come from its RAM map; it has no per-truck record of landings, wall hits or bumps to rumble for.</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-plan">Planned</span><div class="rt"><b>Per-channel sound volumes</b><span class="blurb">Phase 5. Music and effects sliders wait on decoding the sound board&#x27;s program: it shares its channels between them.</span></div><span class="area">Display</span></li>
 </ul>
 </section>
@@ -147,12 +147,12 @@
 <ul class="clog">
 <li><span class="ver">Unreleased</span><span>The SNES version (Super Off Road, USA) plays in the window, from your own cartridge dump (.sfc, .smc or a zip of one) given with <code>--snes</code>, dropped on the window or kept next to the executable. The pause menu&#x27;s Version line and a title-screen button switch between it and the arcade instantly; with only one of them, the other&#x27;s entry says to add it. Settings are shared, saves are kept apart, and save states, rewind and run-ahead work there too. <code>--edition snes</code> starts in it</span></li>
 <li><span class="ver">Unreleased</span><span>The SNES version&#x27;s 65816 code is recompiled too, like the arcade&#x27;s Z80s, and matches the interpreter cycle for cycle (the public 65816 test suite and a scripted game, frame by frame). Recompiled Code in Options covers both versions, and each keeps its own code map</span></li>
+<li><span class="ver">Unreleased</span><span>The SNES version reads its own RAM: rumble for laps, nitros and wins, rich presence with track, lap and place, and its own draft achievements and leaderboard (events with <code>snes_</code> in front, all bonus achievements). Its 16 tracks are named, reversed ones included</span></li>
+<li><span class="ver">Unreleased</span><span>Loading a state or rewinding marks achievements Casual in the SNES version too</span></li>
 <li><span class="ver">Unreleased</span><span>RecompLauncher asks for the SNES dump as an optional add-on</span></li>
 <li><span class="ver">Unreleased</span><span>60 Hz Lock runs at 60.00 frames a second instead of 60.02</span></li>
 <li><span class="ver">Unreleased</span><span>Title-screen buttons stay on screen in narrow windows</span></li>
 <li><span class="ver">Unreleased</span><span>Keys and buttons can be changed: Options &gt; Controls has Keyboard Keys (steer, gas, nitro, coin, rewind) and Controller Buttons (gas, nitro, coin, rewind, view; triggers, shoulders and back paddles all work). The menu keys and Start stay fixed. Hints and How to Play show the keys in use</span></li>
-<li><span class="ver">Unreleased</span><span>The menu cursor no longer stops on How to Play&#x27;s read-only lines</span></li>
-<li><span class="ver">Unreleased</span><span>Linux releases are built in the Steam Linux Runtime 3.0 SDK, so they run on glibc 2.31 and later (SteamOS, Ubuntu 20.04, Debian 11 and newer) instead of needing a 2024 system, and come as an AppImage as well as a tarball</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "core/race_events.h"
+
 namespace offroad::leland {
 
 namespace ram {
@@ -54,21 +56,8 @@ struct GameView {
 constexpr int kTrackCount = 7;
 const char* track_name(int track);  // "Fandango", ...; nullptr when unknown
 
-enum class GameEventKind {
-    RaceStart,   // value: track (-1 if unknown)
-    Lap,         // a player's truck completed a lap; value: laps completed
-    Nitro,       // a player used a nitro; value: nitros left
-    RaceResult,  // a player's finishing place when the race ends; value: 1-4
-    Landing,     // a player's truck landed hard; value: speed it came down at (64 and up)
-    WallHit,     // a player's truck hit a wall
-    Bump,        // a player's truck bumped another truck; value: the other truck
-};
-
-struct GameEvent {
-    GameEventKind kind;
-    int truck;  // -1 for RaceStart
-    int value;
-};
+using GameEventKind = offroad::GameEventKind;
+using GameEvent = offroad::GameEvent;
 
 // Watches RAM frame by frame and reports what players do. Demo races report nothing.
 class GameWatcher {
