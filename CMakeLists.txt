@@ -88,6 +88,8 @@ add_library(offroad_core STATIC
     src/recomp/w65816_translate.cpp
     src/recomp/w65816_runtime.cpp
     src/present/hd_pack.cpp
+    src/net/udp.cpp
+    src/net/netplay.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/w65816_sem_text.cpp
 )
@@ -107,6 +109,9 @@ add_custom_command(
     VERBATIM)
 target_include_directories(offroad_core PUBLIC src)
 target_link_libraries(offroad_core PUBLIC SDL3::SDL3 miniz)
+if(WIN32)
+    target_link_libraries(offroad_core PUBLIC ws2_32)
+endif()
 target_compile_definitions(offroad_core PUBLIC
     OFFROAD_VERSION="${PROJECT_VERSION}")
 

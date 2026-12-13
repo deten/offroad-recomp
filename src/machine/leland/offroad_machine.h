@@ -41,6 +41,7 @@ public:
     void drain_audio(std::vector<float>& out) override { mixer_.drain(out); }
     bool save_state(std::vector<std::uint8_t>& out) override;
     bool load_state(const std::uint8_t* data, std::size_t size) override;
+    std::uint64_t sync_hash() const override;
     void load_nvram(const std::filesystem::path& dir) override;
     void save_nvram(const std::filesystem::path& dir) override;
 

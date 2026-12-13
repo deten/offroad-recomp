@@ -685,6 +685,13 @@ void OffroadMachine::render_line(int line) {
     }
 }
 
+std::uint64_t OffroadMachine::sync_hash() const {
+    std::uint64_t h = 1469598103934665603ull;  // FNV-1a over both CPUs' RAM
+    for (const std::uint8_t b : master_ram_) h = (h ^ b) * 1099511628211ull;
+    for (const std::uint8_t b : slave_ram_) h = (h ^ b) * 1099511628211ull;
+    return h;
+}
+
 void OffroadMachine::snapshot_palette() {
     for (int i = 0; i < 1024; ++i) fb_.palette[std::size_t(i)] = bgr233_to_xrgb(palette_ram_[std::size_t(i)]);
 }

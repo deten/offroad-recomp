@@ -1,5 +1,7 @@
 #include "core/args.h"
 
+#include <cstdlib>
+
 namespace offroad {
 
 Args parse_args(int argc, char** argv) {
@@ -28,6 +30,19 @@ Args parse_args(int argc, char** argv) {
             if (a.edition && *a.edition != "arcade" && *a.edition != "snes")
                 a.errors.push_back("--edition takes arcade or snes");
         }
+        else if (arg == "--host") {
+            // The port is optional: --host, --host=47800 or --host 47800.
+            std::string v = inline_value ? *inline_value : "";
+            if (!inline_value && i + 1 < argc && argv[i + 1][0] != '-') v = argv[++i];
+            a.host_port = 0;
+            if (!v.empty()) {
+                char* end = nullptr;
+                const long p = std::strtol(v.c_str(), &end, 10);
+                if (*end || p < 1024 || p > 65535) a.errors.push_back("--host takes a port from 1024 to 65535");
+                else a.host_port = int(p);
+            }
+        }
+        else if (arg == "--join") a.join = value("--join");
         else if (arg == "--fullscreen") a.fullscreen = true;
         else if (arg == "--windowed") a.fullscreen = false;
         else if (arg == "--verify") a.verify_only = true;
@@ -40,11 +55,13 @@ Args parse_args(int argc, char** argv) {
 
 const char* usage_text() {
     return "offroad-recomp [--game <offroad.zip|folder>] [--snes <file>] [--edition arcade|snes] [--data <dir>]\n"
-           "               [--fullscreen|--windowed] [--verify] [--version]\n"
+           "               [--fullscreen|--windowed] [--host [port]] [--join <address>] [--verify] [--version]\n"
            "  --game     your MAME 'offroad' (rev 4) romset (--romset also works)\n"
            "  --snes     your Super Off Road (USA) SNES cartridge dump (.sfc, .smc, or a zip of one)\n"
            "  --edition  start in the arcade (the default) or the SNES version\n"
            "  --data     folder for settings, saves, logs and caches (RecompLauncher passes {data})\n"
+           "  --host     host an online game for a friend to join (port 47800 unless given)\n"
+           "  --join     join a friend's online game at an address (host or host:port)\n"
            "  --verify   check the romset, write romset-report.txt to the data folder, and exit\n";
 }
 

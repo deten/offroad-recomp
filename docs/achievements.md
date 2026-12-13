@@ -70,4 +70,4 @@ Sent when it changes, for example: "On the title screen", "In the Speed Shop", "
 
 ## Casual
 
-Unlocks become Casual for the rest of the session after a save state is loaded, rewind is used, or the game speed is anything but 100%. Display options, run-ahead and Original View don't affect it.
+Unlocks become Casual for the rest of the session after a save state is loaded, rewind is used, online play starts, or the game speed is anything but 100%. Display options, run-ahead and Original View don't affect it.

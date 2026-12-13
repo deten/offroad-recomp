@@ -11,6 +11,8 @@ struct Args {
     std::optional<std::string> edition;  // --edition arcade|snes: which version to start in
     std::optional<std::string> data_dir; // --data <dir>
     std::optional<bool> fullscreen;      // --fullscreen / --windowed
+    std::optional<int> host_port;        // --host [port]: host an online game (0: the saved port)
+    std::optional<std::string> join;     // --join <address[:port]>: join one
     bool verify_only = false;            // --verify: check the romset, write a report, exit
     bool help = false;
     bool version = false;                // --version: print the version and exit

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <thread>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -48,6 +49,7 @@
 #include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
 #include "core/paths.h"
+#include "net/netplay.h"
 #include "present/hd_pack.h"
 #include "present/image_ops.h"
 #include "input/step_repeat.h"
@@ -2475,6 +2477,350 @@ static bool hd_pack_check(const Romset& r) {
     return ok && replaced > 0;
 }
 
+// --- Netplay -----------------------------------------------------------------------------
+
+// A toy machine for netplay tests: its RAM is churned by every control, so any difference
+// in what it was given shows in the hash, and it makes 100 samples of sound a frame.
+class ToyMachine final : public Machine {
+public:
+    explicit ToyMachine(std::uint64_t seed) { ram_.fill(seed); }
+    const char* name() const override { return "toy"; }
+    void run_frame(const MachineInputs& in) override {
+        std::uint64_t x = ram_[frame_ % ram_.size()] ^ frame_;
+        for (int p = 0; p < 3; ++p) {
+            std::uint32_t bits;
+            std::memcpy(&bits, &in.player[p].dial_counts, 4);
+            x = x * 6364136223846793005ull + bits + in.player[p].pedal * 3u + (in.player[p].nitro ? 7u : 0u) +
+                (in.coin[p] ? 11u : 0u) + std::uint64_t(in.player[p].steer + 2) * 13u + std::uint64_t(p);
+        }
+        for (auto& r : ram_) r = (r ^ x) * 1099511628211ull + 1;
+        if (std::int64_t(frame_) == glitch_at) ram_[0] ^= 1;  // a game that drifts
+        ++frame_;
+        for (int i = 0; i < 100; ++i) audio_.push_back(float(frame_));
+    }
+    const FrameBuffer& frame() const override { return fb_; }
+    std::uint64_t frame_number() const override { return frame_; }
+    void drain_audio(std::vector<float>& out) override {
+        out.insert(out.end(), audio_.begin(), audio_.end());
+        audio_.clear();
+    }
+    bool save_state(std::vector<std::uint8_t>& out) override {
+        out.resize(sizeof ram_ + sizeof frame_);
+        std::memcpy(out.data(), ram_.data(), sizeof ram_);
+        std::memcpy(out.data() + sizeof ram_, &frame_, sizeof frame_);
+        return true;
+    }
+    bool load_state(const std::uint8_t* d, std::size_t n) override {
+        if (n != sizeof ram_ + sizeof frame_) return false;
+        std::memcpy(ram_.data(), d, sizeof ram_);
+        std::memcpy(&frame_, d + sizeof ram_, sizeof frame_);
+        return true;
+    }
+    std::int64_t glitch_at = -1;
+    std::uint64_t sync_hash() const override {
+        std::uint64_t h = 0;
+        for (auto r : ram_) h = h * 31 + r;
+        return h;
+    }
+
+private:
+    std::array<std::uint64_t, 64> ram_{};
+    std::uint64_t frame_ = 0;
+    std::vector<float> audio_;
+    FrameBuffer fb_;
+};
+
+// A network between two links: each packet takes `delay` ms plus up to `jitter`, and may be
+// lost, sent twice, or overtaken by later ones.
+struct TestWire {
+    struct Packet {
+        std::uint64_t at;
+        std::vector<std::uint8_t> data;
+    };
+    std::vector<Packet> to[2];
+    std::uint64_t now = 0;
+    std::uint32_t rng = 12345;
+    int delay_ms = 40, jitter_ms = 30, loss_pct = 5, dup_pct = 2;
+    std::uint32_t next() { return rng = rng * 1664525u + 1013904223u; }
+    void put(int side, const std::vector<std::uint8_t>& p) {
+        if (int(next() % 100) < loss_pct) return;
+        const int copies = int(next() % 100) < dup_pct ? 2 : 1;
+        for (int c = 0; c < copies; ++c)
+            to[side].push_back({now + std::uint64_t(delay_ms + int(next() % std::uint32_t(jitter_ms + 1))) * 1'000'000ull, p});
+    }
+    bool take(int side, std::vector<std::uint8_t>& p) {
+        auto& q = to[side];
+        auto it = std::min_element(q.begin(), q.end(), [](const Packet& a, const Packet& b) { return a.at < b.at; });
+        if (it == q.end() || it->at > now) return false;
+        p = std::move(it->data);
+        q.erase(it);
+        return true;
+    }
+};
+struct TestLink final : net::Link {
+    TestWire& wire;
+    int side;
+    TestLink(TestWire& w, int s) : wire(w), side(s) {}
+    void send(const std::vector<std::uint8_t>& p) override { wire.put(1 - side, p); }
+    bool receive(std::vector<std::uint8_t>& p) override { return wire.take(side, p); }
+};
+
+// Two sides over a bad network, each pressing its own random controls: they must agree on
+// every frame (no desync), roll back when guesses were wrong, keep one frame's sound per
+// frame, and end with the game a plain run of the agreed controls gives.
+static void test_netplay() {
+    for (int net_case = 0; net_case < 3; ++net_case) {
+        TestWire wire;
+        if (net_case == 1) { wire.delay_ms = 5; wire.jitter_ms = 0; wire.loss_pct = 0; wire.dup_pct = 0; }
+        if (net_case == 2) { wire.delay_ms = 90; wire.jitter_ms = 60; wire.loss_pct = 15; wire.dup_pct = 5; }
+        ToyMachine host_m(1), guest_m(2);  // the guest's own game differs until the host's arrives
+        std::vector<std::uint8_t> start;
+        host_m.save_state(start);
+        TestLink host_link(wire, 0), guest_link(wire, 1);
+        net::Session host(host_m, host_link, true, 77, 2), guest(guest_m, guest_link, false, 77, 2);
+        std::vector<std::array<net::SeatInput, 2>> agreed;
+        std::vector<float> host_audio, guest_audio;
+        std::uint32_t rng = 99;
+        auto rnd = [&] { return rng = rng * 1103515245u + 12345u; };
+        auto random_input = [&] {
+            net::SeatInput in;
+            in.player.dial_counts = float(int(rnd() >> 24) % 13 - 6);
+            in.player.pedal = std::uint8_t(rnd() >> 24);
+            in.player.nitro = (rnd() >> 28) == 0;
+            in.coin = (rnd() >> 27) == 0;
+            in.player.steer = std::int8_t(int(rnd() >> 30) - 1);
+            return in;
+        };
+        net::SeatInput held[2] = {random_input(), random_input()};
+        // As the app runs it: the screen at 60 Hz, the game at 65.956 Hz (one or two frames a
+        // tick), and the guest's clock 0.5% fast, as two computers' clocks differ.
+        int ticks = 0;
+        double due[2] = {0, 0};
+        std::uint64_t tried[2] = {0, 0}, running_since = 0;
+        for (; ticks < 6000 && (host.frame() < 1500 || guest.frame() < 1500); ++ticks) {
+            wire.now += 16'666'667;
+            host.poll(wire.now);
+            guest.poll(wire.now);
+            // Controls change now and then, as a player's do.
+            for (auto& h : held)
+                if (rnd() % 8 == 0) h = random_input();
+            if (host.running() && guest.running() && running_since == 0) running_since = wire.now;
+            for (int side = 0; side < 2; ++side) {
+                net::Session& s = side == 0 ? host : guest;
+                if (!s.running()) continue;
+                due[side] += 16'666'667.0 * (side == 1 ? 1.005 : 1.0);
+                while (due[side] >= 15'161'500.0) {
+                    due[side] -= 15'161'500.0;
+                    ++tried[side];
+                    s.step(held[side], wire.now);
+                }
+            }
+            while (agreed.size() < std::min(host.confirmed(), guest.confirmed())) {
+                const std::uint32_t f = std::uint32_t(agreed.size());
+                CHECK(host.input_used(f, 0) == guest.input_used(f, 0));
+                CHECK(host.input_used(f, 1) == guest.input_used(f, 1));
+                agreed.push_back({host.input_used(f, 0), host.input_used(f, 1)});
+            }
+            host.take_audio(host_audio);
+            guest.take_audio(guest_audio);
+        }
+        CHECK(host.running() && guest.running());
+        if (!host.running() || !guest.running())
+            std::printf("netplay case %d: host %s, guest %s\n", net_case, host.reason().c_str(), guest.reason().c_str());
+        CHECK(host.frame() >= 1500 && guest.frame() >= 1500);
+        // Few frames lost to waiting: for the network, and to stay in step with the fast clock.
+        const double kept = double(host.frame() + guest.frame()) / double(tried[0] + tried[1]);
+        CHECK(kept > 0.97);
+        std::printf("netplay case %d: %.1f%% of frames played on time (%llu + %llu waits)\n", net_case, kept * 100.0,
+                    static_cast<unsigned long long>(host.waits()), static_cast<unsigned long long>(guest.waits()));
+        CHECK(host.hashes_checked() >= 20 && guest.hashes_checked() >= 20);
+        if (net_case != 1) CHECK(host.rollbacks() > 0 && guest.rollbacks() > 0);
+        // Sound: exactly one frame's worth for each frame played, none from replays.
+        CHECK(host_audio.size() == std::size_t(host.frame()) * 100);
+        CHECK(guest_audio.size() == std::size_t(guest.frame()) * 100);
+        // A plain run of the agreed controls from the host's start gives the same game.
+        ToyMachine ref(0);
+        CHECK(ref.load_state(start.data(), start.size()));
+        CHECK(agreed.size() > 1000);
+        for (std::uint32_t f = 0; f < agreed.size(); ++f) {
+            MachineInputs in;
+            for (int s = 0; s < 2; ++s) {
+                in.player[s] = agreed[f][std::size_t(s)].player;
+                in.coin[s] = agreed[f][std::size_t(s)].coin;
+            }
+            ref.run_frame(in);
+        }
+        const std::uint32_t last = std::uint32_t(agreed.size()) - 1;
+        CHECK(host.frame_hash(last) == ref.sync_hash());
+        CHECK(guest.frame_hash(last) == ref.sync_hash());
+        std::printf("netplay case %d: %u frames agreed in %d ticks, %llu + %llu rollbacks, ping %d ms\n", net_case,
+                    unsigned(agreed.size()), ticks, static_cast<unsigned long long>(host.rollbacks()),
+                    static_cast<unsigned long long>(guest.rollbacks()), host.ping_ms());
+    }
+    // Starting up over a very lossy link, many times: every packet of the start may be lost.
+    {
+        int started = 0;
+        for (std::uint32_t seed = 1; seed <= 20; ++seed) {
+            TestWire wire;
+            wire.rng = seed * 7919u;
+            wire.loss_pct = 30;
+            ToyMachine a(1), b(2);
+            TestLink la(wire, 0), lb(wire, 1);
+            net::Session host(a, la, true, 4, 2), guest(b, lb, false, 4, 2);
+            for (int t = 0; t < 1500 && (host.frame() < 200 || guest.frame() < 200); ++t) {
+                wire.now += 16'666'667;
+                host.poll(wire.now);
+                guest.poll(wire.now);
+                host.step({}, wire.now);
+                guest.step({}, wire.now);
+            }
+            if (host.frame() >= 200 && guest.frame() >= 200) ++started;
+            else std::printf("netplay lossy start %u: host %d %u (%s), guest %d %u (%s)\n", seed, int(host.state()),
+                             host.frame(), host.reason().c_str(), int(guest.state()), guest.frame(), guest.reason().c_str());
+        }
+        CHECK(started == 20);
+    }
+    // Over real sockets on this computer (127.0.0.1 only).
+    {
+        net::UdpLink hl, gl;
+        std::string err;
+        CHECK(hl.host(0, err, true));
+        const std::uint16_t port = hl.port();
+        CHECK(port != 0);
+        CHECK(gl.join("127.0.0.1:" + std::to_string(port), 1, err, true));
+        ToyMachine a(1), b(2);
+        net::Session host(a, hl, true, 3, 2), guest(b, gl, false, 3, 2);
+        std::uint64_t now = 1;
+        for (int t = 0; t < 3000 && (host.frame() < 300 || guest.frame() < 300); ++t) {
+            now += 1'000'000;
+            host.poll(now);
+            guest.poll(now);
+            net::SeatInput in;
+            in.player.pedal = std::uint8_t(t);
+            host.step(in, now);
+            guest.step(in, now);
+            if (t % 50 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(host.running() && guest.running());
+        CHECK(host.frame() >= 300 && guest.frame() >= 300);
+        CHECK(gl.peer().text() == "127.0.0.1:" + std::to_string(port));
+        std::printf("netplay over 127.0.0.1:%u: %llu + %llu frames\n", unsigned(port),
+                    static_cast<unsigned long long>(host.frame()), static_cast<unsigned long long>(guest.frame()));
+    }
+    // A game that drifts on one side is caught.
+    {
+        TestWire wire;
+        ToyMachine a(1), b(2);
+        b.glitch_at = 500;
+        TestLink la(wire, 0), lb(wire, 1);
+        net::Session host(a, la, true, 5, 2), guest(b, lb, false, 5, 2);
+        for (int t = 0; t < 2000; ++t) {
+            wire.now += 15'160'000;
+            host.poll(wire.now);
+            guest.poll(wire.now);
+            host.step({}, wire.now);
+            guest.step({}, wire.now);
+            if (host.state() == net::SessionState::Desynced || guest.state() == net::SessionState::Desynced) break;
+        }
+        CHECK(host.state() == net::SessionState::Desynced || guest.state() == net::SessionState::Desynced);
+        std::printf("netplay drift: %s\n", (host.state() == net::SessionState::Desynced ? host : guest).reason().c_str());
+    }
+    // Another game: refused.
+    {
+        TestWire wire;
+        ToyMachine a(1), b(2);
+        TestLink la(wire, 0), lb(wire, 1);
+        net::Session host(a, la, true, 1, 2), guest(b, lb, false, 2, 2);
+        for (int t = 0; t < 200 && guest.state() != net::SessionState::Ended; ++t) {
+            wire.now += 15'000'000;
+            host.poll(wire.now);
+            guest.poll(wire.now);
+        }
+        CHECK(guest.state() == net::SessionState::Ended);
+        CHECK(host.state() == net::SessionState::Connecting);
+    }
+}
+
+// Netplay with a real game: two machines from the same files, the guest's started on its
+// own and then given the host's, over a bad network, both players coining up and racing
+// with changing controls. Both must agree throughout and match a plain run.
+template <class Make>
+static bool netplay_machine_check(const char* label, Make make, int warmup) {
+    TestWire wire;
+    auto host_m = make();
+    auto guest_m = make();
+    auto ref = make();
+    std::vector<float> discard;
+    for (int f = 0; f < warmup; ++f) {  // the host is further on: the guest must take its game
+        host_m->run_frame(scripted_input(f));
+        host_m->drain_audio(discard);
+    }
+    std::vector<std::uint8_t> start;
+    host_m->save_state(start);
+    TestLink hl(wire, 0), gl(wire, 1);
+    net::Session host(*host_m, hl, true, 9, 2), guest(*guest_m, gl, false, 9, 2);
+    std::vector<std::array<net::SeatInput, 2>> agreed;
+    std::uint32_t rng = 7;
+    auto rnd = [&] { return rng = rng * 1103515245u + 12345u; };
+    auto controls = [&](int seat, std::uint32_t f) {
+        net::SeatInput in;
+        in.coin = (f % 400) < 6 && f < 900 + std::uint32_t(seat) * 50;  // coins early on
+        in.player.nitro = (f >= 500 && f < 506) || (f % 300 == 7);          // start, then nitros
+        in.player.pedal = f > 700 ? 255 : 0;
+        in.player.dial_counts = float(int(rnd() >> 29) - 4);
+        in.player.steer = std::int8_t(int(rnd() >> 30) % 3 - 1);
+        return in;
+    };
+    net::SeatInput held[2];
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int t = 0; t < 4000 && (host.frame() < 2400 || guest.frame() < 2400); ++t) {
+        wire.now += 15'160'000;
+        host.poll(wire.now);
+        guest.poll(wire.now);
+        if (rnd() % 6 == 0) held[0] = controls(0, host.frame());
+        if (rnd() % 6 == 0) held[1] = controls(1, guest.frame());
+        host.step(held[0], wire.now);
+        guest.step(held[1], wire.now);
+        while (agreed.size() < std::min(host.confirmed(), guest.confirmed())) {
+            const std::uint32_t f = std::uint32_t(agreed.size());
+            agreed.push_back({host.input_used(f, 0), host.input_used(f, 1)});
+            if (!(guest.input_used(f, 0) == agreed.back()[0]) || !(guest.input_used(f, 1) == agreed.back()[1])) {
+                std::printf("Netplay check (%s): the sides played frame %u differently\n", label, f);
+                return false;
+            }
+        }
+    }
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    if (!host.running() || !guest.running()) {
+        std::printf("Netplay check (%s): host %s, guest %s\n", label, host.reason().c_str(), guest.reason().c_str());
+        return false;
+    }
+    ref->load_state(start.data(), start.size());
+    for (const auto& a : agreed) {
+        MachineInputs in;
+        for (int s = 0; s < 2; ++s) {
+            in.player[s] = a[std::size_t(s)].player;
+            in.coin[s] = a[std::size_t(s)].coin;
+        }
+        ref->run_frame(in);
+        ref->drain_audio(discard);
+    }
+    const std::uint32_t last = std::uint32_t(agreed.size()) - 1;
+    const bool same = host.frame_hash(last) == ref->sync_hash() && guest.frame_hash(last) == ref->sync_hash();
+    std::printf("Netplay check (%s, two machines, 40-70 ms and 5%% loss): %u frames agreed, %llu + %llu rollbacks, "
+                "%llu + %llu hashes compared, %llu + %llu waits, frames %u %u, %.1f s: %s\n",
+                label, unsigned(agreed.size()), static_cast<unsigned long long>(host.rollbacks()),
+                static_cast<unsigned long long>(guest.rollbacks()), static_cast<unsigned long long>(host.hashes_checked()),
+                static_cast<unsigned long long>(guest.hashes_checked()), static_cast<unsigned long long>(host.waits()),
+                static_cast<unsigned long long>(guest.waits()), host.frame(), guest.frame(), secs,
+                same ? "identical to a plain run" : "DIFFERENT");
+    return same && host.hashes_checked() >= 30;
+}
+
+static bool netplay_romset_check(const Romset& r) {
+    return netplay_machine_check("arcade", [&] { return std::make_unique<leland::OffroadMachine>(r); }, 600);
+}
+
 static void test_leland_save_state() {
     leland::OffroadMachine m(Romset::blank());
     CHECK(save_state_check(m, 30, 30));
@@ -2881,10 +3227,16 @@ int main(int argc, char** argv) {
         return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), true);
     if (argc == 3 && std::string(argv[1]) == "--w65816-tests")
         return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), false);
-    if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--snes")
-        return snes_dump_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))),
-                               argc == 4 ? std::filesystem::path(std::u8string(argv[3], argv[3] + std::strlen(argv[3])))
-                                         : std::filesystem::path());
+    if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--snes") {
+        const std::filesystem::path file(std::u8string(argv[2], argv[2] + std::strlen(argv[2])));
+        const int rc = snes_dump_check(file, argc == 4 ? std::filesystem::path(std::u8string(argv[3], argv[3] + std::strlen(argv[3])))
+                                                       : std::filesystem::path());
+        if (rc != 0) return rc;
+        snes::Cartridge c;
+        std::string err;
+        if (!snes::load_cart(file, &c, &err)) return 1;
+        return netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600) ? 0 : 1;
+    }
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;
         auto rep = load_romset(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), &r);
@@ -2898,7 +3250,8 @@ int main(int argc, char** argv) {
         const bool ev_ok = game_events_check(r);
         const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
         const bool hd_ok = hd_pack_check(r);
-        return ok && rc_ok && ev_ok && lookup_ok && hd_ok ? 0 : 1;
+        const bool net_ok = netplay_romset_check(r);
+        return ok && rc_ok && ev_ok && lookup_ok && hd_ok && net_ok ? 0 : 1;
     }
     test_sha1();
     test_crc32();
@@ -2943,6 +3296,7 @@ int main(int argc, char** argv) {
     test_leland_save_state();
     test_rewind_buffer();
     test_menu_jump();
+    test_netplay();
     test_game_watcher();
     test_snes_watcher();
     test_leland_recompiled_blank();

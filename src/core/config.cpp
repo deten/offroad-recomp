@@ -151,6 +151,9 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     }
     if (auto v = get("enhanced.border")) s->enhanced.blur_border = *v == "blurred";
     if (auto v = get("enhanced.hd_pack")) s->hd_pack = *v;
+    if (auto v = get("online.port")) s->net_port = std::clamp(int(parse_double(*v, s->net_port, 1024, 65535)), 1024, 65535);
+    if (auto v = get("online.address")) s->net_address = *v;
+    if (auto v = get("online.delay")) s->net_delay = std::clamp(int(parse_double(*v, s->net_delay, 0, 6)), 0, 6);
     if (auto v = get("speed_percent")) s->speed_percent = parse_double(*v, s->speed_percent, 10.0, 400.0);
     if (auto v = get("show_hud")) s->show_hud = parse_bool(*v, s->show_hud);
     if (auto v = get("enhanced.scale")) s->enhanced.scale = parse_scale(*v, s->enhanced.scale);
@@ -248,6 +251,9 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "# black or blurred: what fills the bars beside the picture.\n"
           << "enhanced.border = " << (s.enhanced.blur_border ? "blurred" : "black") << "\n"
           << "enhanced.hd_pack = " << s.hd_pack << "\n"
+          << "online.port = " << s.net_port << "\n"
+          << "online.address = " << s.net_address << "\n"
+          << "online.delay = " << s.net_delay << "\n"
           << "\n# Sound\n"
           << "# 0 to 100.\n"
           << "audio.volume = " << s.volume << "\n"

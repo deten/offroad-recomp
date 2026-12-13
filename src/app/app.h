@@ -22,6 +22,7 @@
 #include "machine/machine.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/snes/snes_ram.h"
+#include "net/netplay.h"
 #include "present/presenter.h"
 #include "recomp/runtime.h"
 #include "recomp/w65816_runtime.h"
@@ -82,7 +83,7 @@ private:
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
@@ -90,6 +91,7 @@ private:
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
                       GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles,
+                      ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
@@ -134,7 +136,25 @@ private:
         int frames = 0;    // since then
     };
     MenuSeek menu_seek_[3];
-    void menu_vertical(MachineInputs& in);
+    // seat: only that seat, steered by the first player's controls (online play); -1 all.
+    void menu_vertical(MachineInputs& in, int seat = -1);
+
+    // Online play (rollback netplay, src/net). While a session is up the game can't pause,
+    // rewind, run ahead, load states or change speed or version.
+    std::unique_ptr<net::UdpLink> net_link_;
+    std::unique_ptr<net::Session> net_;
+    bool net_host_ = false;
+    std::uint64_t net_running_ns_ = 0;  // when the session started running
+    std::uint64_t net_started_ns_ = 0;  // when it was opened
+    net::SessionState net_seen_ = net::SessionState::Connecting;
+    std::vector<std::uint8_t> net_resume_;  // a guest's own game from before it joined
+    bool editing_address_ = false;          // typing the address to join
+    std::uint32_t net_game_id() const;
+    void net_start(bool host, int port = 0);
+    void net_update(std::uint64_t now_ns);
+    std::string net_status() const;
+    bool online() const { return net_ != nullptr; }
+    void handle_address_typing(const SDL_Event& e);
     snes::Watcher snes_watcher_;
     std::vector<GameEvent> events_;
     std::array<Uint64, 3> last_knock_{};  // last wall or bump rumble, per player (SDL ticks)

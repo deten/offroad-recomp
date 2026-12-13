@@ -458,7 +458,7 @@ How it works:
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
-| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a), slang shaders, mods, netplay, optional RetroAchievements |
+| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a), online play (done, 8b), slang shaders, mods, optional RetroAchievements |
 
 ---
 
@@ -574,6 +574,7 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
 
 ### 15.1 Stages
 1. **8a** HD tile packs for the arcade background.
+2. **8b** Online play: rollback netplay for two, for both versions.
 
 ### 15.2 Progress
 - **8a: HD tile packs.** The board's background is a ROM tilemap: 4,096 8x8 tiles of 3-bit colour, in 8 palette groups, scrolled as a whole. A CPU-drawn foreground layer (VRAM) sits on top. Each pixel's 10-bit pen holds both: background in d0-d5, foreground in d6-d9. The palette decides what shows, and a pen with any foreground bits shows the foreground.
@@ -581,6 +582,15 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
   - The presenter composes the frame N times larger. It enlarges the original pixels, then puts the pack's tile over every pixel whose pen has no foreground bits. With colour settings changed, the HD picture goes through a 6-bit-a-channel table. The CRT look keeps the original picture.
   - Packs are folders of PNG files in `{data}/hd-packs`, at one scale from 2x to 8x, loaded with SDL's own PNG reader. Options, Display has the pack choice and a tile dump. The dump writes each tile in each set of colours once, at 1x, under the name a pack uses. The headless tool dumps too, with `OFFROAD_HD_DUMP`. A guide for makers is in [docs/hd-packs.md](hd-packs.md).
   - How it was checked. `offroad_tests --romset` dumps a 2,400-frame run of coin, start and racing (156 tiles), then loads the dump as a 1x pack and, enlarged by whole pixels, as a 3x pack. On 65 frames, both give back the original picture exactly. A pack of solid tiles changes all 505,711 background pixels in those frames and no foreground pixel. A state loaded 100 frames after it was saved brings back its tile layout exactly. In the app, a 4x test pack built from a full game's 677 dumped tiles drew a race with bevelled background tiles and the foreground untouched, at 65.9 frames a second.
+
+- **8b: Online play.** Rollback netplay, written against the generic machine interface, so the arcade and SNES versions share it (`src/net`).
+  - Transport: UDP, IPv6 with IPv4 mapped where the system allows (`udp.cpp`, Winsock and POSIX). The host takes its guest from the first packet; after that, packets from anyone else are dropped. Every packet starts with `ORNP` and a protocol number.
+  - Start: the guest says HELLO with a game id (edition and revision). The host saves its whole machine, packs it with miniz and sends it in 1 KB chunks, 32 in flight, resent when acknowledgements stop. The guest loads it and both run from the same state. Each lost step of this is repeated on its own timer.
+  - Running: the host is seat 0, the guest seat 1. A press is applied `delay` frames later (2 unless the host picks 0 to 6). Each INPUT packet carries the sender's frame, its view of the other's frame, an ack, the newest fingerprint, and every unacknowledged frame of controls (up to 64), so lost packets need no resend. Unknown controls are guessed as the last known, with no coin. The machine is saved before every frame (12 kept); when real controls differ from the guess, it goes back and replays, without sound. It runs at most 10 frames ahead of the other's known controls.
+  - Checks: an FNV-1a hash of game RAM (both Z80s' for the arcade, work RAM for the SNES) every 60 frames, once both sides' controls for the frame are confirmed. A difference ends the session as out of step.
+  - Time sync: each side compares how far ahead it sees itself with how far ahead the other says it is; the side further ahead skips one frame, at most one in 20.
+  - App: Options, Online Play has Host, the address to join (typed or pasted), input delay and Leave; `--host [port]` and `--join <address>` start a session at once. During a session the game runs behind the menu; save states, rewind, run-ahead, speed, edition and revision changes are off; achievements turn Casual; the guest doesn't save battery RAM or EEPROM and gets its own game back on leaving. A user guide is [docs/online-play.md](online-play.md).
+  - How it was checked. Unit tests run two sessions in one process over a simulated network that delays, reorders, duplicates and drops packets (5 ms, 40-70 ms and 90-150 ms with 15% loss), at 60 Hz screen ticks with the guest's clock 0.5% fast. 1,500 frames each time: the controls both sides played agree on every frame, a plain run of those controls reaches the same RAM, sound is one frame's worth per frame, and over 99.5% of frames play on time. Twenty starts over a link losing 30% of packets all connect. A game made to drift by one bit is caught at the next check. Two sessions also run over real sockets on 127.0.0.1. `offroad_tests --romset` and `--snes` do the same with two real machines for 2,400 frames, coins, starts and racing: identical to a plain run for both versions. In the app, two copies on one PC connected in 1.6 s, coined up both seats, showed the same screens, and ran at 65 frames a second.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

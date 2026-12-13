@@ -102,6 +102,9 @@ public:
     // changes nothing, when the data isn't a state of this machine and build.
     virtual bool save_state(std::vector<std::uint8_t>& /*out*/) { return false; }
     virtual bool load_state(const std::uint8_t* /*data*/, std::size_t /*size*/) { return false; }
+    // A hash of the game's working RAM, for netplay to check both sides hold the same game.
+    // RAM only: sound filters and the like may round differently between compilers.
+    virtual std::uint64_t sync_hash() const { return 0; }
 };
 
 } // namespace offroad

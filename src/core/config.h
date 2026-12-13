@@ -98,6 +98,12 @@ struct Settings {
     // HD tile pack: a folder in {data}/hd-packs ("" = none). Drawn in the enhanced view only.
     std::string hd_pack;
 
+    // Online play: the port to host on, the address last joined, and the input delay a host
+    // asks for (frames before a press takes effect, which hides the network's lag).
+    int net_port = 47800;
+    std::string net_address;
+    int net_delay = 2;
+
     // Run the game's code recompiled to native code (compiled on this machine at start),
     // or on the interpreter only. Same game either way; only the speed differs.
     bool recompile = true;

@@ -64,6 +64,10 @@ constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 App::App() = default;
 
 App::~App() {
+    if (net_) {
+        net_->leave();
+        if (!net_host_ && !net_resume_.empty()) machine_->load_state(net_resume_.data(), net_resume_.size());
+    }
     ach_.stop();
     stop_recompile();
     save_codemap();
@@ -144,6 +148,13 @@ int App::run(int argc, char** argv) {
     if (args_.edition && *args_.edition == "snes" && snes_) set_edition(Edition::Snes);
     else if (arcade_) set_edition(Edition::Arcade);
     else if (snes_) set_edition(Edition::Snes);
+    // --host / --join: straight into online play.
+    if (args_.join) {
+        settings_.net_address = *args_.join;
+        net_start(false);
+    } else if (args_.host_port) {
+        net_start(true, *args_.host_port);
+    }
 
     last_ns_ = stats_start_ns_ = SDL_GetTicksNS();
     while (running_) tick();
@@ -219,7 +230,8 @@ void App::open_audio_output() {
 void App::pump_audio() {
     if (!machine_) return;
     audio_buf_.clear();
-    machine_->drain_audio(audio_buf_);
+    if (net_ && net_->running()) net_->take_audio(audio_buf_);  // replays make no sound
+    else machine_->drain_audio(audio_buf_);
     if (!audio_ || audio_buf_.empty()) return;
 
     const float v = float(settings_.volume) / 100.0f;
@@ -394,6 +406,7 @@ void App::set_edition(Edition e) {
 }
 
 void App::toggle_edition() {
+    if (online()) { show_toast("Leave online play to switch versions"); return; }
     const Edition other = edition_ == Edition::Arcade ? Edition::Snes : Edition::Arcade;
     const bool have = other == Edition::Snes ? snes_ != nullptr : arcade_ != nullptr;
     if (have) {
@@ -599,6 +612,7 @@ void App::handle(Action a) {
             save();
             break;
         case Action::CycleSpeed: {
+            if (online()) { show_toast("Not during online play"); break; }
             const double s = settings_.speed_percent;
             settings_.speed_percent = s == 100.0 ? k60HzLockPercent : (s > 60.0 && s < 100.0) ? 50.0 : 100.0;
             clock_.set_speed_percent(effective_speed());
@@ -687,6 +701,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::ToControls, {"Controls"}});
         v.push_back({Item::ToPlayers, {"Players"}});
         v.push_back({Item::ToGameplay, {"Gameplay"}});
+        v.push_back({Item::ToOnline, {"Online Play"}});
         v.push_back({Item::ToHowTo, {"How to Play"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Display) {
@@ -792,6 +807,33 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Online) {
+        auto info = [&](const std::string& text) {
+            MenuLine l{text};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        };
+        if (!net_) {
+            info("Race a friend over the internet or a home network.");
+            info("One hosts; the other joins with the host's address.");
+            v.push_back({Item::NetHost, {"Host a Game", "Port " + std::to_string(settings_.net_port)}});
+            std::string addr = settings_.net_address.empty() ? std::string("(type it)") : settings_.net_address;
+            if (editing_address_) addr = settings_.net_address + "_";
+            v.push_back({Item::NetAddress, {editing_address_ ? "Address (Enter: done)" : "Address to Join", addr}});
+            v.push_back({Item::NetJoin, {"Join", "", false, !settings_.net_address.empty()}});
+            v.push_back({Item::NetDelay, {"Input Delay (host)", std::to_string(settings_.net_delay) + (settings_.net_delay == 1 ? " frame" : " frames"), true}});
+        } else {
+            info(net_status());
+            if (net_->state() == net::SessionState::Connecting && net_host_) {
+                const auto addrs = net::local_addresses();
+                std::string list;
+                for (const auto& a : addrs) list += (list.empty() ? "" : ", ") + a;
+                if (!list.empty()) info("Your address here: " + list);
+                info("Over the internet, forward UDP port " + std::to_string(settings_.net_port) + " to this computer.");
+            }
+            v.push_back({Item::NetLeave, {"Leave"}});
+        }
+        v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::HowTo) {
         // The controls for the device used last: the keyboard, or that controller's buttons.
         const auto b = input_.button_names();
@@ -871,10 +913,14 @@ void App::menu_back() {
         menu_sel_ = page_ == Page::Keys ? 4 : 5;  // back on the entry just left, in Controls
         page_ = Page::Controls;
     } else if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
-               page_ == Page::Gameplay || page_ == Page::HowTo) {
+               page_ == Page::Gameplay || page_ == Page::Online || page_ == Page::HowTo) {
         // Back on the Options page, with the page just left selected.
+        if (editing_address_) {
+            editing_address_ = false;
+            SDL_StopTextInput(window_);
+        }
         menu_sel_ = page_ == Page::Display ? 0 : page_ == Page::Sound ? 1 : page_ == Page::Controls ? 2
-                  : page_ == Page::Players ? 3 : page_ == Page::Gameplay ? 4 : 5;
+                  : page_ == Page::Players ? 3 : page_ == Page::Gameplay ? 4 : page_ == Page::Online ? 5 : 6;
         page_ = Page::Options;
     } else if (page_ == Page::Options && !options_from_title_) {
         page_ = Page::Pause;
@@ -914,6 +960,29 @@ void App::menu_activate(int dir) {
         case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
         case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
         case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; } return;
+        case Item::ToOnline:
+            if (dir == 0) {
+                page_ = Page::Online;
+                menu_sel_ = -1;
+                menu_move(1);  // past the lines to read
+            }
+            return;
+        case Item::NetHost: if (dir == 0) net_start(true); return;
+        case Item::NetJoin: if (dir == 0) net_start(false); return;
+        case Item::NetLeave:
+            if (dir == 0 && net_) net_->leave();
+            return;
+        case Item::NetAddress:
+            if (dir == 0) {
+                editing_address_ = !editing_address_;
+                if (editing_address_) SDL_StartTextInput(window_);
+                else {
+                    SDL_StopTextInput(window_);
+                    save();
+                }
+            }
+            return;
+        case Item::NetDelay: settings_.net_delay = std::clamp(settings_.net_delay + step, 0, 6); break;
         case Item::ToHowTo:
             if (dir == 0) {
                 howto_from_ = page_;
@@ -976,6 +1045,7 @@ void App::menu_activate(int dir) {
         case Item::Vsync: handle(Action::ToggleVsync); return;
         case Item::Fullscreen: handle(Action::ToggleFullscreen); return;
         case Item::Speed: {
+            if (online()) { show_toast("Not during online play"); return; }
             static const double speeds[] = {100.0, k60HzLockPercent, 50.0};
             const double s = settings_.speed_percent;
             const int i = s == 100.0 ? 0 : (s > 60.0 && s < 100.0) ? 1 : 2;
@@ -1047,6 +1117,7 @@ void App::menu_activate(int dir) {
         case Item::RunAhead: settings_.run_ahead = cycle(settings_.run_ahead, 3); break;
         case Item::Recompile: set_recompile(!settings_.recompile); break;
         case Item::GameVersion: {
+            if (online()) { show_toast("Leave online play to change revision"); return; }
             if (!report_) break;
             const auto& av = report_->available;
             if (av.size() < 2) break;
@@ -1109,16 +1180,20 @@ void App::watch_game() {
 // and up or down a column in the Speed Shop. Steps go one at a time, each sent only once the
 // cursor has moved for the last: the game reads the spinner partway through a frame, so
 // counts sent while it is about to arrive would carry it a place too far.
-void App::menu_vertical(MachineInputs& in) {
+void App::menu_vertical(MachineInputs& in, int seat) {
     leland::OffroadMachine* arcade = arcade_playing();
     for (int p = 0; p < 3; ++p) {
         MenuSeek& s = menu_seek_[p];
+        if (seat >= 0 && p != seat) {
+            s.active = false;
+            continue;
+        }
         if (!arcade || !input_.menu_steering()) {
             s.active = false;
             continue;
         }
         const std::uint8_t* ram = arcade->master_ram();
-        if (const int v = input_.menu_vertical(p)) {
+        if (const int v = input_.menu_vertical(seat >= 0 ? 0 : p)) {
             // A press while walking goes on from where the walk is headed.
             if (auto j = leland::menu_jump(ram, p, v, s.active ? s.jump.target : -1)) {
                 const int sent_at = s.active ? s.sent_at : -1, frames = s.frames;
@@ -1138,6 +1213,142 @@ void App::menu_vertical(MachineInputs& in) {
         in.player[p].dial_counts = float(s.jump.dir) * StepRepeat::kCountsPerStep;
         s.sent_at = at;
         s.frames = 0;
+    }
+}
+
+// --- Online play ---------------------------------------------------------------------------
+
+// What both sides must be playing: the version and, for the arcade, the romset revision.
+std::uint32_t App::net_game_id() const {
+    std::string what = snes_playing() ? "snes" : std::string("arcade:") + game_set(romset_.version).id;
+    std::uint32_t h = 2166136261u;
+    for (const char c : what) h = (h ^ std::uint8_t(c)) * 16777619u;
+    return h;
+}
+
+// Hosts (port 0: the saved one) or joins the saved address.
+void App::net_start(bool host, int port) {
+    if (net_ || !machine_) return;
+    if (!host && settings_.net_address.empty()) {
+        show_toast("Type the host's address first");
+        return;
+    }
+    if (editing_address_) {
+        editing_address_ = false;
+        SDL_StopTextInput(window_);
+    }
+    auto link = std::make_unique<net::UdpLink>();
+    std::string error;
+    const std::uint16_t p = std::uint16_t(port > 0 ? port : settings_.net_port);
+    // OFFROAD_NET_LOCAL: two copies on one computer, for checks; nothing outside can connect.
+    const bool local = std::getenv("OFFROAD_NET_LOCAL") != nullptr;
+    const bool ok = host ? link->host(p, error, local)
+                         : link->join(settings_.net_address, std::uint16_t(settings_.net_port), error, local);
+    if (!ok) {
+        show_toast((host ? "Can't host: " : "Can't join: ") + error);
+        SDL_Log("Online: %s", error.c_str());
+        return;
+    }
+    net_resume_.clear();
+    if (!host) machine_->save_state(net_resume_);  // back to this after the session
+    net_host_ = host;
+    net_link_ = std::move(link);
+    net_ = std::make_unique<net::Session>(*machine_, *net_link_, host, net_game_id(), settings_.net_delay);
+    net_seen_ = net::SessionState::Connecting;
+    net_started_ns_ = SDL_GetTicksNS();
+    clock_.set_speed_percent(100.0);
+    ach_.casual("netplay");
+    if (host) SDL_Log("Online: hosting on port %u", unsigned(net_link_->port()));
+    else SDL_Log("Online: joining %s", settings_.net_address.c_str());
+    save();
+    if (page_ == Page::Online) {
+        menu_sel_ = -1;
+        menu_move(1);
+    }
+}
+
+// Network work every tick, and what to do when the session starts or ends.
+void App::net_update(std::uint64_t now_ns) {
+    net_->poll(now_ns);
+    const net::SessionState st = net_->state();
+    if (st == net::SessionState::Syncing && net_seen_ == net::SessionState::Connecting)
+        SDL_Log("Online: connected after %.1f s, sending the game", double(now_ns - net_started_ns_) / 1e9);
+    if (st != net_seen_ && st == net::SessionState::Running) {
+        // Both sides now hold the same game. A guest's is the host's, just loaded.
+        resync_watchers();
+        rewind_.clear();
+        presenter_->submit(machine_->frame());
+        show_toast(net_host_ ? "Player 2 joined: you are player 1"
+                             : "Joined: you are player 2");
+        SDL_Log("Online: running after %.1f s, input delay %d", double(now_ns - net_started_ns_) / 1e9,
+                net_->input_delay());
+        net_running_ns_ = now_ns;
+        if (page_ != Page::Closed) close_menu();
+    }
+    net_seen_ = st;
+    if (st != net::SessionState::Ended && st != net::SessionState::Desynced) return;
+    const double secs = net_running_ns_ ? double(now_ns - net_running_ns_) / 1e9 : 0.0;
+    SDL_Log("Online: ended: %s (%llu frames in %.1f s, %llu rollbacks of %llu frames, %llu waits, %llu checks, ping %d ms)",
+            net_->reason().c_str(), static_cast<unsigned long long>(net_->frame()), secs,
+            static_cast<unsigned long long>(net_->rollbacks()), static_cast<unsigned long long>(net_->rolled_frames()),
+            static_cast<unsigned long long>(net_->waits()), static_cast<unsigned long long>(net_->hashes_checked()),
+            net_->ping_ms());
+    net_running_ns_ = 0;
+    show_toast("Online play ended: " + net_->reason());
+    if (!net_host_ && !net_resume_.empty()) {
+        machine_->load_state(net_resume_.data(), net_resume_.size());  // back to this player's own game
+        resync_watchers();
+        rewind_.clear();
+        presenter_->submit(machine_->frame());
+    }
+    net_resume_.clear();
+    net_.reset();
+    net_link_.reset();
+    clock_.set_speed_percent(effective_speed());
+    if (page_ == Page::Online) {
+        menu_sel_ = -1;
+        menu_move(1);
+    }
+}
+
+std::string App::net_status() const {
+    if (!net_) return "";
+    switch (net_->state()) {
+        case net::SessionState::Connecting:
+            return net_host_ ? "Waiting for a player on port " + std::to_string(net_link_->port()) + "..."
+                             : "Calling " + settings_.net_address + "...";
+        case net::SessionState::Syncing:
+            return net_host_ ? "Sending the game to player 2..." : "Getting the host's game...";
+        case net::SessionState::Running:
+            return "Online as player " + std::to_string(net_->local_seat() + 1) + ", ping " +
+                   std::to_string(net_->ping_ms()) + " ms, delay " + std::to_string(net_->input_delay());
+        default:
+            return net_->reason();
+    }
+}
+
+// Typing the address to join: text, Backspace, paste (Ctrl+V), Enter or Escape to finish.
+void App::handle_address_typing(const SDL_Event& e) {
+    std::string& a = settings_.net_address;
+    auto done = [&] {
+        editing_address_ = false;
+        SDL_StopTextInput(window_);
+        save();
+    };
+    if (e.type == SDL_EVENT_TEXT_INPUT && e.text.text) {
+        for (const char* c = e.text.text; *c; ++c)
+            if (a.size() < 100 && std::uint8_t(*c) > ' ' && std::uint8_t(*c) < 127) a += *c;
+    } else if (e.type == SDL_EVENT_KEY_DOWN) {
+        const SDL_Keycode k = e.key.key;
+        if (k == SDLK_BACKSPACE && !a.empty()) a.pop_back();
+        else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_ESCAPE) done();
+        else if (k == SDLK_V && (e.key.mod & SDL_KMOD_CTRL)) {
+            if (char* clip = SDL_GetClipboardText()) {
+                for (const char* c = clip; *c; ++c)
+                    if (a.size() < 100 && std::uint8_t(*c) > ' ' && std::uint8_t(*c) < 127) a += *c;
+                SDL_free(clip);
+            }
+        }
     }
 }
 
@@ -1266,6 +1477,7 @@ void App::show_toast(std::string msg) {
 }
 
 void App::save_slot(int slot) {
+    if (online()) { show_toast("Not during online play"); return; }
     std::vector<std::uint8_t> state;
     if (!machine_ || !machine_->save_state(state)) { show_toast("Saving is not available"); return; }
     const auto file = slot_path(slot);
@@ -1285,6 +1497,7 @@ void App::save_slot(int slot) {
 }
 
 void App::load_slot(int slot) {
+    if (online()) { show_toast("Not during online play"); return; }
     std::ifstream f(slot_path(slot), std::ios::binary);
     const std::vector<std::uint8_t> state((std::istreambuf_iterator<char>(f)), {});
     if (!machine_ || state.empty()) { show_toast("Slot " + std::to_string(slot) + " is empty"); return; }
@@ -1452,6 +1665,10 @@ void App::tick() {
                  settings_.pause_unfocused && machine_ && page_ == Page::Closed && !ui_script_active())
             open_menu(Page::Pause);
         else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) open_file(path_from_utf8(e.drop.data));
+        if (editing_address_ && (e.type == SDL_EVENT_TEXT_INPUT || e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) {
+            handle_address_typing(e);
+            continue;
+        }
         input_.handle_event(e, &actions);
         if (!ui_script_active()) handle_mouse(e);  // scripted runs: the desk's pointer is not part of the test
     }
@@ -1478,12 +1695,20 @@ void App::tick() {
 
     // Game time: fixed 65.956 Hz steps, independent of how fast we draw.
     const Uint64 now = SDL_GetTicksNS();
-    // The game stands still while a menu is open.
-    const int steps = machine_ && page_ == Page::Closed ? clock_.advance(std::int64_t(now - last_ns_)) : 0;
+    // The game stands still while a menu is open. Online, it can't: the other player plays
+    // on, so it runs behind the menu; and it waits, frozen, until the session is running.
+    if (net_) net_update(now);
+    int steps = 0;
+    if (machine_ && net_) {
+        if (net_->running()) steps = clock_.advance(std::int64_t(now - last_ns_));
+        else clock_.reset();
+    } else if (machine_ && page_ == Page::Closed) {
+        steps = clock_.advance(std::int64_t(now - last_ns_));
+    }
     last_ns_ = now;
     // Rewind: while held, each game step goes back one snapshot (two frames), so time
     // runs backwards at twice the speed it was played. No sound while rewinding.
-    const bool rewinding = steps > 0 && settings_.rewind && (input_.rewind_held() || rewind_ticks_ > 0);
+    const bool rewinding = steps > 0 && settings_.rewind && !net_ && (input_.rewind_held() || rewind_ticks_ > 0);
     if (rewind_ticks_ > 0) --rewind_ticks_;
     if (rewinding) {
         for (int i = 0; i < steps; ++i)
@@ -1503,9 +1728,29 @@ void App::tick() {
         input_.set_menu_steering(arcade_playing() && romset_.version == GameVersion::Rev4 &&
                                  !offroad_->attract_mode() && !watcher_.view().racing);
         MachineInputs in = input_.sample_frame();
-        menu_vertical(in);
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         if (nitro_frames_ > 0) { in.player[0].nitro = true; --nitro_frames_; }
+        if (net_) {
+            // Online: this player's controls go to their seat; the session plays the frame
+            // (or waits), going back and replaying when the other player's controls differ
+            // from its guess.
+            const int seat = net_->local_seat();
+            MachineInputs mine;
+            if (page_ == Page::Closed) {
+                mine.player[seat] = in.player[0];
+                mine.coin[seat] = in.coin[0];
+                menu_vertical(mine, seat);
+            }
+            net::SeatInput local;
+            local.player = mine.player[seat];
+            local.coin = mine.coin[seat];
+            if (net_->step(local, now)) {
+                watch_game();
+                presenter_->submit(machine_->frame());
+            }
+            continue;
+        }
+        menu_vertical(in);
         machine_->record_tiles(dumper_ || !hd_loaded_.empty());
         machine_->run_frame(in);
         if (dumper_ && machine_->frame().has_spans && machine_->frame().tiles) {
@@ -1533,7 +1778,8 @@ void App::tick() {
     if (!rewinding) pump_audio();
 
     // The game writes high scores and settings at its own pace; flush them every few seconds.
-    if (machine_ && now - nvram_saved_ns_ >= 3'000'000'000ull) {
+    // A guest's machine holds the host's game: its scores aren't this player's to keep.
+    if (machine_ && now - nvram_saved_ns_ >= 3'000'000'000ull && !(net_ && !net_host_)) {
         machine_->save_nvram(game_dir_);
         nvram_saved_ns_ = now;
         // Code found while playing: keep it, and compile it in the background.
@@ -1672,7 +1918,7 @@ void App::render() {
         std::vector<MenuLine> lines;
         for (auto& it : menu_items()) lines.push_back(it.second);
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
-                                       "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS"};
+                                       "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY"};
         const auto b = input_.button_names();
         std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)
