@@ -25,6 +25,7 @@ Args parse_args(int argc, char** argv) {
         else if (arg == "--fullscreen") a.fullscreen = true;
         else if (arg == "--windowed") a.fullscreen = false;
         else if (arg == "--verify") a.verify_only = true;
+        else if (arg == "--version") a.version = true;
         else if (arg == "--help" || arg == "-h" || arg == "/?") a.help = true;
         else a.errors.push_back("unknown option: " + arg);
     }
@@ -32,7 +33,7 @@ Args parse_args(int argc, char** argv) {
 }
 
 const char* usage_text() {
-    return "offroad-recomp [--game <offroad.zip|folder>] [--data <dir>] [--fullscreen|--windowed] [--verify]\n"
+    return "offroad-recomp [--game <offroad.zip|folder>] [--data <dir>] [--fullscreen|--windowed] [--verify] [--version]\n"
            "  --game     your MAME 'offroad' (rev 4) romset (--romset also works)\n"
            "  --data     folder for settings, saves, logs and caches (RecompLauncher passes {data})\n"
            "  --verify   check the romset, write romset-report.txt to the data folder, and exit\n";

@@ -82,6 +82,10 @@ int App::run(int argc, char** argv) {
     args_ = parse_args(argc, argv);
     SDL_SetAppMetadata("Offroad Recomp", OFFROAD_VERSION, "io.github.offroadrecomp");
 
+    if (args_.version && args_.errors.empty()) {  // needs no display: packaging checks use it
+        std::printf("Offroad Recomp %s\n", OFFROAD_VERSION);
+        return 0;
+    }
     if (args_.help || !args_.errors.empty()) {
         std::string msg;
         for (auto& e : args_.errors) msg += e + "\n";

@@ -11,6 +11,7 @@ struct Args {
     std::optional<bool> fullscreen;      // --fullscreen / --windowed
     bool verify_only = false;            // --verify: check the romset, write a report, exit
     bool help = false;
+    bool version = false;                // --version: print the version and exit
     std::vector<std::string> errors;
 };
 

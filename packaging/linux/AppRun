@@ -1,0 +1,5 @@
+#!/bin/sh
+# Starts the game from wherever this folder is: a mounted AppImage, or the plain folder
+# RecompLauncher unpacks it into. The game finds its own files beside its program.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/offroad-recomp" "$@"

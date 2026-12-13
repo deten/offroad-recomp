@@ -24,6 +24,7 @@
   "start": {
     "program": [
       "offroad-recomp.exe",
+      "OffroadRecomp-Linux-x64.AppImage",
       "offroad-recomp"
     ],
     "args": [
@@ -795,7 +796,7 @@
       "version": "10"
     },
     "linux": {
-      "glibc": "2.39"
+      "glibc": "2.31"
     }
   }
 }

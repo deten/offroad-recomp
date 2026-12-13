@@ -700,6 +700,7 @@ static void test_args() {
     }
     CHECK(!parse({"--game"}).errors.empty());
     CHECK(!parse({"--bogus"}).errors.empty());
+    CHECK(parse({"--version"}).version && parse({"--version"}).errors.empty());
 }
 
 static void test_z80_next_is_io() {

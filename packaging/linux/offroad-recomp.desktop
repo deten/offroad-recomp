@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Offroad Recomp
+Comment=Unofficial native runtime for Super Off-Road (bring your own romset)
+Exec=offroad-recomp
+Icon=offroad-recomp
+Categories=Game;ArcadeGame;
+Terminal=false
