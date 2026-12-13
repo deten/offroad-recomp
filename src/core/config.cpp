@@ -54,6 +54,25 @@ const char* colour_filter_name(ColourFilter m) {
     return "none";
 }
 
+const char* bind_id(Bind b) {
+    static const char* ids[] = {"left", "right", "gas", "nitro", "coin", "rewind", "view"};
+    return ids[int(b) % kBindCount];
+}
+
+const char* bind_title(Bind b) {
+    static const char* t[] = {"Steer Left", "Steer Right", "Gas", "Nitro", "Insert Coin", "Rewind (hold)",
+                              "Original / Enhanced View"};
+    return t[int(b) % kBindCount];
+}
+
+std::array<std::string, kBindCount> default_keys() {
+    return {"Left", "Right", "Up,Z", "Space,X,Left Ctrl", "5", "R", ""};
+}
+
+std::array<std::string, kBindCount> default_pad_buttons() {
+    return {"", "", "righttrigger", "a", "back", "lefttrigger", "leftshoulder"};
+}
+
 const char* sound_character_name(SoundCharacter m) {
     return m == SoundCharacter::Cabinet ? "cabinet" : "clean";
 }
@@ -155,6 +174,14 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("enhanced.frame_blend")) s->enhanced.frame_blend = parse_bool(*v, s->enhanced.frame_blend);
     if (auto v = get("steer.mode")) s->steer_mode = parse_steer(*v, s->steer_mode);
     if (auto v = get("steer.sensitivity")) s->steer_sensitivity = parse_int(*v, s->steer_sensitivity, 10, 400);
+    if (auto v = get("steer.mouse")) s->mouse_steer = parse_bool(*v, s->mouse_steer);
+    for (int i = 0; i < kBindCount; ++i) {
+        const Bind b = Bind(i);
+        if (bind_on_keyboard(b))
+            if (auto v = get((std::string("keys.") + bind_id(b)).c_str())) s->keys[std::size_t(i)] = *v;
+        if (bind_on_pad(b))
+            if (auto v = get((std::string("pad.") + bind_id(b)).c_str())) s->pad_buttons[std::size_t(i)] = *v;
+    }
     if (auto v = get("steer.invert")) s->steer_invert = parse_bool(*v, s->steer_invert);
     if (auto v = get("audio.volume")) s->volume = parse_int(*v, s->volume, 0, 100);
     if (auto v = get("audio.character")) s->sound = *v == "cabinet" ? SoundCharacter::Cabinet : SoundCharacter::Clean;
@@ -235,8 +262,18 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "steer.sensitivity = " << s.steer_sensitivity << "\n"
           << "# Reverse which way tilting steers (1 or 0).\n"
           << "steer.invert = " << (s.steer_invert ? 1 : 0) << "\n"
+          << "# Steer player 1 with the mouse in races (1 or 0): left button gas, right button nitro.\n"
+          << "steer.mouse = " << (s.mouse_steer ? 1 : 0) << "\n"
           << "# Rumble strength, percent; 0 is off.\n"
-          << "controls.rumble = " << s.rumble << "\n"
+          << "controls.rumble = " << s.rumble << "\n";
+        f << "\n# Keyboard keys (player 1), comma-separated, as SDL names them: Left, Up, Z, Space, Left Ctrl...\n";
+        for (int i = 0; i < kBindCount; ++i)
+            if (bind_on_keyboard(Bind(i))) f << "keys." << bind_id(Bind(i)) << " = " << s.keys[std::size_t(i)] << "\n";
+        f << "\n# Controller buttons (every player): a, b, x, y (south, east, west, north), back, leftshoulder,\n"
+          << "# rightshoulder, lefttrigger, righttrigger, leftstick, rightstick, dpup, paddle1...; empty for none.\n";
+        for (int i = 0; i < kBindCount; ++i)
+            if (bind_on_pad(Bind(i))) f << "pad." << bind_id(Bind(i)) << " = " << s.pad_buttons[std::size_t(i)] << "\n";
+        f
           << "\n# Gameplay\n"
           << "# Game speed in percent. 100 is the arcade; anything else counts as Casual for achievements.\n"
           << "speed_percent = " << s.speed_percent << "\n"

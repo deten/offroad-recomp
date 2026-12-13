@@ -15,6 +15,7 @@ constexpr float kGyroCountsPerRadian = 40.0f;    // ~250 counts per full turn of
 constexpr float kTouchCountsPerWidth = 96.0f;    // one full swipe across the trackpad
 constexpr float kDialMaxPerFrame = 31.0f;        // hardware reports at most 0x1f per read
 constexpr float kStickDeadzone = 0.12f;
+constexpr float kMouseCountsPerPixel = 0.25f;     // about 125 pixels a frame is the wheel's fastest spin
 
 float shape_stick(Sint16 raw) {
     float v = float(raw) / 32767.0f;
@@ -42,6 +43,31 @@ void Input::configure(const Settings& s) {
     sensitivity_ = float(s.steer_sensitivity) / 100.0f;
     invert_gyro_ = s.steer_invert;
     rumble_ = float(s.rumble) / 100.0f;
+    mouse_steer_ = s.mouse_steer;
+    for (int i = 0; i < kBindCount; ++i) {
+        keys_[i] = bind_on_keyboard(Bind(i)) ? parse_keys(s.keys[std::size_t(i)]) : std::vector<SDL_Scancode>{};
+        pad_[i] = bind_on_pad(Bind(i)) ? parse_pad(s.pad_buttons[std::size_t(i)]) : PadBinding{};
+    }
+    key_names_ = s.keys;
+    pad_names_ = s.pad_buttons;
+}
+
+void Input::set_mouse_captured(bool on) {
+    if (on == mouse_captured_) return;
+    mouse_captured_ = on;
+    pending_mouse_dx_ = share_mouse_ = 0.0;
+}
+
+bool Input::key_held(const bool* k, Bind b) const {
+    for (SDL_Scancode c : keys_[int(b)])
+        if (k[c]) return true;
+    return false;
+}
+
+bool Input::pad_held(SDL_Gamepad* g, const PadBinding& p) {
+    if (!p.valid) return false;
+    if (p.trigger) return SDL_GetGamepadAxis(g, p.axis) > 16384;
+    return SDL_GetGamepadButton(g, p.button);
 }
 
 void Input::rumble(int player, float low, float high, int ms) {
@@ -91,7 +117,32 @@ void Input::remove_pad(SDL_JoystickID id) {
 }
 
 void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
+    if (capture_ != Capture::None) {
+        // Rebinding: the press is the answer, and nothing else sees it.
+        auto done = [&](Captured c) { captured_ = std::move(c); capture_ = Capture::None; };
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+            if (e.key.scancode == SDL_SCANCODE_ESCAPE) done({true});
+            else if (capture_ == Capture::Key && !key_reserved(e.key.scancode)) done({false, e.key.scancode, {}});
+            return;
+        }
+        if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            const auto b = SDL_GamepadButton(e.gbutton.button);
+            const char* name = SDL_GetGamepadStringForButton(b);
+            if (b == SDL_GAMEPAD_BUTTON_START || b == SDL_GAMEPAD_BUTTON_GUIDE) done({true});
+            else if (capture_ == Capture::Key && b == SDL_GAMEPAD_BUTTON_EAST) done({true});
+            else if (capture_ == Capture::Pad && name) done({false, SDL_SCANCODE_UNKNOWN, name});
+            return;
+        }
+        if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && capture_ == Capture::Pad && e.gaxis.value > 16000 &&
+            (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+            done({false, SDL_SCANCODE_UNKNOWN, SDL_GetGamepadStringForAxis(SDL_GamepadAxis(e.gaxis.axis))});
+            return;
+        }
+    }
     switch (e.type) {
+        case SDL_EVENT_MOUSE_MOTION:
+            if (mouse_captured_) pending_mouse_dx_ += double(e.motion.xrel);
+            break;
         case SDL_EVENT_GAMEPAD_ADDED: add_pad(e.gdevice.which); break;
         case SDL_EVENT_GAMEPAD_REMOVED: remove_pad(e.gdevice.which); break;
 
@@ -109,8 +160,10 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
                 claiming_ = -1;
                 break;
             }
+            if (pad_[int(Bind::View)].valid && !pad_[int(Bind::View)].trigger &&
+                pad_[int(Bind::View)].button == SDL_GamepadButton(e.gbutton.button))
+                actions->push_back(Action::ToggleView);
             switch (e.gbutton.button) {
-                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: actions->push_back(Action::ToggleView); break;
                 case SDL_GAMEPAD_BUTTON_START: actions->push_back(Action::Menu); break;
                 case SDL_GAMEPAD_BUTTON_EAST: actions->push_back(Action::Back); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_UP: actions->push_back(Action::Up); break;
@@ -169,6 +222,13 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             // A stick pushed or a trigger pressed well in counts as using that controller.
             if (e.gaxis.value > 16000 || e.gaxis.value < -16000) last_pad_ = e.gaxis.which;
+            if (const PadBinding& v = pad_[int(Bind::View)]; v.valid && v.trigger && e.gaxis.axis == v.axis) {
+                if (PadInfo* p = find(e.gaxis.which)) {
+                    const bool down = e.gaxis.value > 16384;
+                    if (down && !p->view_trigger_down) actions->push_back(Action::ToggleView);
+                    p->view_trigger_down = down;
+                }
+            }
             break;
 
         case SDL_EVENT_KEY_DOWN:
@@ -213,7 +273,21 @@ Input::ButtonNames Input::button_names() const {
     const PadInfo* p = nullptr;
     for (const auto& pi : pads_)
         if (pi.id == last_pad_) p = &pi;
-    if (!p) return {true, "Enter", "Backspace", "Esc", "5", "Up", "R"};
+    if (!p) {
+        auto first = [&](Bind b) { return first_key_label(key_names_[std::size_t(b)]); };
+        ButtonNames n;
+        n.keyboard = true;
+        n.confirm = "Enter";
+        n.back = "Backspace";
+        n.menu = "Esc";
+        n.coin = first(Bind::Coin);
+        n.gas = first(Bind::Gas);
+        n.rewind = first(Bind::Rewind);
+        n.steer = first(Bind::Left) + "/" + first(Bind::Right);
+        n.nitro = first(Bind::Nitro);
+        n.view = "F1";
+        return n;
+    }
     auto label = [&](SDL_GamepadButton b) -> std::string {
         switch (SDL_GetGamepadButtonLabel(p->pad, b)) {
             case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
@@ -229,10 +303,19 @@ Input::ButtonNames Input::button_names() const {
     };
     const SDL_GamepadType t = SDL_GetGamepadType(p->pad);
     const bool ps = t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5;
-    const char* coin = t == SDL_GAMEPAD_TYPE_PS5 ? "Create" : t == SDL_GAMEPAD_TYPE_PS4 ? "Share"
-                     : ps ? "Select" : t == SDL_GAMEPAD_TYPE_XBOXONE ? "View" : "Back";
-    return {false, label(SDL_GAMEPAD_BUTTON_SOUTH), label(SDL_GAMEPAD_BUTTON_EAST), ps ? "Options" : "Start",
-            coin, ps ? "R2" : "RT", ps ? "L2" : "LT"};
+    auto bound = [&](Bind b) { return pad_label(pad_names_[std::size_t(b)], t); };
+    ButtonNames n;
+    n.keyboard = false;
+    n.confirm = label(SDL_GAMEPAD_BUTTON_SOUTH);
+    n.back = label(SDL_GAMEPAD_BUTTON_EAST);
+    n.menu = ps ? "Options" : "Start";
+    n.coin = bound(Bind::Coin);
+    n.gas = bound(Bind::Gas);
+    n.rewind = bound(Bind::Rewind);
+    n.steer = "Stick";
+    n.nitro = bound(Bind::Nitro);
+    n.view = bound(Bind::View);
+    return n;
 }
 
 void Input::begin_frames(int n) {
@@ -243,6 +326,8 @@ void Input::begin_frames(int n) {
         p.pending_roll = 0.0;
         p.pending_touch_dx = 0.0;
     }
+    share_mouse_ = pending_mouse_dx_ / n;
+    pending_mouse_dx_ = 0.0;
 }
 
 MachineInputs Input::sample_frame() {
@@ -253,13 +338,20 @@ MachineInputs Input::sample_frame() {
     auto& p1 = in.player[0];
     const Uint64 now = SDL_GetTicksNS();
     // Left/right held on the keyboard (player 1) and on each player's D-pad or stick.
-    int dir[3] = {int(k[SDL_SCANCODE_RIGHT]) - int(k[SDL_SCANCODE_LEFT]), 0, 0};
+    int dir[3] = {int(key_held(k, Bind::Right)) - int(key_held(k, Bind::Left)), 0, 0};
     if (!menu_steering_) {
         p1.dial_counts += float(dir[0]) * kDigitalCountsPerFrame * sensitivity_;
     }
-    if (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_Z]) p1.pedal = 255;
-    if (k[SDL_SCANCODE_SPACE] || k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_X]) p1.nitro = true;
-    in.coin[0] = k[SDL_SCANCODE_5];
+    if (key_held(k, Bind::Gas)) p1.pedal = 255;
+    if (key_held(k, Bind::Nitro)) p1.nitro = true;
+    in.coin[0] = key_held(k, Bind::Coin);
+    if (mouse_captured_) {
+        // Like the cabinet's spinner: how far the mouse moved is how far the wheel turned.
+        p1.dial_counts += float(share_mouse_) * kMouseCountsPerPixel * sensitivity_;
+        const SDL_MouseButtonFlags mb = SDL_GetMouseState(nullptr, nullptr);
+        if (mb & SDL_BUTTON_LMASK) p1.pedal = 255;
+        if (mb & SDL_BUTTON_RMASK) p1.nitro = true;
+    }
     in.coin[1] = k[SDL_SCANCODE_6];
     in.coin[2] = k[SDL_SCANCODE_7];
     in.service = k[SDL_SCANCODE_9];
@@ -287,9 +379,12 @@ MachineInputs Input::sample_frame() {
             dial += float(pad.share_touch) * kTouchCountsPerWidth;
         pl.dial_counts += dial * sensitivity_;
 
-        pl.pedal = std::max(pl.pedal, trigger_to_pedal(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
-        pl.nitro = pl.nitro || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_SOUTH);
-        in.coin[i] = in.coin[i] || SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK);
+        // Gas on a trigger is analog; on a button it is all or nothing.
+        if (const PadBinding& gas = pad_[int(Bind::Gas)]; gas.valid)
+            pl.pedal = std::max(pl.pedal, gas.trigger ? trigger_to_pedal(SDL_GetGamepadAxis(g, gas.axis))
+                                                      : std::uint8_t(SDL_GetGamepadButton(g, gas.button) ? 255 : 0));
+        pl.nitro = pl.nitro || pad_held(g, pad_[int(Bind::Nitro)]);
+        in.coin[i] = in.coin[i] || pad_held(g, pad_[int(Bind::Coin)]);
     }
 
     if (menu_steering_) {
@@ -303,9 +398,9 @@ MachineInputs Input::sample_frame() {
 
 bool Input::rewind_held() const {
     const bool* k = SDL_GetKeyboardState(nullptr);
-    if (k[SDL_SCANCODE_R]) return true;
+    if (key_held(k, Bind::Rewind)) return true;
     for (const auto& p : pads_)
-        if (SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384) return true;
+        if (pad_held(p.pad, pad_[int(Bind::Rewind)])) return true;
     return false;
 }
 

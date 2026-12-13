@@ -60,14 +60,15 @@ private:
     void on_game_event(const leland::GameEvent& e);
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
-                      GameVersion, Hud, Recompile, Back };
+                      GameVersion, Hud, Recompile, MouseSteer, ToKeys, ToButtons,
+                      BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -85,7 +86,7 @@ private:
 
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
     // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),
-    // rewind=N (held for N displayed frames), click=X/Y, size=WxH (window size)
+    // rewind=N (held for N displayed frames), click=X/Y, size=WxH (window size), key=NAME (a key press)
     // (render pixels), shot=FILE.bmp. Frames count displayed frames.
     void run_ui_script(std::vector<Action>& actions);
     void pace_frame(Uint64 frame_start);
@@ -146,6 +147,9 @@ private:
 
     Page page_ = Page::Closed;
     bool options_from_title_ = false;
+    int capture_bind_ = -1;  // the action waiting for a key or button (Bind), or -1
+    bool mouse_captured_ = false;
+    void update_mouse_capture();
     Page howto_from_ = Page::Options;  // where Back on How to Play returns (Closed: the title screen)
     Uint64 race_start_ns_ = 0;         // when the current race began, for the race hints
     std::string control_hint() const;

@@ -69,6 +69,7 @@ add_library(offroad_core STATIC
     src/machine/leland/leland_sound.cpp
     src/audio/mixer.cpp
     src/audio/post.cpp
+    src/input/bindings.cpp
     src/recomp/tcc.cpp
     src/recomp/z80_decode.cpp
     src/recomp/codemap.cpp

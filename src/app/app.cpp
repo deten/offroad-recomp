@@ -524,7 +524,24 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::SteerSens, {"Steering Sensitivity", std::to_string(settings_.steer_sensitivity) + "%", true}});
         v.push_back({Item::SteerInvert, {"Invert Gyro Steering", on_off(settings_.steer_invert), true}});
         v.push_back({Item::Rumble, {"Rumble", settings_.rumble ? std::to_string(settings_.rumble) + "%" : "Off", true}});
+        v.push_back({Item::MouseSteer, {"Mouse Steering", on_off(settings_.mouse_steer), true}});
+        v.push_back({Item::ToKeys, {"Keyboard Keys"}});
+        v.push_back({Item::ToButtons, {"Controller Buttons"}});
         v.push_back({Item::ControllerTest, {"Controller Test"}});
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Keys || page_ == Page::Buttons) {
+        const bool pad = page_ == Page::Buttons;
+        const auto& pads = input_.pads();
+        const SDL_GamepadType type = pads.empty() ? SDL_GAMEPAD_TYPE_STANDARD : SDL_GetGamepadType(pads[0].pad);
+        for (int i = 0; i < kBindCount; ++i) {
+            const Bind b = Bind(i);
+            if (pad ? !bind_on_pad(b) : !bind_on_keyboard(b)) continue;
+            std::string value = pad ? pad_label(settings_.pad_buttons[std::size_t(i)], type)
+                                    : keys_label(settings_.keys[std::size_t(i)]);
+            if (capture_bind_ == i) value = pad ? "Press a button..." : "Press a key...";
+            v.push_back({Item(int(Item::BindLeft) + i), {bind_title(b), value}});
+        }
+        v.push_back({Item::ResetBinds, {"Reset to Defaults"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Players) {
         const auto& pads = input_.pads();
@@ -557,13 +574,15 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             l.info = true;
             v.push_back({Item::Info, l});
         };
+        auto keys = [&](Bind k) { return keys_label(settings_.keys[std::size_t(k)]); };
         if (b.keyboard) {
-            info("Insert a coin and join", "5");
-            info("Steer", "Left / Right");
-            info("Gas", "Up or Z");
-            info("Nitro", "Space, X or Ctrl");
-            info("Pick (initials, Speed Shop)", "Steer, then Space");
-            info("Rewind (hold)", "R");
+            info("Insert a coin and join", keys(Bind::Coin));
+            info("Steer", keys(Bind::Left) + " / " + keys(Bind::Right));
+            info("Gas", keys(Bind::Gas));
+            info("Nitro", keys(Bind::Nitro));
+            info("Pick (initials, Speed Shop)", "Steer, then " + b.nitro);
+            info("Rewind (hold)", keys(Bind::Rewind));
+            if (settings_.mouse_steer) info("Mouse (in races)", "Move to steer, left gas, right nitro");
             info("Original / Enhanced view", "F1");
             info("Menu", "Esc");
             info("Fullscreen", "F11 or Alt+Enter");
@@ -571,10 +590,10 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("Insert a coin and join", b.coin);
             info("Steer", "Left stick or D-pad");
             info("Gas", b.gas);
-            info("Nitro", b.confirm);
-            info("Pick (initials, Speed Shop)", "Steer, then " + b.confirm);
+            info("Nitro", b.nitro);
+            info("Pick (initials, Speed Shop)", "Steer, then " + b.nitro);
             info("Rewind (hold)", b.rewind);
-            info("Original / Enhanced view", b.gas == "R2" ? "L1" : "LB");
+            info("Original / Enhanced view", b.view);
             info("Steering: stick, gyro, pad", b.gas == "R2" ? "R1" : "RB");
             info("Menu", b.menu);
         }
@@ -589,7 +608,8 @@ void App::menu_move(int dir) {
     if (n == 0) return;
     for (int i = 0; i < n; ++i) {
         menu_sel_ = (menu_sel_ + dir + n) % n;
-        if (items[std::size_t(menu_sel_)].second.enabled) return;
+        const MenuLine& l = items[std::size_t(menu_sel_)].second;
+        if (l.enabled && !l.info) return;  // text-only lines are read, not picked
     }
 }
 
@@ -602,6 +622,9 @@ void App::menu_back() {
         } else {
             close_menu();  // opened from the title screen
         }
+    } else if (page_ == Page::Keys || page_ == Page::Buttons) {
+        menu_sel_ = page_ == Page::Keys ? 5 : 6;  // back on the entry just left, in Controls
+        page_ = Page::Controls;
     } else if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
                page_ == Page::Gameplay || page_ == Page::HowTo) {
         // Back on the Options page, with the page just left selected.
@@ -723,6 +746,26 @@ void App::menu_activate(int dir) {
             input_.configure(settings_);
             break;
         case Item::Hud: settings_.show_hud = !settings_.show_hud; break;
+        case Item::MouseSteer:
+            settings_.mouse_steer = !settings_.mouse_steer;
+            input_.configure(settings_);
+            break;
+        case Item::ToKeys: if (dir == 0) { page_ = Page::Keys; menu_sel_ = 0; } return;
+        case Item::ToButtons: if (dir == 0) { page_ = Page::Buttons; menu_sel_ = 0; } return;
+        case Item::BindLeft: case Item::BindRight: case Item::BindGas: case Item::BindNitro:
+        case Item::BindCoin: case Item::BindRewind: case Item::BindView:
+            if (dir == 0) {
+                capture_bind_ = int(item) - int(Item::BindLeft);
+                input_.begin_capture(page_ == Page::Buttons);
+            }
+            return;
+        case Item::ResetBinds:
+            if (dir != 0) return;
+            if (page_ == Page::Buttons) settings_.pad_buttons = default_pad_buttons();
+            else settings_.keys = default_keys();
+            input_.configure(settings_);
+            show_toast(page_ == Page::Buttons ? "Controller buttons reset" : "Keyboard keys reset");
+            break;
         case Item::Rumble:
             settings_.rumble = cycle(settings_.rumble / 25, 5) * 25;
             input_.configure(settings_);
@@ -923,6 +966,14 @@ void App::run_ui_script(std::vector<Action>& actions) {
         if (w == "nitro") nitro_frames_ = 6;
         if (w.rfind("rewind=", 0) == 0) rewind_ticks_ = std::atoi(w.c_str() + 7);
         if (w.rfind("shot=", 0) == 0) ui_shot_ = w.substr(5);
+        if (w.rfind("key=", 0) == 0) {  // key=NAME: a key press, as SDL names keys (W, Space, Left Ctrl)
+            SDL_Event k{};
+            k.type = SDL_EVENT_KEY_DOWN;
+            k.key.scancode = SDL_GetScancodeFromName(w.c_str() + 4);
+            k.key.key = SDL_GetKeyFromScancode(k.key.scancode, SDL_KMOD_NONE, false);
+            k.key.down = true;
+            SDL_PushEvent(&k);
+        }
         if (w.rfind("size=", 0) == 0) {  // size=WxH: resize the window (a Steam Deck is 1280x800)
             int sw = 0, sh = 0;
             if (std::sscanf(w.c_str() + 5, "%dx%d", &sw, &sh) == 2 && sw > 0 && sh > 0) SDL_SetWindowSize(window_, sw, sh);
@@ -956,8 +1007,8 @@ bool App::title_buttons_visible() const {
 std::string App::control_hint() const {
     if (!offroad_) return {};
     const auto b = input_.button_names();
-    const std::string steer = b.keyboard ? "Left/Right" : "Stick";
-    const std::string nitro = b.keyboard ? "Space" : b.confirm;
+    const std::string steer = mouse_captured_ ? "Mouse" : b.steer;
+    const std::string nitro = b.nitro;
     if (offroad_->attract_mode())
         return b.coin + "  Insert coin and play   " + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
     const bool rev4 = romset_.version == GameVersion::Rev4;
@@ -965,6 +1016,19 @@ std::string App::control_hint() const {
         return steer + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
     return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
            b.menu + "  Menu";
+}
+
+// Mouse steering takes the pointer (relative mode: hidden, unbounded) only while a race is
+// on screen and no menu is open, so the menus and the title screen keep a normal pointer.
+void App::update_mouse_capture() {
+    bool want = settings_.mouse_steer && offroad_ && page_ == Page::Closed && !show_pads_ && !ui_script_active() &&
+                !offroad_->attract_mode() && (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    // Rev 4's RAM map says when a race is running; other versions count everything after the coin.
+    if (want && romset_.version == GameVersion::Rev4) want = watcher_.view().racing;
+    if (want == mouse_captured_) return;
+    mouse_captured_ = want;
+    SDL_SetWindowRelativeMouseMode(window_, want);
+    input_.set_mouse_captured(want);
 }
 
 void App::handle_mouse(const SDL_Event& e) {
@@ -990,7 +1054,7 @@ void App::handle_mouse(const SDL_Event& e) {
         const int i = hit(menu_rects_);
         if (i < 0) return;
         const auto items = menu_items();
-        if (i >= int(items.size()) || !items[std::size_t(i)].second.enabled) return;
+        if (i >= int(items.size()) || !items[std::size_t(i)].second.enabled || items[std::size_t(i)].second.info) return;
         menu_sel_ = i;
         if (click) menu_activate(0);
     } else if (title_buttons_visible()) {
@@ -1020,7 +1084,19 @@ void App::tick() {
         if (!ui_script_active()) handle_mouse(e);  // scripted runs: the desk's pointer is not part of the test
     }
     run_ui_script(actions);
+    if (auto c = input_.take_capture(); c && capture_bind_ >= 0) {
+        const Bind b = Bind(capture_bind_);
+        if (!c->cancelled) {
+            if (c->pad.empty()) bind_key(settings_, b, c->key);
+            else bind_pad(settings_, b, c->pad);
+            input_.configure(settings_);
+            save();
+        }
+        capture_bind_ = -1;
+    }
+    if (!input_.capturing()) capture_bind_ = -1;
     for (Action a : actions) handle(a);
+    update_mouse_capture();
 
     std::optional<std::string> picked;
     {
@@ -1207,12 +1283,17 @@ void App::render() {
         std::vector<MenuLine> lines;
         for (auto& it : menu_items()) lines.push_back(it.second);
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
-                                       "HOW TO PLAY"};
+                                       "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS"};
         const auto b = input_.button_names();
         std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)
             hint = "Insert a coin to join   Pick your initials, birthdate and country (SKIP skips)   "
                    "Buy upgrades in the Speed Shop, then race   " + b.back + " back";
+        if (page_ == Page::Keys || page_ == Page::Buttons)
+            hint = input_.capturing()
+                       ? std::string(page_ == Page::Keys ? "Press the new key   Esc cancels"
+                                                         : "Press the new button or trigger   Start cancels")
+                       : b.confirm + " change   The menus keep Enter, Esc, Backspace and the arrows   " + b.back + " back";
         if (page_ == Page::Players) hint = b.confirm + " then press any button on that player's controller   Left/Right swap   " + b.back + " back";
         menu_rects_ = overlay_->menu(titles[int(page_)], lines, menu_sel_, hint);
     } else {

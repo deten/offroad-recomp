@@ -29,6 +29,7 @@
 #include "audio/mixer.h"
 #include "audio/post.h"
 #include "core/args.h"
+#include "input/bindings.h"
 #include "machine/leland/eeprom_93c46.h"
 #include "machine/leland/pit8254.h"
 #include "machine/leland/offroad_machine.h"
@@ -176,6 +177,9 @@ static void test_settings_roundtrip() {
     a.audio_device = "Speakers (USB Audio)";
     a.enhanced.gamma = 130;
     a.colour_filter = ColourFilter::Deutan;
+    a.mouse_steer = true;
+    a.keys[std::size_t(Bind::Gas)] = "W,Left Shift";
+    a.pad_buttons[std::size_t(Bind::Nitro)] = "rightshoulder";
     a.game_version = "offroad3";
     CHECK(save_settings(file, a));
     Settings b;
@@ -196,6 +200,7 @@ static void test_settings_roundtrip() {
     CHECK(b.frame_limit == FrameLimit::Game && b.enhanced.blur_border);
     CHECK(b.sound == SoundCharacter::Cabinet && b.stereo_wide && b.audio_latency == 2);
     CHECK(b.audio_device == "Speakers (USB Audio)" && b.enhanced.gamma == 130 && b.colour_filter == ColourFilter::Deutan);
+    CHECK(b.mouse_steer && b.keys == a.keys && b.pad_buttons == a.pad_buttons);
     // An older file with the on/off smooth filter.
     {
         std::ofstream f(file, std::ios::trunc);
@@ -678,6 +683,42 @@ static void test_z80_timing() {
         if (t != k.t) std::printf("  opcode %02x: %d T-states, expected %d\n", *k.code.begin(), t, k.t);
         CHECK(t == k.t);
     }
+}
+
+static void test_bindings() {
+    // The defaults are the controls the game always had.
+    const auto keys = default_keys();
+    CHECK(parse_keys(keys[std::size_t(Bind::Gas)]) == (std::vector<SDL_Scancode>{SDL_SCANCODE_UP, SDL_SCANCODE_Z}));
+    CHECK(parse_keys(keys[std::size_t(Bind::Nitro)]).size() == 3);
+    CHECK(keys_label("Space,X,Left Ctrl") == "Space, X or Left Ctrl" && keys_label("") == "None");
+    CHECK(parse_keys("Up, Nonsense ,Z").size() == 2);
+    const auto pads = default_pad_buttons();
+    const PadBinding gas = parse_pad(pads[std::size_t(Bind::Gas)]);
+    CHECK(gas.valid && gas.trigger && gas.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+    const PadBinding nitro = parse_pad(pads[std::size_t(Bind::Nitro)]);
+    CHECK(nitro.valid && !nitro.trigger && nitro.button == SDL_GAMEPAD_BUTTON_SOUTH);
+    CHECK(!parse_pad("").valid && !parse_pad("nonsense").valid);
+    // Labels follow the controller family.
+    CHECK(pad_label("righttrigger", SDL_GAMEPAD_TYPE_XBOXONE) == "RT" && pad_label("righttrigger", SDL_GAMEPAD_TYPE_PS5) == "R2");
+    CHECK(pad_label("a", SDL_GAMEPAD_TYPE_PS4) == "Cross" && pad_label("back", SDL_GAMEPAD_TYPE_PS5) == "Create");
+    CHECK(pad_label("leftshoulder", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO) == "L");
+
+    // A key moves: binding Z to nitro takes it off gas, and the menus' keys can't be taken.
+    Settings s;
+    bind_key(s, Bind::Nitro, SDL_SCANCODE_Z);
+    CHECK(s.keys[std::size_t(Bind::Nitro)] == "Z" && s.keys[std::size_t(Bind::Gas)] == "Up");
+    bind_key(s, Bind::Gas, SDL_SCANCODE_ESCAPE);
+    bind_key(s, Bind::Gas, SDL_SCANCODE_F1);
+    CHECK(s.keys[std::size_t(Bind::Gas)] == "Up");
+    bind_key(s, Bind::View, SDL_SCANCODE_V);  // not a keyboard binding
+    CHECK(s.keys[std::size_t(Bind::View)].empty());
+    // Same for buttons: nitro on the left shoulder leaves the view unbound; Start stays the menu.
+    bind_pad(s, Bind::Nitro, "leftshoulder");
+    CHECK(s.pad_buttons[std::size_t(Bind::Nitro)] == "leftshoulder" && s.pad_buttons[std::size_t(Bind::View)].empty());
+    bind_pad(s, Bind::Gas, "start");
+    CHECK(s.pad_buttons[std::size_t(Bind::Gas)] == "righttrigger");
+    bind_pad(s, Bind::Left, "dpleft");
+    CHECK(s.pad_buttons[std::size_t(Bind::Left)].empty());
 }
 
 static void test_args() {
@@ -1269,6 +1310,7 @@ int main(int argc, char** argv) {
     test_audio_post();
     test_z80_timing();
     test_args();
+    test_bindings();
     test_z80_next_is_io();
     test_z80_interrupts();
     test_z80_decode();

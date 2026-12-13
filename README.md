@@ -43,10 +43,11 @@ Or drop `offroad.zip` onto the window. The romset path is remembered.
 | F10 | Volume: 25 / 50 / 75 / 100% / mute |
 | F11, Alt+Enter | Fullscreen |
 | Left / Right, Up or Z, Space or X | Steer, gas, nitro (player 1; players 2 and 3 use controllers) |
+| Mouse (with Mouse Steering on) | Steer like the cabinet's spinning wheel in races; left button gas, right button nitro |
 | 5 / 6 / 7 | Coin for players 1-3 |
 | 9 | Service (test mode) |
 
-On the title screen, **Options** and **Exit** buttons sit in the bottom corner for the mouse; they go away once a coin is in. Every F-key setting is also in Options. Save states are kept in the `states` folder of your data folder.
+On the title screen, **Options** and **Exit** buttons sit in the bottom corner for the mouse; they go away once a coin is in. Every F-key setting is also in Options. Gas, nitro, coin, rewind and steering keys, and the controller's gas, nitro, coin, rewind and view buttons, can be changed in Options > Controls. Save states are kept in the `states` folder of your data folder.
 
 Game speed is independent of your display: the game always runs at the arcade's 65.956 Hz whether your screen is 60 Hz, 144 Hz or variable refresh.
 

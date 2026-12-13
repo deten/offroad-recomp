@@ -602,6 +602,26 @@
       }
     },
     {
+      "id": "mouse_steer",
+      "label": "Mouse Steering",
+      "group": "Controls",
+      "help": "In races the mouse turns the wheel like the arcade's spinner: left button gas, right button nitro.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "steer.mouse": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "steer.mouse": "1"
+          }
+        }
+      ]
+    },
+    {
       "id": "rumble",
       "label": "Rumble",
       "group": "Controls",

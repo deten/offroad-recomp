@@ -4,6 +4,9 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Mouse Steering (Options > Controls): in races the mouse turns the wheel like the cabinet's spinner, with the left button for gas and the right for nitro. The pointer is only taken during races
+- Keys and buttons can be changed: Options > Controls has Keyboard Keys (steer, gas, nitro, coin, rewind) and Controller Buttons (gas, nitro, coin, rewind, view; triggers, shoulders and back paddles all work). The menu keys and Start stay fixed. Hints and How to Play show the keys in use
+- The menu cursor no longer stops on How to Play's read-only lines
 - Linux releases are built in the Steam Linux Runtime 3.0 SDK, so they run on glibc 2.31 and later (SteamOS, Ubuntu 20.04, Debian 11 and newer) instead of needing a 2024 system, and come as an AppImage as well as a tarball
 - `--version` prints the version and exits
 - config.ini is grouped and commented: each setting says what values it takes

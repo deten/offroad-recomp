@@ -33,6 +33,6 @@ port	Play	Recomp Achievements, leaderboards and rich presence	available	The list
 port	Play	Track-Pak and rev 3 romsets, with a version picker	available	Rev 4 is tested; rev 3 and Track-Pak are built from MAME's description and wait for a test with those romsets. Rumble and achievements are rev 4 only for now.
 port	Controls	Rumble on nitro, laps, jump landings, wall hits, truck bumps and wins	available	Each player feels only their own truck. Harder landings rumble harder; a lap is a short buzz.
 port	Display	Per-channel sound volumes	planned	Phase 5. Music and effects sliders wait on decoding the sound board's program: it shares its channels between them.
-port	Controls	Mouse steering and full remapping	planned	Phase 5
+port	Controls	Mouse steering, and rebinding keys and controller buttons	available	The menus keep Enter, Esc, Backspace, the arrows and Start, so a binding can't lock anyone out.
 port	Launcher	AppImage and a build for older Linux systems	available	Built in the Steam Linux Runtime 3.0 SDK: glibc 2.31 and later.
 port	Play	The SNES version as a third base	planned	Phase 7

@@ -1,10 +1,12 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "core/config.h"
+#include "input/bindings.h"
 #include "input/step_repeat.h"
 #include "machine/machine.h"
 
@@ -50,6 +52,7 @@ struct PadInfo {
     bool touch_tracking = false;
     float touch_last_x = 0.0f;
     double share_roll = 0.0, share_touch = 0.0;  // per-emulated-frame portions
+    bool view_trigger_down = false; // the view action bound to a trigger: act once per pull
 };
 
 class Input {
@@ -86,8 +89,23 @@ public:
     // Names for the confirm, back and menu buttons, for the device used last: keys after
     // the keyboard, or the face-button labels of the controller (A/B, Cross/Circle...).
     // Also the names of the coin button and the gas and rewind triggers.
-    struct ButtonNames { bool keyboard = true; std::string confirm, back, menu, coin, gas, rewind; };
+    struct ButtonNames {
+        bool keyboard = true;
+        std::string confirm, back, menu, coin, gas, rewind, steer, nitro, view;
+    };
     ButtonNames button_names() const;
+
+    // Mouse steering: while captured (relative mode, in races), mouse movement steers player 1
+    // and its left and right buttons are gas and nitro.
+    bool mouse_steer() const { return mouse_steer_; }
+    void set_mouse_captured(bool on);
+
+    // Rebinding: the next key (or controller button or trigger) pressed is taken for a
+    // binding and does nothing else. Esc or Start cancels.
+    struct Captured { bool cancelled = false; SDL_Scancode key = SDL_SCANCODE_UNKNOWN; std::string pad; };
+    void begin_capture(bool pad) { capture_ = pad ? Capture::Pad : Capture::Key; captured_.reset(); }
+    bool capturing() const { return capture_ != Capture::None; }
+    std::optional<Captured> take_capture() { auto c = captured_; captured_.reset(); return c; }
 
 private:
     PadInfo* find(SDL_JoystickID id);
@@ -103,6 +121,18 @@ private:
     float sensitivity_ = 1.0f;
     bool invert_gyro_ = false;
     float rumble_ = 0.75f;
+
+    bool key_held(const bool* k, Bind b) const;
+    static bool pad_held(SDL_Gamepad* g, const PadBinding& p);
+    std::vector<SDL_Scancode> keys_[kBindCount];
+    PadBinding pad_[kBindCount];
+    std::array<std::string, kBindCount> key_names_, pad_names_;
+    bool mouse_steer_ = false;
+    bool mouse_captured_ = false;
+    double pending_mouse_dx_ = 0.0, share_mouse_ = 0.0;  // pixels
+    enum class Capture { None, Key, Pad };
+    Capture capture_ = Capture::None;
+    std::optional<Captured> captured_;
 };
 
 } // namespace offroad

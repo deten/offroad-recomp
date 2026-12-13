@@ -6,6 +6,7 @@ Offroad Recomp is a Linux program, so it runs natively on SteamOS: no Proton. Th
 
 - **Fullscreen.** When Steam's Gaming Mode or Big Picture starts it (Steam sets `SteamTenfoot`), or RecompLauncher starts it in its own Big Picture mode, the game opens fullscreen.
 - **Everything works from the controller.** Start opens the pause menu: save states, Options and Exit. The menus never need a keyboard or mouse.
+- **Buttons can be changed.** Options > Controls > Controller Buttons sets gas, nitro, coin, rewind and the view button; back paddles work too on controllers that report them. Steam Input can also map the Deck's back grips to any of these buttons.
 - **Readable menus.** Text is at least 24 pixels tall at 1080p, as Valve recommends, and the Deck's 1280×800 screen gets the same proportion. Options > Display > Menu Size makes it bigger. A menu that wouldn't fit the screen shrinks to fit.
 - **Button names match the controller.** Menu hints say A and B, or Cross and Circle, for whichever controller was used last.
 - **Pauses in the background.** Opening the Steam overlay or the Quick Access menu, or putting the Deck to sleep, opens the pause menu, so a race doesn't carry on unseen. Turn this off under Options > Gameplay > Pause in Background.

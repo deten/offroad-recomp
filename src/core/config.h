@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <filesystem>
 #include <string>
 
@@ -17,6 +18,20 @@ const char* scale_mode_name(ScaleMode m);
 const char* filter_mode_name(FilterMode m);
 const char* steer_mode_name(SteerMode m);
 const char* colour_filter_name(ColourFilter m);
+
+// Game controls that can be rebound. The keyboard has Left to Rewind (F1 stays the view key);
+// controllers have Gas to View (they steer with the stick and D-pad). The menus' own keys and
+// buttons (Enter, Esc, Backspace, arrows, Start) never change, so a binding can't lock anyone out.
+enum class Bind { Left, Right, Gas, Nitro, Coin, Rewind, View, Count };
+constexpr int kBindCount = int(Bind::Count);
+const char* bind_id(Bind b);     // "left", "gas"...: the settings file's key names
+const char* bind_title(Bind b);  // "Steer Left", "Gas"...: for menus
+inline bool bind_on_keyboard(Bind b) { return b != Bind::View; }
+inline bool bind_on_pad(Bind b) { return b != Bind::Left && b != Bind::Right; }
+// Keyboard: SDL key names, comma-separated ("Up,Z"). Controller: one SDL button or trigger name
+// ("a", "righttrigger"); "" is unbound.
+std::array<std::string, kBindCount> default_keys();
+std::array<std::string, kBindCount> default_pad_buttons();
 
 // How the original 320x240 frame is turned into what's on screen.
 // Presentation only: nothing here can change the game.
@@ -70,6 +85,9 @@ struct Settings {
     SteerMode steer_mode = SteerMode::Stick;
     int steer_sensitivity = 100;        // percent
     bool steer_invert = false;
+    bool mouse_steer = false;           // the mouse steers player 1 in races, like the cabinet's spinner
+    std::array<std::string, kBindCount> keys = default_keys();
+    std::array<std::string, kBindCount> pad_buttons = default_pad_buttons();
 
     int volume = 80;                    // 0..100; 0 = muted
     SoundCharacter sound = SoundCharacter::Clean;
