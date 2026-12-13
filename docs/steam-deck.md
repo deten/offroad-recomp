@@ -38,3 +38,5 @@ That works with Steam's default gamepad layout and needs no setup.
 ## Performance
 
 The game is light: two Z80s run as recompiled native code, the sound board's 80186 is interpreted, and the picture is 320×240 scaled up. The CRT look is drawn on the processor at 960×720, once per game frame. The game runs at the arcade's 65.96 frames a second whatever the screen's rate; Frame Blending smooths motion on 60 Hz screens, and with VRR it isn't needed. It hasn't been measured on a Deck yet.
+
+For battery life, set Options > Display > Frame Limit to Game Rate: the game then draws each of its frames once, 66 a second, and nothing more. On a Deck OLED or a VRR screen this is also the smoothest choice. Options > Display > Border > Blurred fills the bars beside the 4:3 picture on the Deck's 16:10 screen.

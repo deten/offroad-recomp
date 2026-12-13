@@ -4,6 +4,9 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Frame Limit: Screen Rate, Game Rate (66 Hz: each game frame drawn once, smoothest with VRR and easiest on a battery) or Off. With vsync off the game no longer draws hundreds of frames a second
+- Sound options: Cabinet character (the amp and speaker's roll-off of the 8-bit hiss) or Clean, mono-safe Wide stereo, and Audio Latency (40, 60 or 100 ms)
+- Blurred border: the bars beside the picture on wide screens, such as the Steam Deck's, can show a dim blur of the game instead of black
 - Left and Right move one place per tap in the game's own menus (initials, birthdate, country and the Speed Shop), repeating at a steady pace when held, instead of racing through the choices. Steering in races is unchanged
 
 ## [0.3.0-beta.1] - 2026-12-12

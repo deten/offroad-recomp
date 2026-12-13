@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "app/achievements.h"
+#include "audio/post.h"
 #include "core/args.h"
 #include "core/config.h"
 #include "core/rewind.h"
@@ -62,6 +63,7 @@ private:
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
+                      Border, FrameLimit, SoundChar, Stereo, Latency,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
                       GameVersion, Hud, Recompile, Back };
@@ -82,9 +84,13 @@ private:
 
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
     // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),
-    // rewind=N (held for N displayed frames), click=X/Y
+    // rewind=N (held for N displayed frames), click=X/Y, size=WxH (window size)
     // (render pixels), shot=FILE.bmp. Frames count displayed frames.
     void run_ui_script(std::vector<Action>& actions);
+    void pace_frame(Uint64 frame_start);
+    Uint64 next_frame_ns_ = 0;
+    audio::Post post_;
+    std::vector<float> stereo_buf_;
     bool ui_script_active() const { return !ui_script_.empty(); }
     void ui_script_shot();
     struct UiStep { long frame; std::string what; };

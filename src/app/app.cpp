@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/machine_timing.h"
 
 #include <algorithm>
 #include <cctype>
@@ -146,17 +147,18 @@ void App::init_audio() {
         SDL_Log("Audio unavailable: %s", SDL_GetError());
         return;
     }
-    const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, Machine::kAudioRate};
+    const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, Machine::kAudioRate};
     audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (!audio_) {
         SDL_Log("Audio unavailable: %s", SDL_GetError());
         return;
     }
     SDL_ResumeAudioStreamDevice(audio_);
-    SDL_Log("Audio: %d Hz mono", Machine::kAudioRate);
+    SDL_Log("Audio: %d Hz", Machine::kAudioRate);
 }
 
-// Game audio is produced in emulated time. Keep ~60 ms queued: nudge the playback
+// Game audio is produced in emulated time. Keep the latency setting's worth queued
+// (40, 60 or 100 ms): nudge the playback
 // rate by at most 0.5% to absorb drift between the system clock and the sound card,
 // and follow the game-speed setting.
 void App::pump_audio() {
@@ -168,15 +170,19 @@ void App::pump_audio() {
     const float v = float(settings_.volume) / 100.0f;
     const float gain = v * v;
     for (float& s : audio_buf_) s *= gain;
+    post_.configure(settings_.sound == SoundCharacter::Cabinet, settings_.stereo_wide, Machine::kAudioRate);
+    stereo_buf_.clear();
+    post_.process(audio_buf_.data(), audio_buf_.size(), stereo_buf_);
 
-    constexpr int kTarget = Machine::kAudioRate * 60 / 1000;
-    constexpr int kTooMuch = Machine::kAudioRate * 250 / 1000;
-    int queued = SDL_GetAudioStreamQueued(audio_) / int(sizeof(float));
+    static constexpr int kLatencyMs[] = {40, 60, 100};
+    const int kTarget = Machine::kAudioRate * kLatencyMs[std::clamp(settings_.audio_latency, 0, 2)] / 1000;
+    const int kTooMuch = kTarget + Machine::kAudioRate * 190 / 1000;
+    int queued = SDL_GetAudioStreamQueued(audio_) / int(2 * sizeof(float));  // stereo frames
     if (queued > kTooMuch) {
         SDL_ClearAudioStream(audio_);  // fell far behind (window drag, breakpoint): resync
         queued = 0;
     }
-    SDL_PutAudioStreamData(audio_, audio_buf_.data(), int(audio_buf_.size() * sizeof(float)));
+    SDL_PutAudioStreamData(audio_, stereo_buf_.data(), int(stereo_buf_.size() * sizeof(float)));
     double trim = 1.0 + 0.005 * double(queued - kTarget) / double(kTarget);
     trim = trim < 0.995 ? 0.995 : trim > 1.005 ? 1.005 : trim;
     SDL_SetAudioStreamFrequencyRatio(audio_, float(clock_.speed_percent() / 100.0 * trim));
@@ -446,13 +452,20 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Contrast, {"Contrast (Enhanced)", pct(e.contrast), true}});
         v.push_back({Item::Saturation, {"Colour (Enhanced)", pct(e.saturation), true}});
         v.push_back({Item::Blend, {"Frame Blending (Enhanced)", on_off(e.frame_blend), true}});
+        v.push_back({Item::Border, {"Border (Enhanced)", e.blur_border ? "Blurred" : "Black", true}});
         v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
+        static const char* limits[] = {"Screen Rate", "Game Rate (66 Hz)", "Off"};
+        v.push_back({Item::FrameLimit, {"Frame Limit", limits[int(settings_.frame_limit)], true}});
         v.push_back({Item::Fullscreen, {"Fullscreen", on_off((SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0), true}});
         v.push_back({Item::UiScale, {"Menu Size", pct(settings_.ui_scale), true}});
         v.push_back({Item::Hud, {"Stats Overlay", on_off(settings_.show_hud), true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Sound) {
         v.push_back({Item::Volume, {"Volume", settings_.volume ? std::to_string(settings_.volume) + "%" : "Muted", true}});
+        v.push_back({Item::SoundChar, {"Sound", settings_.sound == SoundCharacter::Cabinet ? "Cabinet" : "Clean", true}});
+        v.push_back({Item::Stereo, {"Stereo", settings_.stereo_wide ? "Wide" : "Mono", true}});
+        static const char* lat[] = {"Low (40 ms)", "Normal (60 ms)", "Safe (100 ms)"};
+        v.push_back({Item::Latency, {"Audio Latency", lat[std::clamp(settings_.audio_latency, 0, 2)], true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Controls) {
         static const char* steer[] = {"Stick", "Gyro", "Trackpad"};
@@ -607,6 +620,13 @@ void App::menu_activate(int dir) {
         case Item::Blend: settings_.enhanced.frame_blend = !settings_.enhanced.frame_blend; break;
         case Item::Filter: settings_.enhanced.filter = FilterMode(cycle(int(settings_.enhanced.filter), 3)); break;
         case Item::Crt: settings_.enhanced.crt = !settings_.enhanced.crt; break;
+        case Item::Border: settings_.enhanced.blur_border = !settings_.enhanced.blur_border; break;
+        case Item::FrameLimit: settings_.frame_limit = ::offroad::FrameLimit(cycle(int(settings_.frame_limit), 3)); break;
+        case Item::SoundChar:
+            settings_.sound = settings_.sound == SoundCharacter::Cabinet ? SoundCharacter::Clean : SoundCharacter::Cabinet;
+            break;
+        case Item::Stereo: settings_.stereo_wide = !settings_.stereo_wide; break;
+        case Item::Latency: settings_.audio_latency = cycle(settings_.audio_latency, 3); break;
         case Item::Brightness: settings_.enhanced.brightness = std::clamp(settings_.enhanced.brightness + step * 5, -50, 50); break;
         case Item::Contrast: settings_.enhanced.contrast = std::clamp(settings_.enhanced.contrast + step * 5, 50, 150); break;
         case Item::Saturation: settings_.enhanced.saturation = std::clamp(settings_.enhanced.saturation + step * 10, 0, 200); break;
@@ -839,6 +859,10 @@ void App::run_ui_script(std::vector<Action>& actions) {
         if (w == "nitro") nitro_frames_ = 6;
         if (w.rfind("rewind=", 0) == 0) rewind_ticks_ = std::atoi(w.c_str() + 7);
         if (w.rfind("shot=", 0) == 0) ui_shot_ = w.substr(5);
+        if (w.rfind("size=", 0) == 0) {  // size=WxH: resize the window (a Steam Deck is 1280x800)
+            int sw = 0, sh = 0;
+            if (std::sscanf(w.c_str() + 5, "%dx%d", &sw, &sh) == 2 && sw > 0 && sh > 0) SDL_SetWindowSize(window_, sw, sh);
+        }
         if (w.rfind("click=", 0) == 0) {
             float x = float(std::atof(w.c_str() + 6)), y = float(std::atof(w.c_str() + w.find('/') + 1));
             SDL_Event e{};
@@ -1009,11 +1033,39 @@ void App::tick() {
 
     render();
 
-    if (!settings_.vsync) {
-        // Uncapped still shouldn't spin a core at 100%: cap at 500 fps.
-        const Uint64 spent = SDL_GetTicksNS() - now;
-        if (spent < 2'000'000) SDL_DelayPrecise(2'000'000 - spent);
+    pace_frame(now);
+}
+
+// Frame Limit: wait until this picture's slot is due. Screen Rate needs no waiting with
+// vsync on (presenting already waits for the display); Game Rate draws at 65.96 Hz, so on
+// a VRR display every refresh is a new game frame. Off still stops at 500 fps.
+void App::pace_frame(Uint64 frame_start) {
+    Uint64 period = 2'000'000;  // 500 fps
+    if (settings_.frame_limit == FrameLimit::Game) {
+        // The game's frame rate at the current game speed (65.96 Hz at Arcade).
+        period = Uint64(1e9 / (timing::kFrameRateHz * std::max(10.0, settings_.speed_percent) / 100.0));
+    } else if (settings_.frame_limit == FrameLimit::Screen) {
+        if (settings_.vsync) {
+            next_frame_ns_ = 0;
+            return;
+        }
+        float hz = 60.0f;
+        if (const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_)))
+            if (m->refresh_rate > 1.0f) hz = m->refresh_rate;
+        period = Uint64(1e9 / double(hz));
+    } else if (settings_.vsync) {
+        next_frame_ns_ = 0;
+        return;
     }
+    const Uint64 t = SDL_GetTicksNS();
+    if (settings_.frame_limit == FrameLimit::Off) {
+        if (t - frame_start < period) SDL_DelayPrecise(period - (t - frame_start));
+        return;
+    }
+    // Deadlines a period apart, so timing errors don't add up; start over after a stall.
+    if (next_frame_ns_ == 0 || t > next_frame_ns_ + period) next_frame_ns_ = t;
+    if (t < next_frame_ns_) SDL_DelayPrecise(next_frame_ns_ - t);
+    next_frame_ns_ += period;
 }
 
 void App::render() {

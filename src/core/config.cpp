@@ -35,6 +35,19 @@ const char* steer_mode_name(SteerMode m) {
     return "stick";
 }
 
+const char* frame_limit_name(FrameLimit m) {
+    switch (m) {
+        case FrameLimit::Screen: return "screen";
+        case FrameLimit::Game: return "game";
+        case FrameLimit::Off: return "off";
+    }
+    return "screen";
+}
+
+const char* sound_character_name(SoundCharacter m) {
+    return m == SoundCharacter::Cabinet ? "cabinet" : "clean";
+}
+
 namespace {
 
 std::string trim(const std::string& s) {
@@ -102,6 +115,11 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("view")) s->original_view = (*v == "original");
     if (auto v = get("fullscreen")) s->fullscreen = parse_bool(*v, s->fullscreen);
     if (auto v = get("vsync")) s->vsync = parse_bool(*v, s->vsync);
+    if (auto v = get("video.frame_limit")) {
+        for (FrameLimit m : {FrameLimit::Screen, FrameLimit::Game, FrameLimit::Off})
+            if (*v == frame_limit_name(m)) s->frame_limit = m;
+    }
+    if (auto v = get("enhanced.border")) s->enhanced.blur_border = *v == "blurred";
     if (auto v = get("speed_percent")) s->speed_percent = parse_double(*v, s->speed_percent, 10.0, 400.0);
     if (auto v = get("show_hud")) s->show_hud = parse_bool(*v, s->show_hud);
     if (auto v = get("enhanced.scale")) s->enhanced.scale = parse_scale(*v, s->enhanced.scale);
@@ -124,6 +142,9 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("steer.sensitivity")) s->steer_sensitivity = parse_int(*v, s->steer_sensitivity, 10, 400);
     if (auto v = get("steer.invert")) s->steer_invert = parse_bool(*v, s->steer_invert);
     if (auto v = get("audio.volume")) s->volume = parse_int(*v, s->volume, 0, 100);
+    if (auto v = get("audio.character")) s->sound = *v == "cabinet" ? SoundCharacter::Cabinet : SoundCharacter::Clean;
+    if (auto v = get("audio.stereo")) s->stereo_wide = *v == "wide";
+    if (auto v = get("audio.latency")) s->audio_latency = *v == "low" ? 0 : *v == "safe" ? 2 : 1;
     if (auto v = get("cpu.recompile")) s->recompile = parse_bool(*v, s->recompile);
     if (auto v = get("controls.rumble")) s->rumble = parse_int(*v, s->rumble, 0, 100);
     if (auto v = get("play.rewind")) s->rewind = parse_bool(*v, s->rewind);
@@ -143,6 +164,8 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "view = " << (s.original_view ? "original" : "enhanced") << "\n"
           << "fullscreen = " << (s.fullscreen ? 1 : 0) << "\n"
           << "vsync = " << (s.vsync ? 1 : 0) << "\n"
+          << "video.frame_limit = " << frame_limit_name(s.frame_limit) << "\n"
+          << "enhanced.border = " << (s.enhanced.blur_border ? "blurred" : "black") << "\n"
           << "speed_percent = " << s.speed_percent << "\n"
           << "show_hud = " << (s.show_hud ? 1 : 0) << "\n"
           << "enhanced.scale = " << scale_mode_name(s.enhanced.scale) << "\n"
@@ -160,6 +183,9 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "steer.sensitivity = " << s.steer_sensitivity << "\n"
           << "steer.invert = " << (s.steer_invert ? 1 : 0) << "\n"
           << "audio.volume = " << s.volume << "\n"
+          << "audio.character = " << sound_character_name(s.sound) << "\n"
+          << "audio.stereo = " << (s.stereo_wide ? "wide" : "mono") << "\n"
+          << "audio.latency = " << (s.audio_latency == 0 ? "low" : s.audio_latency == 2 ? "safe" : "normal") << "\n"
           << "cpu.recompile = " << (s.recompile ? 1 : 0) << "\n"
           << "controls.rumble = " << s.rumble << "\n"
           << "play.rewind = " << (s.rewind ? 1 : 0) << "\n"

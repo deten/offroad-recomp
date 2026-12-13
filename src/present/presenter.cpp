@@ -34,6 +34,7 @@ Presenter::~Presenter() {
     }
     for (auto* t : sharp_)
         if (t) SDL_DestroyTexture(t);
+    if (border_) SDL_DestroyTexture(border_);
 }
 
 void Presenter::submit(const FrameBuffer& fb) {
@@ -131,6 +132,27 @@ void Presenter::draw(const PresentSettings& s, double blend_t) {
     Slot& prev = slot_[cur_ ^ 1];
     const bool blend = s.frame_blend && prev.serial != 0;
     build(cur, s);
+    // Blurred border, behind the picture, when the picture leaves bars at the sides or top.
+    if (s.blur_border && (dst.w < float(out_w) || dst.h < float(out_h))) {
+        constexpr int kBlock = 16, BW = W / kBlock, BH = H / kBlock;
+        if (!border_) {
+            border_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, BW, BH);
+            if (border_) SDL_SetTextureScaleMode(border_, SDL_SCALEMODE_LINEAR);
+            border_pixels_.assign(std::size_t(BW) * BH, 0);
+        }
+        // pixels_ holds the current frame here: build() just made it, or made it last time.
+        if (border_ && (border_serial_ != cur.serial || border_key_ != cur.built_key)) {
+            border_serial_ = cur.serial;
+            border_key_ = cur.built_key;
+            box_average(pixels_.data(), W, H, kBlock, border_pixels_.data());
+            SDL_UpdateTexture(border_, nullptr, border_pixels_.data(), BW * int(sizeof(std::uint32_t)));
+        }
+        if (border_) {
+            SDL_SetTextureColorMod(border_, 96, 96, 96);
+            const SDL_FRect full{0, 0, float(out_w), float(out_h)};
+            SDL_RenderTexture(r_, border_, nullptr, &full);
+        }
+    }
     if (blend) build(prev, s);
     // The CRT image is already 3x with its own pixel structure: always smooth it the rest of the way.
     auto image = [&](Slot& sl, float alpha) {

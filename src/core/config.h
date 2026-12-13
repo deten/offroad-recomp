@@ -25,11 +25,21 @@ struct PresentSettings {
     int brightness = 0;         // -50..50
     int contrast = 100;         // 50..150 percent
     int saturation = 100;       // 0..200 percent
+    bool blur_border = false;   // fill the bars beside the picture with a dim blur of it, not black
     bool neutral_colour() const { return brightness == 0 && contrast == 100 && saturation == 100; }
 
     // The built-in, read-only "Original View" profile: what the arcade showed.
     static PresentSettings original() { return {}; }
 };
+
+// How often a picture is drawn. Screen: the display's refresh rate (with vsync that is
+// what vsync gives anyway). Game: the arcade's 65.96 Hz, a new game frame every time:
+// best with VRR, and the least work. Off: as fast as possible (capped at 500).
+enum class FrameLimit { Screen, Game, Off };
+// Cabinet: the amp and speaker's roll-off of the 8-bit DACs' hiss. Clean: the DACs as they are.
+enum class SoundCharacter { Clean, Cabinet };
+const char* frame_limit_name(FrameLimit m);
+const char* sound_character_name(SoundCharacter m);
 
 struct Settings {
     std::string romset;                 // remembered romset path (UTF-8)
@@ -37,6 +47,7 @@ struct Settings {
     bool original_view = false;         // which profile is active (remembered across sessions)
     bool fullscreen = false;
     bool vsync = true;
+    FrameLimit frame_limit = FrameLimit::Screen;
     double speed_percent = 100.0;       // game speed; anything but 100 is "Casual" for achievements
     bool show_hud = false;
 
@@ -50,6 +61,9 @@ struct Settings {
     bool steer_invert = false;
 
     int volume = 80;                    // 0..100; 0 = muted
+    SoundCharacter sound = SoundCharacter::Clean;
+    bool stereo_wide = false;           // mono-safe widening: left and right still sum to the original
+    int audio_latency = 1;              // 0 low (40 ms), 1 normal (60 ms), 2 safe (100 ms)
 
     // Run the game's code recompiled to native code (compiled on this machine at start),
     // or on the interpreter only. Same game either way; only the speed differs.

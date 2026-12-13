@@ -18,4 +18,9 @@ std::uint32_t adjust_colour(std::uint32_t xrgb, const PresentSettings& s);
 constexpr int kCrtScale = 3;
 void crt_expand(const std::uint32_t* src, int w, int h, int scanlines, std::uint32_t* dst);
 
+// Averages each block x block square of an XRGB image into one pixel: dst is
+// (w / block) x (h / block). Upscaled with a linear filter, it is a cheap heavy blur, used
+// for the border beside the picture.
+void box_average(const std::uint32_t* src, int w, int h, int block, std::uint32_t* dst);
+
 } // namespace offroad

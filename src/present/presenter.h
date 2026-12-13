@@ -56,6 +56,10 @@ private:
     int sharp_w_[2] = {0, 0}, sharp_h_[2] = {0, 0};
     int sharp_next_ = 0;
     std::vector<SDL_FRect> scanline_rects_;
+    // Blurred border: the picture averaged down to 20x15, drawn stretched and dimmed.
+    SDL_Texture* border_ = nullptr;
+    std::vector<std::uint32_t> border_pixels_;
+    std::uint64_t border_serial_ = 0, border_key_ = 0;
     SDL_FRect last_rect_{};
 };
 

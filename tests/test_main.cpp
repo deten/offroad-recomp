@@ -1,5 +1,6 @@
 // Unit tests. They never need game files; pass --romset <path> to also verify a real romset.
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -26,6 +27,7 @@
 #include "core/sha1.h"
 #include "core/sim_clock.h"
 #include "audio/mixer.h"
+#include "audio/post.h"
 #include "core/args.h"
 #include "machine/leland/eeprom_93c46.h"
 #include "machine/leland/pit8254.h"
@@ -166,6 +168,11 @@ static void test_settings_roundtrip() {
     a.ui_scale = 150;
     a.pause_unfocused = false;
     a.control_hints = false;
+    a.frame_limit = FrameLimit::Game;
+    a.enhanced.blur_border = true;
+    a.sound = SoundCharacter::Cabinet;
+    a.stereo_wide = true;
+    a.audio_latency = 2;
     a.game_version = "offroad3";
     CHECK(save_settings(file, a));
     Settings b;
@@ -183,6 +190,8 @@ static void test_settings_roundtrip() {
     CHECK(b.enhanced.filter == FilterMode::Sharp && b.enhanced.crt);
     CHECK(b.enhanced.brightness == -15 && b.enhanced.contrast == 120 && b.enhanced.saturation == 0);
     CHECK(b.ui_scale == 150 && !b.pause_unfocused && !b.control_hints && b.game_version == "offroad3");
+    CHECK(b.frame_limit == FrameLimit::Game && b.enhanced.blur_border);
+    CHECK(b.sound == SoundCharacter::Cabinet && b.stereo_wide && b.audio_latency == 2);
     // An older file with the on/off smooth filter.
     {
         std::ofstream f(file, std::ios::trunc);
@@ -217,6 +226,50 @@ static void test_step_repeat() {
     static_assert(StepRepeat::kCountsPerStep >= 11 && StepRepeat::kCountsPerStep <= 31);
 }
 
+// Level of a sine at `hz` after the post stage (left channel), relative to its input.
+static double post_gain(bool cabinet, double hz) {
+    audio::Post p;
+    p.configure(cabinet, false, 48000);
+    std::vector<float> in(48000), out;
+    for (std::size_t i = 0; i < in.size(); ++i) in[i] = float(0.5 * std::sin(2 * 3.14159265358979 * hz * double(i) / 48000.0));
+    p.process(in.data(), in.size(), out);
+    double a = 0, b = 0;
+    for (std::size_t i = 24000; i < in.size(); ++i) {  // after the filters settle
+        a += double(in[i]) * in[i];
+        b += double(out[2 * i]) * out[2 * i];
+    }
+    return std::sqrt(b / a);
+}
+
+static void test_audio_post() {
+    // Clean and mono: both channels are the input, unchanged.
+    audio::Post p;
+    p.configure(false, false, 48000);
+    const float in[5] = {0.0f, 0.25f, -0.5f, 1.0f, -1.0f};
+    std::vector<float> out;
+    p.process(in, 5, out);
+    CHECK(out.size() == 10);
+    for (int i = 0; i < 5; ++i) CHECK(out[std::size_t(2 * i)] == in[i] && out[std::size_t(2 * i + 1)] == in[i]);
+    // Cabinet: passes the middle, rolls off hiss and rumble.
+    CHECK(post_gain(true, 1000) > 0.95 && post_gain(true, 1000) < 1.05);
+    CHECK(post_gain(true, 15000) < 0.3);
+    CHECK(post_gain(true, 20) < 0.5);
+    CHECK(post_gain(false, 15000) > 0.99);
+    // Wide: left + right is twice the input, sample for sample.
+    audio::Post w;
+    w.configure(false, true, 48000);
+    std::vector<float> noise(2000), wout;
+    std::mt19937 rng(7);
+    for (auto& x : noise) x = std::uniform_real_distribution<float>(-1, 1)(rng);
+    w.process(noise.data(), noise.size(), wout);
+    bool sums = true, differs = false;
+    for (std::size_t i = 0; i < noise.size(); ++i) {
+        sums = sums && std::fabs(wout[2 * i] + wout[2 * i + 1] - 2 * noise[i]) < 1e-5f;
+        differs = differs || wout[2 * i] != wout[2 * i + 1];
+    }
+    CHECK(sums && differs);
+}
+
 static void test_image_ops() {
     PresentSettings s;
     for (std::uint32_t c : {0x000000u, 0xffffffu, 0x123456u, 0xff8000u}) CHECK(adjust_colour(c, s) == c);  // neutral
@@ -238,6 +291,17 @@ static void test_image_ops() {
     const std::uint32_t red_row = std::size_t(kCrtScale) * std::size_t(dw);  // row 3: source row 1, red pixel
     CHECK(dst[red_row] == 0xff0000u);
     CHECK(((dst[red_row + 1] >> 16) & 0xff) < 0xff);
+    // Box average: a 32x16 image of two flat halves gives their two colours.
+    {
+        std::vector<std::uint32_t> img(32 * 16);
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 32; ++x) img[std::size_t(y * 32 + x)] = x < 16 ? 0x204060u : 0xff0000u;
+        img[0] = 0x2040ffu;  // one odd pixel moves the blue average a little
+        std::uint32_t avg[2] = {};
+        box_average(img.data(), 32, 16, 16, avg);
+        CHECK((avg[0] & 0xffff00u) == 0x204000u && (avg[0] & 0xff) == 0x60 + (0xff - 0x60) / 256);
+        CHECK(avg[1] == 0xff0000u);
+    }
     // Scanlines darken the gap row and nothing else.
     std::vector<std::uint32_t> lines(dst.size());
     crt_expand(src, 2, 2, 100, lines.data());
@@ -1158,6 +1222,7 @@ int main(int argc, char** argv) {
     test_settings_roundtrip();
     test_image_ops();
     test_step_repeat();
+    test_audio_post();
     test_z80_timing();
     test_args();
     test_z80_next_is_io();

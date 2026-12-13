@@ -64,4 +64,22 @@ void crt_expand(const std::uint32_t* src, int w, int h, int scanlines, std::uint
     }
 }
 
+void box_average(const std::uint32_t* src, int w, int h, int block, std::uint32_t* dst) {
+    const int bw = w / block, bh = h / block, n = block * block;
+    for (int by = 0; by < bh; ++by) {
+        for (int bx = 0; bx < bw; ++bx) {
+            unsigned r = 0, g = 0, b = 0;
+            for (int y = by * block; y < (by + 1) * block; ++y) {
+                const std::uint32_t* row = src + std::size_t(y) * std::size_t(w) + std::size_t(bx * block);
+                for (int x = 0; x < block; ++x) {
+                    r += (row[x] >> 16) & 0xff;
+                    g += (row[x] >> 8) & 0xff;
+                    b += row[x] & 0xff;
+                }
+            }
+            dst[std::size_t(by) * std::size_t(bw) + std::size_t(bx)] = (r / unsigned(n)) << 16 | (g / unsigned(n)) << 8 | (b / unsigned(n));
+        }
+    }
+}
+
 } // namespace offroad

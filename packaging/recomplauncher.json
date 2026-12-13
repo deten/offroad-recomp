@@ -100,6 +100,35 @@
       }
     },
     {
+      "id": "frame_limit",
+      "label": "Frame Limit",
+      "group": "Display",
+      "help": "How often a picture is drawn. Game Rate draws each game frame once: smoothest with VRR, and the least battery.",
+      "choices": [
+        {
+          "label": "Screen Rate",
+          "set": {
+            "video.frame_limit": "screen"
+          }
+        },
+        {
+          "label": "Game Rate (66 Hz)",
+          "set": {
+            "video.frame_limit": "game"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "video.frame_limit": "off"
+          }
+        }
+      ],
+      "defaults": {
+        "video.frame_limit": "screen"
+      }
+    },
+    {
       "id": "view",
       "label": "Starting View",
       "group": "Display",
@@ -304,6 +333,29 @@
       },
       "defaults": {
         "enhanced.saturation": "100"
+      }
+    },
+    {
+      "id": "border",
+      "label": "Border",
+      "group": "Enhanced View",
+      "help": "What fills the bars beside the picture on wide screens.",
+      "choices": [
+        {
+          "label": "Black",
+          "set": {
+            "enhanced.border": "black"
+          }
+        },
+        {
+          "label": "Blurred",
+          "set": {
+            "enhanced.border": "blurred"
+          }
+        }
+      ],
+      "defaults": {
+        "enhanced.border": "black"
       }
     },
     {
@@ -548,6 +600,81 @@
       },
       "defaults": {
         "audio.volume": "80"
+      }
+    },
+    {
+      "id": "sound",
+      "label": "Sound",
+      "group": "Audio",
+      "help": "Cabinet softens the hiss of the 8-bit sound chips, as the arcade's amp and speaker did.",
+      "choices": [
+        {
+          "label": "Clean",
+          "set": {
+            "audio.character": "clean"
+          }
+        },
+        {
+          "label": "Cabinet",
+          "set": {
+            "audio.character": "cabinet"
+          }
+        }
+      ],
+      "defaults": {
+        "audio.character": "clean"
+      }
+    },
+    {
+      "id": "stereo",
+      "label": "Stereo",
+      "group": "Audio",
+      "help": "The arcade is mono. Wide spreads it across both speakers and still sounds right on one.",
+      "choices": [
+        {
+          "label": "Mono",
+          "set": {
+            "audio.stereo": "mono"
+          }
+        },
+        {
+          "label": "Wide",
+          "set": {
+            "audio.stereo": "wide"
+          }
+        }
+      ],
+      "defaults": {
+        "audio.stereo": "mono"
+      }
+    },
+    {
+      "id": "latency",
+      "label": "Audio Latency",
+      "group": "Audio",
+      "help": "Lower is more responsive; raise it if the sound crackles.",
+      "choices": [
+        {
+          "label": "Normal (60 ms)",
+          "set": {
+            "audio.latency": "normal"
+          }
+        },
+        {
+          "label": "Low (40 ms)",
+          "set": {
+            "audio.latency": "low"
+          }
+        },
+        {
+          "label": "Safe (100 ms)",
+          "set": {
+            "audio.latency": "safe"
+          }
+        }
+      ],
+      "defaults": {
+        "audio.latency": "normal"
       }
     },
     {
