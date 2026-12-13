@@ -14,7 +14,7 @@ constexpr int kMaxH = FrameBuffer::kHeight;
 std::uint64_t settings_key(const PresentSettings& s) {
     return std::uint64_t(s.crt) | std::uint64_t(s.crt ? s.scanlines : 0) << 1 | std::uint64_t(s.brightness + 64) << 8 |
            std::uint64_t(s.contrast) << 16 | std::uint64_t(s.saturation) << 24 | std::uint64_t(s.gamma) << 32 |
-           std::uint64_t(s.colour_filter) << 40;
+           std::uint64_t(s.colour_filter) << 40 | std::uint64_t(s.hd_tiles) << 48;
 }
 
 // A texture of the given size in `tex`, made again when the size changes.
@@ -41,10 +41,16 @@ Presenter::~Presenter() {
     for (auto& s : slot_) {
         if (s.tex) SDL_DestroyTexture(s.tex);
         if (s.crt) SDL_DestroyTexture(s.crt);
+        if (s.hd) SDL_DestroyTexture(s.hd);
     }
     for (auto* t : sharp_)
         if (t) SDL_DestroyTexture(t);
     if (border_) SDL_DestroyTexture(border_);
+}
+
+void Presenter::set_hd_pack(const HdPack* pack) {
+    hd_pack_ = pack;
+    for (auto& s : slot_) s.built_serial = 0;  // make them again
 }
 
 void Presenter::submit(const FrameBuffer& fb) {
@@ -61,6 +67,12 @@ void Presenter::submit(const FrameBuffer& fb) {
         s.h = kMaxH;
         std::copy(fb.pens.begin(), fb.pens.end(), s.pens.begin());
         s.palette = fb.palette;
+    }
+    s.has_spans = !s.direct && fb.has_spans && fb.tiles;
+    if (s.has_spans) {
+        s.tiles = fb.tiles;
+        s.spans = fb.spans;
+        s.span_line = fb.span_line;
     }
     s.serial = ++serial_;
 }
@@ -99,6 +111,30 @@ void Presenter::build(Slot& slot, const PresentSettings& s) {
     }
     ensure_texture(r_, slot.tex, slot.tex_w, slot.tex_h, w, h);
     if (slot.tex) SDL_UpdateTexture(slot.tex, nullptr, pixels_.data(), w * int(sizeof(std::uint32_t)));
+    // HD tile pack: the same picture, N times the size, with the pack's tiles in the background.
+    slot.hd_shown = false;
+    if (s.hd_tiles && !s.crt && hd_pack_ && !hd_pack_->empty() && slot.has_spans) {
+        const int k = hd_pack_->scale();
+        hd_pack_->compose(slot.pens.data(), w, h, slot.palette.data(), *slot.tiles, slot.spans, slot.span_line.data(),
+                          hd_pixels_);
+        if (!s.neutral_colour()) {
+            if (hd_lut_key_ != key) {
+                hd_lut_.resize(std::size_t(1) << 18);
+                for (std::uint32_t q = 0; q < (1u << 18); ++q) {
+                    auto expand = [](std::uint32_t v) { return (v << 2) | (v >> 4); };
+                    const std::uint32_t c = expand(q >> 12) << 16 | expand((q >> 6) & 63) << 8 | expand(q & 63);
+                    hd_lut_[q] = adjust_colour(c, s);
+                }
+                hd_lut_key_ = key;
+            }
+            for (auto& c : hd_pixels_) c = hd_lut_[(c >> 6 & 0x3f000) | (c >> 4 & 0xfc0) | (c >> 2 & 0x3f)];
+        }
+        ensure_texture(r_, slot.hd, slot.hd_w, slot.hd_h, w * k, h * k);
+        if (slot.hd) {
+            SDL_UpdateTexture(slot.hd, nullptr, hd_pixels_.data(), w * k * int(sizeof(std::uint32_t)));
+            slot.hd_shown = true;
+        }
+    }
     if (s.crt) {
         ensure_texture(r_, slot.crt, slot.crt_w, slot.crt_h, w * kCrtScale, h * kCrtScale);
         crt_expand(pixels_.data(), w, h, s.scanlines, crt_pixels_.data());
@@ -210,6 +246,7 @@ void Presenter::draw(const PresentSettings& s, double blend_t) {
     // The CRT image is already 3x with its own pixel structure: always smooth it the rest of the way.
     auto image = [&](Slot& sl, float alpha) {
         if (s.crt && sl.crt) blit(sl.crt, sl.w * kCrtScale, sl.h * kCrtScale, dst, FilterMode::Smooth, alpha);
+        else if (sl.hd_shown) blit(sl.hd, sl.hd_w, sl.hd_h, dst, s.filter, alpha);
         else if (sl.tex) blit(sl.tex, sl.w, sl.h, dst, s.filter, alpha);
     };
     if (blend) {

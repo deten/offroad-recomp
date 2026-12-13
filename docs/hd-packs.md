@@ -1,0 +1,48 @@
+# HD tile packs
+
+An HD tile pack redraws the arcade version's background (the track, the Speed Shop, the title screens) at a higher resolution. The game itself is unchanged: it still makes its original 320x240 picture, and the pack only changes how the background looks in the Enhanced view. Original View (F1 or L1) always shows the arcade picture.
+
+Packs work with every arcade romset: rev 4, rev 3 and the Track-Pak. The SNES version draws its picture another way and has no packs yet.
+
+## Using a pack
+
+1. Put the pack's folder in `hd-packs` in your data folder. The data folder is the one RecompLauncher gives the game, the one given with `--data`, or `recompdata` next to the executable.
+2. In Options, Display, choose it under **HD Tile Pack**. Each press goes to the next folder in `hd-packs`, then back to Off.
+
+The CRT look draws the original picture; turn it off to see a pack. Scaling, filters, scanlines, colour settings and frame blending all work with a pack.
+
+## Making a pack
+
+### 1. Dump the tiles
+
+In Options, Display, turn on **Dump Tiles for Packs** and play. Every background tile the game shows is written once, at its original 8x8 size, to `hd-dump` in the data folder. Turn it off to see how many were written. Play everything you want the pack to cover: the title screens, the initials, the Speed Shop, every track, the podium and the high scores.
+
+The headless tool does the same from a scripted run: `OFFROAD_HD_DUMP=<folder> offroad-headless <romset> <frames> <outdir>`.
+
+### 2. Redraw them
+
+Draw each tile larger, at one scale for the whole pack: 2x (16x16), 3x (24x24), 4x (32x32), up to 8x (64x64). Save each as a PNG under the same file name. Files of another size than the pack's first tile are skipped, and the log says how many.
+
+### 3. Name them
+
+A file name says which tile it replaces:
+
+| Name | Replaces |
+|---|---|
+| `<tile>_<colours>.png` | that tile when drawn in those colours (the name the dump gives) |
+| `<tile>.png` | that tile in any colours, wherever no `<tile>_<colours>` file matches |
+
+`<tile>` is 16 hex digits, a hash of the tile's 64 colour numbers, so the same picture has the same name in any romset. `<colours>` is 8 hex digits, a hash of the eight palette colours it is drawn in. The game reuses a tile in several colours (a crowd shirt, a flashing sign, the four player colours), so each comes out of the dump as its own file. When one drawing suits every colour, keep a single copy named `<tile>.png`.
+
+Files whose names aren't tile names (a read-me, a preview picture) are left alone.
+
+## What a pack can't change
+
+- **The foreground.** The board draws trucks, the scores, text and the race's moving parts into a second layer on top of the tiles. Wherever that layer has ink, the original pixel shows, enlarged. Only the background tiles are replaced.
+- **Colour changes the game makes over time.** A pack's tiles are pictures, not palettes. When the game changes a tile's colours (flashing, fades), the tile's `<colours>` changes too: dump those moments and draw each one, or use a `<tile>.png` and accept the same picture throughout.
+
+## How it works
+
+Each frame the machine records which tile, row and colours it drew along each line (`TileSpan` in `src/machine/machine.h`). It works these out from each line's scroll and tile bank, which save states keep, so rewind and states show the right tiles. The presenter then draws the frame N times larger: the original pixels enlarged, with the pack's tiles over every background pixel (`HdPack::compose` in `src/present/hd_pack.cpp`).
+
+`offroad_tests --romset <romset>` checks this on a real romset. It dumps a run's tiles and loads them back as a 1x pack and as a 3x pack enlarged by whole pixels. Both must give back the original frames exactly. A pack of solid tiles must change every background pixel and no foreground one.

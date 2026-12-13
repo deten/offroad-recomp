@@ -47,6 +47,8 @@
 #include "machine/leland/offroad_machine.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
+#include "core/paths.h"
+#include "present/hd_pack.h"
 #include "present/image_ops.h"
 #include "input/step_repeat.h"
 
@@ -2360,6 +2362,119 @@ static bool save_state_check(Machine& m, int warmup, int frames) {
     return first == second;
 }
 
+// HD tile packs on a real romset. A pack made of the game's own tiles, dumped from a run,
+// gives back the original picture exactly (1x), or exactly enlarged (3x). A pack of solid
+// tiles changes every background pixel and no foreground one. A loaded state has the tile layout it was saved with.
+static bool hd_pack_check(const Romset& r) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "offroad-hd-check";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    constexpr int kFrames = 2400;
+    auto run = [&](auto&& each) {
+        leland::OffroadMachine m(r);
+        m.record_tiles(true);
+        std::vector<float> discard;
+        for (int f = 0; f < kFrames; ++f) {
+            m.run_frame(scripted_input(f));
+            m.drain_audio(discard);
+            if (!each(m, f)) return false;
+        }
+        return true;
+    };
+    // Dump every tile shown.
+    TileDumper dump(dir / "x1");
+    run([&](leland::OffroadMachine& m, int) {
+        const FrameBuffer& fb = m.frame();
+        if (fb.has_spans) dump.dump(fb.pens.data(), fb.palette.data(), *fb.tiles, fb.spans);
+        return true;
+    });
+    std::printf("HD check: %zu tiles dumped\n", dump.written());
+    // The same tiles three times the size, and every tile as a solid colour.
+    fs::create_directories(dir / "x3", ec);
+    fs::create_directories(dir / "one", ec);
+    SDL_Surface* solid = SDL_CreateSurface(8, 8, SDL_PIXELFORMAT_XRGB8888);
+    SDL_FillSurfaceRect(solid, nullptr, 0xffff00ffu);
+    for (const auto& e : fs::directory_iterator(dir / "x1", ec)) {
+        SDL_SavePNG(solid, path_to_utf8(dir / "one" / e.path().filename()).c_str());
+        SDL_Surface* s = SDL_LoadPNG(path_to_utf8(e.path()).c_str());
+        if (!s) return false;
+        SDL_Surface* big = SDL_CreateSurface(24, 24, s->format);
+        SDL_BlitSurfaceScaled(s, nullptr, big, nullptr, SDL_SCALEMODE_NEAREST);
+        SDL_SavePNG(big, path_to_utf8(dir / "x3" / e.path().filename()).c_str());
+        SDL_DestroySurface(big);
+        SDL_DestroySurface(s);
+    }
+    SDL_DestroySurface(solid);
+    HdPack x1, x3, one;
+    std::string error;
+    if (!x1.load(dir / "x1", error) || !x3.load(dir / "x3", error) || !one.load(dir / "one", error)) {
+        std::printf("HD check: pack didn't load: %s\n", error.c_str());
+        return false;
+    }
+    if (x1.count() != dump.written() || x3.scale() != 3 || x1.scale() != 1) return false;
+    int compared = 0, replaced = 0;
+    bool ok = true;
+    std::vector<std::uint32_t> out;
+    std::vector<std::uint8_t> state;
+    std::vector<TileSpan> saved_spans;
+    const int w = FrameBuffer::kWidth, h = FrameBuffer::kHeight;
+    ok = ok && run([&](leland::OffroadMachine& m, int f) {
+        const FrameBuffer& fb = m.frame();
+        if (f == 1500) {
+            m.save_state(state);
+            saved_spans = fb.spans;
+        }
+        if (f == 1600) {
+            // A loaded state brings its tile layout with it; then the run goes on from here.
+            std::vector<std::uint8_t> now;
+            m.save_state(now);
+            if (!m.load_state(state.data(), state.size())) return false;
+            const bool same = m.frame().spans.size() == saved_spans.size() &&
+                              std::equal(saved_spans.begin(), saved_spans.end(), m.frame().spans.begin(),
+                                         [](const TileSpan& a, const TileSpan& b) {
+                                             return a.x == b.x && a.len == b.len && a.fx == b.fx && a.fy == b.fy &&
+                                                    a.group == b.group && a.tile == b.tile;
+                                         });
+            m.load_state(now.data(), now.size());
+            if (!same) std::printf("HD check: tile layout differs after a state load\n");
+            if (!same) return false;
+        }
+        if (f % 37 != 0 || !fb.has_spans) return true;
+        ++compared;
+        x1.compose(fb.pens.data(), w, h, fb.palette.data(), *fb.tiles, fb.spans, fb.span_line.data(), out);
+        for (int i = 0; i < w * h; ++i)
+            if (out[std::size_t(i)] != fb.palette[fb.pens[std::size_t(i)] & 0x3ff]) {
+                std::printf("HD check: 1x differs at frame %d pixel %d\n", f, i);
+                return false;
+            }
+        x3.compose(fb.pens.data(), w, h, fb.palette.data(), *fb.tiles, fb.spans, fb.span_line.data(), out);
+        for (int y = 0; y < h * 3; ++y)
+            for (int x = 0; x < w * 3; ++x)
+                if (out[std::size_t(y) * std::size_t(w) * 3 + std::size_t(x)] !=
+                    fb.palette[fb.pens[std::size_t(y / 3) * std::size_t(w) + std::size_t(x / 3)] & 0x3ff]) {
+                    std::printf("HD check: 3x differs at frame %d (%d, %d)\n", f, x, y);
+                    return false;
+                }
+        one.compose(fb.pens.data(), w, h, fb.palette.data(), *fb.tiles, fb.spans, fb.span_line.data(), out);
+        for (int i = 0; i < w * h; ++i) {
+            const std::uint16_t pen = fb.pens[std::size_t(i)];
+            // Background pixels all take the pack's colour; foreground ink stays as it was.
+            const bool ink = (pen >> 6) != 0;
+            if (out[std::size_t(i)] != (ink ? fb.palette[pen & 0x3ff] : 0xff00ffu)) {
+                std::printf("HD check: the solid pack drew wrong at frame %d pixel %d\n", f, i);
+                return false;
+            }
+            if (!ink) ++replaced;
+        }
+        return true;
+    });
+    std::printf("HD check: %d frames at 1x and 3x identical; solid pack drew %d background pixels, no ink: %s\n",
+                compared, replaced, ok && replaced > 0 ? "OK" : "FAILED");
+    fs::remove_all(dir, ec);
+    return ok && replaced > 0;
+}
+
 static void test_leland_save_state() {
     leland::OffroadMachine m(Romset::blank());
     CHECK(save_state_check(m, 30, 30));
@@ -2782,7 +2897,8 @@ int main(int argc, char** argv) {
         const bool rc_ok = recomp_check(r, 7200);
         const bool ev_ok = game_events_check(r);
         const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
-        return ok && rc_ok && ev_ok && lookup_ok ? 0 : 1;
+        const bool hd_ok = hd_pack_check(r);
+        return ok && rc_ok && ev_ok && lookup_ok && hd_ok ? 0 : 1;
     }
     test_sha1();
     test_crc32();

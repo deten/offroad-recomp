@@ -458,7 +458,7 @@ How it works:
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
-| 8+ | Post-1.0 | HD tile packs, slang shaders, mods, netplay, optional RetroAchievements |
+| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a), slang shaders, mods, netplay, optional RetroAchievements |
 
 ---
 
@@ -567,6 +567,20 @@ The presentation layer currently takes a 320x240 frame with a 1024-colour palett
 
 ### 14.5 Recompiling the 65816
 Unlike the Z80, an instruction's length depends on the M and X flags at that point (immediate operands are 1 or 2 bytes). The decoder follows those flags along each path from the vectors and from `REP`/`SEP`/`PLP`/`XCE`; where they can't be known, that code stays on the interpreter, which the runtime already falls back to.
+
+## 15. Phase 8: after 1.0
+
+Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its own milestone.
+
+### 15.1 Stages
+1. **8a** HD tile packs for the arcade background.
+
+### 15.2 Progress
+- **8a: HD tile packs.** The board's background is a ROM tilemap: 4,096 8x8 tiles of 3-bit colour, in 8 palette groups, scrolled as a whole. A CPU-drawn foreground layer (VRAM) sits on top. Each pixel's 10-bit pen holds both: background in d0-d5, foreground in d6-d9. The palette decides what shows, and a pen with any foreground bits shows the foreground.
+  - The machine keeps each line's scroll and tile bank (also in save states, version 2). When asked, it works out each frame's tile runs from them: tile, row, starting column and palette group. Tiles are named by a hash of their 64 colour numbers, so names don't depend on the romset, and by a hash of their eight colours.
+  - The presenter composes the frame N times larger. It enlarges the original pixels, then puts the pack's tile over every pixel whose pen has no foreground bits. With colour settings changed, the HD picture goes through a 6-bit-a-channel table. The CRT look keeps the original picture.
+  - Packs are folders of PNG files in `{data}/hd-packs`, at one scale from 2x to 8x, loaded with SDL's own PNG reader. Options, Display has the pack choice and a tile dump. The dump writes each tile in each set of colours once, at 1x, under the name a pack uses. The headless tool dumps too, with `OFFROAD_HD_DUMP`. A guide for makers is in [docs/hd-packs.md](hd-packs.md).
+  - How it was checked. `offroad_tests --romset` dumps a 2,400-frame run of coin, start and racing (156 tiles), then loads the dump as a 1x pack and, enlarged by whole pixels, as a 3x pack. On 65 frames, both give back the original picture exactly. A pack of solid tiles changes all 505,711 background pixels in those frames and no foreground pixel. A state loaded 100 frames after it was saved brings back its tile layout exactly. In the app, a 4x test pack built from a full game's 677 dumped tiles drew a race with bevelled background tiles and the foreground untouched, at 65.9 frames a second.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

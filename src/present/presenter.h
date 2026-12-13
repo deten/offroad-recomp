@@ -7,6 +7,7 @@
 
 #include "core/config.h"
 #include "machine/machine.h"
+#include "present/hd_pack.h"
 
 namespace offroad {
 
@@ -22,6 +23,10 @@ public:
     ~Presenter();
     Presenter(const Presenter&) = delete;
     Presenter& operator=(const Presenter&) = delete;
+
+    // The HD tile pack to draw with when PresentSettings::hd_tiles is on (nullptr: none).
+    // The pack must outlive its use here.
+    void set_hd_pack(const HdPack* pack);
 
     // Call after every emulated frame. Keeps the last two frames for blending.
     void submit(const FrameBuffer& fb);
@@ -41,6 +46,14 @@ private:
         std::vector<std::uint16_t> pens;
         std::array<std::uint32_t, 1024> palette{};
         std::vector<std::uint32_t> xrgb;
+        // The background tile layout, for HD tile packs (when the machine recorded it).
+        std::shared_ptr<const TileSet> tiles;
+        std::vector<TileSpan> spans;
+        std::array<std::uint32_t, FrameBuffer::kHeight + 1> span_line{};
+        bool has_spans = false;
+        SDL_Texture* hd = nullptr;  // w*N x h*N, made when an HD pack draws this frame
+        int hd_w = 0, hd_h = 0;
+        bool hd_shown = false;
         std::uint64_t serial = 0;        // which submit() this is
         std::uint64_t built_serial = 0;  // what the textures were made from...
         std::uint64_t built_key = 0;     // ...with which settings
@@ -54,6 +67,11 @@ private:
     void blit(SDL_Texture* src, int src_w, int src_h, const SDL_FRect& dst, FilterMode f, float alpha);
 
     SDL_Renderer* r_;
+    const HdPack* hd_pack_ = nullptr;
+    std::vector<std::uint32_t> hd_pixels_;
+    // Colour adjustment of HD pictures: a table of 262,144 colours (6 bits a channel).
+    std::vector<std::uint32_t> hd_lut_;
+    std::uint64_t hd_lut_key_ = ~0ull;
     Slot slot_[2];
     int cur_ = 0;
     std::uint64_t serial_ = 0;

@@ -53,7 +53,7 @@ The SNES version needs your own dump of *Super Off Road* (USA): `.sfc`, `.smc` o
 | 5 / 6 / 7 | Coin for players 1-3 |
 | 9 | Service (test mode) |
 
-On the title screen, **Options** and **Exit** buttons sit in the bottom corner for the mouse; they go away once a coin is in. Every F-key setting is also in Options. Gas, nitro, coin, rewind and steering keys, and the controller's gas, nitro, coin, rewind and view buttons, can be changed in Options > Controls. Save states are kept in the `states` folder of your data folder.
+On the title screen, **Options** and **Exit** buttons sit in the bottom corner for the mouse; they go away once a coin is in. Every F-key setting is also in Options. Gas, nitro, coin, rewind and steering keys, and the controller's gas, nitro, coin, rewind and view buttons, can be changed in Options > Controls. Save states are kept in the `states` folder of your data folder. HD tile packs, which redraw the arcade background at a higher resolution, go in its `hd-packs` folder; [docs/hd-packs.md](docs/hd-packs.md) says how to use and make them.
 
 Game speed is independent of your display: the game always runs at the arcade's 65.956 Hz whether your screen is 60 Hz, 144 Hz or variable refresh.
 

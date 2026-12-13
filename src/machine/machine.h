@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <vector>
 
 #include "core/machine_timing.h"
@@ -25,6 +26,22 @@ struct MachineInputs {
     bool service = false;
 };
 
+// A machine's background tiles, for HD tile packs: each 8x8 tile's colour numbers (0-7,
+// 64 a tile, row by row) and a hash of them that names the tile whatever ROM it is in.
+struct TileSet {
+    int count = 0;
+    std::vector<std::uint8_t> pixels;
+    std::vector<std::uint64_t> hashes;
+};
+
+// A run of one background tile along a line of the frame: pixels x .. x+len-1 show the
+// tile's row fy from column fx on, in colours group*8 .. group*8+7 of the palette.
+struct TileSpan {
+    std::int16_t x = 0;
+    std::uint8_t len = 0, fx = 0, fy = 0, group = 0;
+    std::uint16_t tile = 0;
+};
+
 // The machine's output for one frame, exactly as the hardware composes it. The arcade
 // board: 10-bit pens (background d0-d5, VRAM foreground d6-d9) into a 1024-entry palette,
 // 320x240. A machine that makes colours directly (the SNES, 256x224) fills `xrgb` instead,
@@ -40,6 +57,13 @@ struct FrameBuffer {
     // A pixel's width over its height on the original screen: 1 for the arcade monitor,
     // 8/7 for the SNES on a TV.
     float pixel_aspect = 1.0f;
+    // The background tile layout, filled only while the machine is asked to record it
+    // (Machine::record_tiles): the spans of line y are spans[span_line[y] .. span_line[y+1]).
+    // A pixel shows its tile when its pen's foreground bits (d6-d9) are 0.
+    std::shared_ptr<const TileSet> tiles;
+    std::vector<TileSpan> spans;
+    std::array<std::uint32_t, kHeight + 1> span_line{};
+    bool has_spans = false;
 };
 
 // Palette RAM byte -> colour. MAME: palette_device::BGR_233 (R = bits 0-2, G = 3-5, B = 6-7).
@@ -68,6 +92,9 @@ public:
     virtual std::int64_t clock_hz() const { return timing::kVideoXtalHz; }
     virtual std::int64_t frame_ticks() const { return timing::kFrameXtalTicks; }
     double frame_rate_hz() const { return double(clock_hz()) / double(frame_ticks()); }
+    // HD tile packs: record each frame's background tile layout in the frame (false: don't,
+    // the default, and spare the work). Machines without a tile layer ignore it.
+    virtual void record_tiles(bool /*on*/) {}
     // How many players the machine takes.
     virtual int players() const { return 3; }
 

@@ -70,6 +70,19 @@ OffroadMachine::OffroadMachine(const Romset& roms, std::unique_ptr<SoundBoard> s
             }
         }
 
+    {
+        auto set = std::make_shared<TileSet>();
+        set->count = ntiles;
+        set->pixels = tiles_;
+        set->hashes.resize(std::size_t(ntiles));
+        for (int t = 0; t < ntiles; ++t) {
+            std::uint64_t h = 1469598103934665603ull;  // FNV-1a over the 64 colour numbers
+            for (int i = 0; i < 64; ++i) h = (h ^ tiles_[std::size_t(t) * 64 + std::size_t(i)]) * 1099511628211ull;
+            set->hashes[std::size_t(t)] = h;
+        }
+        fb_.tiles = std::move(set);
+    }
+
     eeprom_.load_image(roms.region(Region::Eeprom).data());
 
     // --- master bus ----------------------------------------------------------------
@@ -535,6 +548,7 @@ void OffroadMachine::run_frame(const MachineInputs& in) {
     sound_->run_until(line_start_cycle_);
     mixer_.advance_to(line_start_cycle_ * 4);
     ++frame_;
+    if (record_tiles_) build_spans();
 }
 
 void OffroadMachine::begin_line(int line) {
@@ -611,8 +625,46 @@ recomp::CpuLayout OffroadMachine::code_layout(int cpu) const {
     return l;
 }
 
+void OffroadMachine::record_tiles(bool on) {
+    if (on == record_tiles_) return;
+    record_tiles_ = on;
+    fb_.has_spans = false;
+    fb_.spans.clear();
+    if (on && frame_ > 0) build_spans();
+}
+
+// The background tile layout of the frame just drawn, from each line's scroll and bank:
+// the same tiles render_line drew, as runs along each line.
+void OffroadMachine::build_spans() {
+    fb_.spans.clear();
+    for (int line = 0; line < FrameBuffer::kHeight; ++line) {
+        fb_.span_line[std::size_t(line)] = std::uint32_t(fb_.spans.size());
+        const int bank = line_bank_[std::size_t(line)];
+        const int char_bank = ((bank >> 4) & 0x03) << 10;
+        const int prom_bank = ((bank >> 3) & 1) << 13;
+        const int my = (line + line_yscroll_[std::size_t(line)]) & 0x7ff;
+        const int row = my >> 3;
+        const int row_bits = ((row & 0x1f) << 8) | ((row & 0xe0) << 9);
+        for (int x = 0; x < FrameBuffer::kWidth;) {
+            const int mx = (x + line_xscroll_[std::size_t(line)]) & 0x7ff;
+            const int idx = ((mx >> 3) & 0xff) | row_bits;
+            const std::uint8_t p = bg_prom_[std::size_t((prom_bank | idx) & 0x1ffff)];
+            const int tile = (p | ((idx >> 7) & 0x300) | char_bank) & 0xfff;
+            const int len = std::min(8 - (mx & 7), FrameBuffer::kWidth - x);
+            fb_.spans.push_back({std::int16_t(x), std::uint8_t(len), std::uint8_t(mx & 7), std::uint8_t(my & 7),
+                                 std::uint8_t(p >> 5), std::uint16_t(tile)});
+            x += len;
+        }
+    }
+    fb_.span_line[FrameBuffer::kHeight] = std::uint32_t(fb_.spans.size());
+    fb_.has_spans = true;
+}
+
 void OffroadMachine::render_line(int line) {
     std::uint16_t* dst = &fb_.pens[std::size_t(line) * FrameBuffer::kWidth];
+    line_xscroll_[std::size_t(line)] = xscroll_;
+    line_yscroll_[std::size_t(line)] = yscroll_;
+    line_bank_[std::size_t(line)] = gfxbank_;
     const int char_bank = ((gfxbank_ >> 4) & 0x03) << 10;
     const int prom_bank = ((gfxbank_ >> 3) & 1) << 13;
     const int my = (line + yscroll_) & 0x7ff;
@@ -645,7 +697,7 @@ namespace offroad::leland {
 
 namespace {
 // Bump whenever any serialize() list changes.
-constexpr std::uint32_t kStateVersion = 1;
+constexpr std::uint32_t kStateVersion = 2;  // 2: each line's scroll and tile bank
 }
 
 void OffroadMachine::serialize(StateIO& s) {
@@ -656,6 +708,13 @@ void OffroadMachine::serialize(StateIO& s) {
     for (auto& p : vram_port_) s.io(p.addr, p.latch, p.buffer);
     s.io(dial_last_input_, dial_last_result_, in0_, in1_, in3_base_, pedal_, dial_pos_, dial_frac_);
     s.io(line_, cycle_frac_, line_start_cycle_, frame_, fb_.pens, fb_.palette);
+    if (io_version_ >= 2) {
+        s.io(line_xscroll_, line_yscroll_, line_bank_);
+    } else {  // a version 1 state: the scroll and bank at the end of the frame, on every line
+        line_xscroll_.fill(xscroll_);
+        line_yscroll_.fill(yscroll_);
+        line_bank_.fill(gfxbank_);
+    }
     s.mark(state_tag("CPUS"));
     master_.serialize(s);
     slave_.serialize(s);
@@ -683,7 +742,7 @@ bool OffroadMachine::load_state(const std::uint8_t* data, std::size_t size) {
     StateIO check = StateIO::loader(data, size);
     std::uint32_t magic = 0, version = 0, rom_size = 0;
     check.io(magic, version, rom_size);
-    if (!check.ok() || magic != state_tag("ORST") || version != kStateVersion ||
+    if (!check.ok() || magic != state_tag("ORST") || version < 1 || version > kStateVersion ||
         rom_size != rom_id())
         return false;
 
@@ -691,15 +750,19 @@ bool OffroadMachine::load_state(const std::uint8_t* data, std::size_t size) {
     save_state(undo);
     StateIO s = StateIO::loader(data, size);
     s.io(magic, version, rom_size);
+    io_version_ = version;
     serialize(s);
+    io_version_ = kStateVersion;
     if (!s.ok() || s.position() != size) {
         StateIO back = StateIO::loader(undo.data(), undo.size());
         back.io(magic, version, rom_size);
         serialize(back);
         rebuild_maps();
+        if (record_tiles_) build_spans();
         return false;
     }
     rebuild_maps();
+    if (record_tiles_) build_spans();
     return true;
 }
 

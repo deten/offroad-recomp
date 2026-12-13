@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- HD tile packs (phase 8): redraw the arcade version's background at 2x to 8x. Options, Display has an HD Tile Pack choice and a Dump Tiles switch that writes every background tile shown, ready to redraw. The trucks, text and the rest of the foreground stay as the game draws them. docs/hd-packs.md explains making a pack; a test of the romset checks that a pack of the game's own tiles gives back its picture exactly
+- Save states made from now on record each line's scroll, so states and rewind show a pack's tiles right; older states still load
 - Arcade version: Up and Down work on the game's own menus. They move a row on the initials and birthdate grids, a place on the country list, and up or down a column in the Speed Shop
 - The SNES version runs in about 57% of the time it took (the picture is drawn faster, unchanged to the pixel), leaving room for run-ahead on slower PCs and the Steam Deck
 - SNES version: between races the hint bar says how to finish a name (pick EXIT, one Up from the top row of letters) and how to leave the shop (Start Next Race)

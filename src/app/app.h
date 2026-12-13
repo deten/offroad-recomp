@@ -89,7 +89,7 @@ private:
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
-                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition,
+                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
@@ -159,6 +159,14 @@ private:
     bool audio_ok_ = false;  // the audio subsystem started
     std::vector<float> audio_buf_;
     std::unique_ptr<Presenter> presenter_;
+    // HD tile packs: the one loaded (settings_.hd_pack names it) and the tile dump.
+    HdPack hd_pack_;
+    std::string hd_loaded_;   // the folder hd_pack_ holds ("" none)
+    std::string hd_error_;    // why settings_.hd_pack didn't load
+    std::unique_ptr<TileDumper> dumper_;
+    std::filesystem::path hd_packs_dir() const { return data_dir_ / "hd-packs"; }
+    std::vector<std::string> hd_pack_names() const;
+    void apply_hd_pack();
     std::unique_ptr<Overlay> overlay_;
     Input input_;
     SimClock clock_;

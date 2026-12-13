@@ -65,6 +65,7 @@ public:
 
     // True while the attract loop runs: no credit, no game. The game keeps this at master
     // RAM 0xE03E: 1 in attract mode, 0 from a coin until game over.
+    void record_tiles(bool on) override;
     bool attract_mode() const { return master_ram_[0x03e] == 1; }
 
     const z80::Cpu& master() const { return master_; }
@@ -128,6 +129,13 @@ private:
     std::vector<std::uint8_t> slave_rom_;    // 0x80000 (Track-Pak 0x90000), rotated twice
     std::vector<std::uint8_t> bg_prom_;      // 0x20000 tilemap
     std::vector<std::uint8_t> tiles_;        // 4096 tiles x 64 pixels (0..7)
+    bool record_tiles_ = false;
+    // Each line's scroll and tile bank as it was drawn, for the HD tile layout (also after a
+    // state load, so they are part of save states from version 2).
+    std::array<std::uint16_t, 240> line_xscroll_{}, line_yscroll_{};
+    std::array<std::uint8_t, 240> line_bank_{};
+    std::uint32_t io_version_ = 2;  // the save state version serialize() reads or writes
+    void build_spans();
 
     // RAM
     std::array<std::uint8_t, 0x1000> master_ram_{};

@@ -167,6 +167,7 @@ bool App::init_video() {
     SDL_SetRenderVSync(renderer_, settings_.vsync ? 1 : 0);
     SDL_Log("Renderer: %s", SDL_GetRendererName(renderer_));
     presenter_ = std::make_unique<Presenter>(renderer_);
+    apply_hd_pack();
     overlay_ = std::make_unique<Overlay>(renderer_);
     overlay_->set_ui_scale(float(settings_.ui_scale) / 100.0f);
     return true;
@@ -710,6 +711,12 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::ColourBlind, {"Colour-Blind Filter", cvd[int(settings_.colour_filter)], true}});
         v.push_back({Item::Blend, {"Frame Blending (Enhanced)", on_off(e.frame_blend), true}});
         v.push_back({Item::Border, {"Border (Enhanced)", e.blur_border ? "Blurred" : "Black", true}});
+        {
+            std::string pack = settings_.hd_pack.empty() ? "Off" : settings_.hd_pack;
+            if (!settings_.hd_pack.empty() && !hd_error_.empty()) pack += " (not loaded)";
+            v.push_back({Item::HdPack, {"HD Tile Pack (Enhanced)", pack, true}});
+            v.push_back({Item::DumpTiles, {"Dump Tiles for Packs", on_off(dumper_ != nullptr), true}});
+        }
         v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
         const std::string game_rate = snes_playing() ? "Game Rate (60 Hz)" : "Game Rate (66 Hz)";
         const std::string limits[] = {"Screen Rate", game_rate, "Off"};
@@ -990,6 +997,28 @@ void App::menu_activate(int dir) {
             input_.configure(settings_);
             break;
         case Item::Hud: settings_.show_hud = !settings_.show_hud; break;
+        case Item::HdPack: {
+            // Off, then each folder in {data}/hd-packs.
+            std::vector<std::string> names = hd_pack_names();
+            names.insert(names.begin(), std::string());
+            int i = 0;
+            for (int k = 0; k < int(names.size()); ++k)
+                if (names[std::size_t(k)] == settings_.hd_pack) i = k;
+            settings_.hd_pack = names[std::size_t(cycle(i, int(names.size())))];
+            if (names.size() == 1)
+                show_toast("No HD tile packs: put one in " + path_to_utf8(hd_packs_dir()));
+            apply_hd_pack();
+            break;
+        }
+        case Item::DumpTiles:
+            if (dumper_) {
+                show_toast(std::to_string(dumper_->written()) + " tiles in " + path_to_utf8(dumper_->dir()));
+                dumper_.reset();
+            } else {
+                dumper_ = std::make_unique<TileDumper>(data_dir_ / "hd-dump");
+                show_toast("Writing each new tile to " + path_to_utf8(data_dir_ / "hd-dump"));
+            }
+            break;
         case Item::ToKeys: if (dir == 0) { page_ = Page::Keys; menu_sel_ = 0; } return;
         case Item::ToButtons: if (dir == 0) { page_ = Page::Buttons; menu_sel_ = 0; } return;
         case Item::BindLeft: case Item::BindRight: case Item::BindGas: case Item::BindNitro:
@@ -1110,6 +1139,39 @@ void App::menu_vertical(MachineInputs& in) {
         s.sent_at = at;
         s.frames = 0;
     }
+}
+
+// The folders in {data}/hd-packs, sorted by name.
+std::vector<std::string> App::hd_pack_names() const {
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(hd_packs_dir(), ec))
+        if (e.is_directory(ec)) names.push_back(path_to_utf8(e.path().filename()));
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+// Loads the pack settings_.hd_pack names, if it isn't loaded already, and hands it to the
+// presenter. A pack that won't load leaves HD off and says why in the menu and the log.
+void App::apply_hd_pack() {
+    if (settings_.hd_pack == hd_loaded_ && hd_error_.empty()) return;
+    presenter_->set_hd_pack(nullptr);
+    hd_pack_.clear();
+    hd_loaded_.clear();
+    hd_error_.clear();
+    if (settings_.hd_pack.empty()) return;
+    std::string error;
+    if (!hd_pack_.load(hd_packs_dir() / path_from_utf8(settings_.hd_pack), error)) {
+        hd_error_ = error;
+        SDL_Log("HD tile pack %s: %s", settings_.hd_pack.c_str(), error.c_str());
+        show_toast("HD tile pack not loaded: " + error);
+        return;
+    }
+    hd_loaded_ = settings_.hd_pack;
+    presenter_->set_hd_pack(&hd_pack_);
+    SDL_Log("HD tile pack %s: %zu tiles at %dx%s", hd_loaded_.c_str(), hd_pack_.count(), hd_pack_.scale(),
+            hd_pack_.skipped() ? (", " + std::to_string(hd_pack_.skipped()) + " files skipped").c_str() : "");
+    show_toast("HD tile pack: " + std::to_string(hd_pack_.count()) + " tiles");
 }
 
 // Events from either version's watcher. The SNES version's achievement events and its
@@ -1444,7 +1506,12 @@ void App::tick() {
         menu_vertical(in);
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         if (nitro_frames_ > 0) { in.player[0].nitro = true; --nitro_frames_; }
+        machine_->record_tiles(dumper_ || !hd_loaded_.empty());
         machine_->run_frame(in);
+        if (dumper_ && machine_->frame().has_spans && machine_->frame().tiles) {
+            const FrameBuffer& fb = machine_->frame();
+            dumper_->dump(fb.pens.data(), fb.palette.data(), *fb.tiles, fb.spans);
+        }
         watch_game();
         if (settings_.rewind && (machine_->frame_number() & 1) == 0) {
             machine_->save_state(state_buf_);
@@ -1534,6 +1601,7 @@ void App::render() {
     if (machine_) {
         PresentSettings active = settings_.original_view ? PresentSettings::original() : settings_.enhanced;
         active.colour_filter = settings_.colour_filter;
+        active.hd_tiles = !settings_.original_view && !hd_loaded_.empty();
         presenter_->draw(active, clock_.fraction());
         if (settings_.show_hud) {
             HudStats s;

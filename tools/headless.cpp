@@ -4,6 +4,7 @@
 // OFFROAD_INPUTS="from-to:what[=value],..." adds scripted controls for frames from..to
 // (inclusive), for player 1 unless what ends in 2 or 3: pedal[=0..255], nitro, steer=counts,
 // coin, service. Example: "600-605:coin,700-705:nitro,760-9999:pedal,800-860:steer=2".
+// OFFROAD_HD_DUMP=<folder> writes each background tile shown, for HD tile packs.
 #include <array>
 #include <algorithm>
 #include <chrono>
@@ -22,6 +23,7 @@
 
 #include "core/romset.h"
 #include "machine/leland/offroad_machine.h"
+#include "present/hd_pack.h"
 #include "recomp/runtime.h"
 
 using namespace offroad;
@@ -116,6 +118,11 @@ int main(int argc, char** argv) {
     // OFFROAD_RAMDUMP=<file>: master then slave RAM (4 KB each) after every frame.
     std::ofstream ram_dump;
     if (const char* d = std::getenv("OFFROAD_RAMDUMP")) ram_dump.open(d, std::ios::binary);
+    std::unique_ptr<TileDumper> tile_dump;
+    if (const char* d = std::getenv("OFFROAD_HD_DUMP")) {
+        tile_dump = std::make_unique<TileDumper>(std::filesystem::path(d));
+        m.record_tiles(true);
+    }
     // OFFROAD_COVERAGE=<file>: how much of what runs code discovery finds. Entries from
     // <file> are used if it exists; where execution enters code that was not found is
     // recorded and written back, as the dispatcher will do.
@@ -246,6 +253,8 @@ int main(int argc, char** argv) {
             m.io_trace = nullptr;
         }
         m.run_frame(in);
+        if (tile_dump && m.frame().has_spans)
+            tile_dump->dump(m.frame().pens.data(), m.frame().palette.data(), *m.frame().tiles, m.frame().spans);
         m.drain_audio(audio);
         if (mixlog) {
             std::array<float, audio::Mixer::kMaxSources> act{};
