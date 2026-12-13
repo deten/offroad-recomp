@@ -390,9 +390,15 @@ MachineInputs Input::sample_frame() {
     }
 
     if (menu_steering_) {
-        for (int p = 0; p < 3; ++p) in.player[p].dial_counts += menu_step_[p].update(dir[p], now);
+        for (int p = 0; p < 3; ++p) {
+            in.player[p].dial_counts += menu_step_[p].update(dir[p], now);
+            const float v = menu_vstep_[p].update(in.player[p].vertical, now);
+            menu_vertical_[p] = v > 0 ? 1 : v < 0 ? -1 : 0;
+        }
     } else {
         for (auto& s : menu_step_) s.update(0, now);
+        for (auto& s : menu_vstep_) s.update(0, now);
+        for (int& v : menu_vertical_) v = 0;
     }
     for (auto& pl : in.player) pl.dial_counts = std::clamp(pl.dial_counts, -kDialMaxPerFrame, kDialMaxPerFrame);
     return in;

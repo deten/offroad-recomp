@@ -84,6 +84,10 @@ public:
     // On the game's own menu screens, arrow keys, D-pad and stick move its cursor one place
     // per tap (repeating when held) instead of spinning the steering continuously.
     void set_menu_steering(bool on) { menu_steering_ = on; }
+    bool menu_steering() const { return menu_steering_; }
+    // On those menus: an Up (-1) or Down (+1) tap by a player this frame, repeating while
+    // held; 0 otherwise.
+    int menu_vertical(int player) const { return menu_vertical_[player]; }
     // Playing the SNES version: the Up and Down arrows are its D-pad, never gas.
     void set_snes(bool on) { snes_ = on; }
     // The next controller to press a button takes this seat (-1: cancel). That press does
@@ -120,6 +124,8 @@ private:
     bool menu_steering_ = false;
     bool snes_ = false;
     StepRepeat menu_step_[3];
+    StepRepeat menu_vstep_[3];
+    int menu_vertical_[3] = {};
     SDL_JoystickID last_pad_ = 0;  // 0: the keyboard was used last
     SteerMode steer_mode_ = SteerMode::Stick;
     float sensitivity_ = 1.0f;

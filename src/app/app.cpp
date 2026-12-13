@@ -819,7 +819,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("Steer", keys(Bind::Left) + " / " + keys(Bind::Right));
             info("Gas", keys(Bind::Gas));
             info("Nitro", keys(Bind::Nitro));
-            info("Pick (initials, Speed Shop)", "Steer, then " + b.nitro);
+            info("Pick (initials, Speed Shop)", "Arrows, then " + b.nitro);
             info("Rewind (hold)", keys(Bind::Rewind));
             info("Original / Enhanced view", "F1");
             info("Menu", "Esc");
@@ -829,7 +829,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("Steer", "Left stick or D-pad");
             info("Gas", b.gas);
             info("Nitro", b.nitro);
-            info("Pick (initials, Speed Shop)", "Steer, then " + b.nitro);
+            info("Pick (initials, Speed Shop)", "D-pad or stick, then " + b.nitro);
             info("Rewind (hold)", b.rewind);
             info("Original / Enhanced view", b.view);
             info("Steering: stick, gyro, pad", b.gas == "R2" ? "R1" : "RB");
@@ -1075,6 +1075,43 @@ void App::watch_game() {
     ach_.presence(leland::presence_text(watcher_.view()));
 }
 
+// Up and Down on the arcade's menus, which the game itself steers only left and right: a
+// press walks the cursor a row on the letter and date grids, a place on the country list
+// and up or down a column in the Speed Shop. Steps go one at a time, each sent only once the
+// cursor has moved for the last: the game reads the spinner partway through a frame, so
+// counts sent while it is about to arrive would carry it a place too far.
+void App::menu_vertical(MachineInputs& in) {
+    leland::OffroadMachine* arcade = arcade_playing();
+    for (int p = 0; p < 3; ++p) {
+        MenuSeek& s = menu_seek_[p];
+        if (!arcade || !input_.menu_steering()) {
+            s.active = false;
+            continue;
+        }
+        const std::uint8_t* ram = arcade->master_ram();
+        if (const int v = input_.menu_vertical(p)) {
+            // A press while walking goes on from where the walk is headed.
+            if (auto j = leland::menu_jump(ram, p, v, s.active ? s.jump.target : -1)) {
+                const int sent_at = s.active ? s.sent_at : -1, frames = s.frames;
+                s = {true, *j, sent_at, frames};
+            }
+        }
+        if (!s.active) continue;
+        const int at = ram[s.jump.addr];
+        if (leland::menu_task(ram, p) != s.jump.task || at == s.jump.target) {
+            s.active = false;
+            continue;
+        }
+        if (s.sent_at == at) {
+            if (++s.frames > 20) s.active = false;  // the step was not taken: give up
+            continue;
+        }
+        in.player[p].dial_counts = float(s.jump.dir) * StepRepeat::kCountsPerStep;
+        s.sent_at = at;
+        s.frames = 0;
+    }
+}
+
 // Events from either version's watcher. The SNES version's achievement events and its
 // leaderboard are its own ("snes_" names, board 2): a win there isn't an arcade win.
 void App::on_game_event(const GameEvent& e) {
@@ -1298,7 +1335,7 @@ std::string App::control_hint() const {
         return b.coin + "  Insert coin and play   " + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
     const bool rev4 = romset_.version == GameVersion::Rev4;
     if (rev4 && !watcher_.view().racing)  // initials, birthdate, Speed Shop, results
-        return steer + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
+        return (b.keyboard ? std::string("Arrows") : steer) + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
     return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
            b.menu + "  Menu";
 }
@@ -1404,6 +1441,7 @@ void App::tick() {
         input_.set_menu_steering(arcade_playing() && romset_.version == GameVersion::Rev4 &&
                                  !offroad_->attract_mode() && !watcher_.view().racing);
         MachineInputs in = input_.sample_frame();
+        menu_vertical(in);
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         if (nitro_frames_ > 0) { in.player[0].nitro = true; --nitro_frames_; }
         machine_->run_frame(in);

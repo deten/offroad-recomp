@@ -2497,6 +2497,48 @@ static void test_snes_watcher() {
 
 // Game events from RAM, on hand-made RAM: a race starts, a player laps, uses nitro and
 // finishes; the same in attract mode (a demo race) reports nothing.
+// Up and Down on the arcade's menus: rows of the grids, the country list, the shop's columns.
+static void test_menu_jump() {
+    std::vector<std::uint8_t> m(0x1000, 0);
+    auto screen = [&](int player, std::uint16_t task, int cursor, int list = 0) {
+        const int base = 0x100 * (player + 1);
+        m[base + 5] = std::uint8_t(task);
+        m[base + 6] = std::uint8_t(task >> 8);
+        m[base + 0x6e] = std::uint8_t(cursor);
+        m[base + 0x77] = std::uint8_t(list);
+    };
+    auto target = [&](int player, int vertical) {
+        const auto j = leland::menu_jump(m.data(), player, vertical);
+        return j ? j->target * j->dir : -1000;  // the sign carries the way it steps
+    };
+    screen(0, 0x4653, 0);                   // initials, on A
+    CHECK(target(0, 1) == 5);               // down to F
+    CHECK(target(0, -1) == -1000);          // nothing above the top row
+    screen(0, 0x4653, 24);                  // on Y
+    CHECK(target(0, 1) == 28);              // down to SKIP at the end of the short last row
+    screen(0, 0x4653, 25);                  // on Z, in the last row
+    CHECK(target(0, 1) == -1000);
+    CHECK(target(0, -1) == -20);            // up to U
+    screen(0, 0x4d8a, 1);                   // months, three to a row: on FEB
+    CHECK(target(0, 1) == 4);               // MAY
+    screen(1, 0x508d, 57);                  // player 2's year
+    CHECK(target(1, -1) == -52);
+    screen(2, 0x5690, 0, 7);                // country, on the last of 8
+    CHECK(target(2, 1) == -1000);
+    CHECK(target(2, -1) == -6);
+    screen(0, 0x4019, 0);                   // shop: Nitro, top left
+    CHECK(target(0, 1) == -1);              // down to Tires: one step back round the ring
+    CHECK(target(0, -1) == -1000);
+    screen(0, 0x4019, 3);                   // Top Speed, middle right
+    CHECK(target(0, 1) == 5);               // down to Start Next Race: a step forward
+    CHECK(target(0, -1) == -4);             // up to Accel: a step back
+    screen(0, 0x4653, 0);
+    const auto j = leland::menu_jump(m.data(), 0, 1, 5);  // from a walk's target, not the cursor
+    CHECK(j && j->target == 10);
+    screen(0, 0x1234, 0);                   // any other screen
+    CHECK(target(0, 1) == -1000);
+}
+
 static void test_game_watcher() {
     namespace R = leland::ram;
     std::vector<std::uint8_t> m(0x1000, 0);
@@ -2784,6 +2826,7 @@ int main(int argc, char** argv) {
     test_leland_blank_romset();
     test_leland_save_state();
     test_rewind_buffer();
+    test_menu_jump();
     test_game_watcher();
     test_snes_watcher();
     test_leland_recompiled_blank();

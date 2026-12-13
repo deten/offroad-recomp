@@ -126,6 +126,15 @@ private:
     int rewind_ticks_ = 0;
 
     leland::GameWatcher watcher_;
+    // Up/Down on the arcade's menus: a cursor being walked to a place, one step a read.
+    struct MenuSeek {
+        bool active = false;
+        leland::MenuJump jump;
+        int sent_at = -1;  // the cursor when the last step was sent, until it moves
+        int frames = 0;    // since then
+    };
+    MenuSeek menu_seek_[3];
+    void menu_vertical(MachineInputs& in);
     snes::Watcher snes_watcher_;
     std::vector<GameEvent> events_;
     std::array<Uint64, 3> last_knock_{};  // last wall or bump rumble, per player (SDL ticks)

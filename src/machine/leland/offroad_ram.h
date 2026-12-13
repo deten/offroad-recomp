@@ -4,6 +4,7 @@
 // docs/ram-map.md lists each field and how it was confirmed. Offsets are from 0xE000.
 #include <cstdint>
 #include <string>
+#include <optional>
 #include <vector>
 
 #include "core/race_events.h"
@@ -55,6 +56,21 @@ struct GameView {
 
 constexpr int kTrackCount = 7;
 const char* track_name(int track);  // "Fandango", ...; nullptr when unknown
+
+// Up and Down on the game's own menus (rev 4). The game moves a cursor one place at a
+// time, in reading order on the grids and around the Speed Shop's boxes; MenuJump says
+// where a press should take it and which way to step there. docs/ram-map.md, Menu cursor.
+struct MenuJump {
+    std::uint16_t addr = 0;  // the cursor, as an offset into master RAM
+    int target = 0;
+    int dir = 0;             // +1 a step to the right, -1 to the left
+    std::uint16_t task = 0;  // the screen, as its task's resume address
+};
+// The player's (0-2) jump for an Up (-1) or Down (+1) press from cursor position `from`
+// (-1: where the cursor is now); nothing when the screen has no place in that direction.
+std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, int vertical, int from = -1);
+// The resume address of a player's menu task: which menu screen that player is on.
+std::uint16_t menu_task(const std::uint8_t* master_ram, int player);
 
 using GameEventKind = offroad::GameEventKind;
 using GameEvent = offroad::GameEvent;

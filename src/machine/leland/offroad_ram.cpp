@@ -101,4 +101,63 @@ std::string presence_text(const GameView& v) {
     return s;
 }
 
+
+std::uint16_t menu_task(const std::uint8_t* master_ram, int player) {
+    const std::uint8_t* p = master_ram + 0x100 * (player + 1);
+    return std::uint16_t(p[0x05] | p[0x06] << 8);
+}
+
+std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, int vertical, int from) {
+    // Each player's panel keeps its task at E1x5 (x the player, 1-3), the grid cursor at
+    // E1x6E and the country list's at E1x77.
+    const std::uint16_t task = menu_task(master_ram, player);
+    const std::uint16_t base = std::uint16_t(0x100 * (player + 1));
+    struct Grid {
+        std::uint16_t task;
+        int first, last;  // cursor values, in reading order
+        int columns;
+    };
+    static constexpr Grid kGrids[] = {
+        {0x4653, 0, 28, 5},   // initials: A-Z, space, back, SKIP
+        {0x4d8a, 0, 13, 3},   // birth month: JAN-DEC, back, SKIP
+        {0x4ef1, 0, 32, 5},   // birth day: 1-31, back, SKIP
+        {0x508d, 30, 99, 5},  // birth year: the year itself
+    };
+    MenuJump j;
+    j.task = task;
+    for (const Grid& g : kGrids) {
+        if (g.task != task) continue;
+        j.addr = std::uint16_t(base + 0x6e);
+        const int at = from >= 0 ? from : master_ram[j.addr];
+        if (at < g.first || at > g.last) return std::nullopt;
+        const int row = (at - g.first) / g.columns, last_row = (g.last - g.first) / g.columns;
+        if (vertical < 0 && row == 0) return std::nullopt;
+        if (vertical > 0 && row == last_row) return std::nullopt;
+        j.target = std::min(at + g.columns * vertical, g.last);  // down to a short last row: its end
+        j.dir = vertical;
+        return j;
+    }
+    if (task == 0x5690) {  // country: a list of 8, top to bottom
+        j.addr = std::uint16_t(base + 0x77);
+        const int at = from >= 0 ? from : master_ram[j.addr];
+        if (at + vertical < 0 || at + vertical > 7) return std::nullopt;
+        j.target = at + vertical;
+        j.dir = vertical;
+        return j;
+    }
+    if (task == 0x4019) {  // Speed Shop: two columns of three, the cursor going clockwise
+        // Left column top to bottom: 0 1 2. Right column: 4 3 5. Clockwise: 0 4 3 5 2 1.
+        j.addr = std::uint16_t(base + 0x6e);
+        const int at = from >= 0 ? from : master_ram[j.addr];
+        static constexpr int kLeft[] = {0, 1, 2}, kRight[] = {4, 3, 5};
+        for (int r = 0; r < 3; ++r) {
+            const int to = r + vertical;
+            if (to < 0 || to > 2) continue;
+            if (at == kLeft[r]) { j.target = kLeft[to]; j.dir = -vertical; return j; }
+            if (at == kRight[r]) { j.target = kRight[to]; j.dir = vertical; return j; }
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace offroad::leland

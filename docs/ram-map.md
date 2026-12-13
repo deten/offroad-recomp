@@ -35,6 +35,25 @@ The initials, birthdate, country and Speed Shop screens all move one cursor with
 
 So the port sends 12 counts at once for each tap of an arrow key, D-pad or stick on these screens, repeating while held (`src/input/step_repeat.h`). Sending 6 counts a frame, as it does while racing, moved the cursor every two frames: four places for a short tap.
 
+The game itself has no up or down. For Up and Down the port walks the cursor to the place above or below, one 12-count step at a time, sending each only once the cursor has moved for the last. The game reads the spinner partway through a frame, so steps sent every frame overshoot by one. Each player's panel has its own page: player 1 at E1xx, player 2 at E2xx, player 3 at E3xx. Offsets are within the page (`menu_jump` in `src/machine/leland/offroad_ram.cpp`):
+
+| Offset | Meaning |
+|---|---|
+| x05-x06 | The panel task's resume address, which tells the screens apart (below) |
+| x6E | Cursor on the grids and in the Speed Shop (E16E above) |
+| x77 | Cursor on the country list, 0-7 from USA at the top to France |
+
+| Task | Screen | Cursor values, in reading order |
+|---|---|---|
+| 4653 | Initials | 0-28: A-Z, space, back, SKIP; 5 to a row |
+| 4D8A | Birth month | 0-13: JAN-DEC, back, SKIP; 3 to a row |
+| 4EF1 | Birth day | 0-32: 1-31, back, SKIP; 5 to a row |
+| 508D | Birth year | 30-99, the year itself; 5 to a row |
+| 5690 | Country | the list at x77 |
+| 4019 | Speed Shop | Left column 0 Nitro, 1 Tires, 2 Shocks; right column 4 Accel, 3 Top Speed, 5 Start Next Race. A step to the right goes clockwise: 0, 4, 3, 5, 2, 1 |
+
+Steering one step to the right adds one to the cursor on the grids and the list.
+
 ## Trucks
 
 Four records of 0x100 bytes from E100: red (player 1), yellow (player 2), blue (player 3), grey (Ironman). The HUD's columns are in the same order.

@@ -33,7 +33,7 @@ offroad-recomp --game path/to/offroad.zip --snes path/to/dump.sfc [--edition sne
 
 The SNES version needs your own dump of *Super Off Road* (USA): `.sfc`, `.smc` or a zip holding one. The arcade version starts unless `--edition snes` is given. Settings are shared and each version keeps its own saves. On the SNES the coin key is Start and Select (start, then join), gas is B, nitro is Y, and the arrows are the D-pad.
 
-**First time?** Press **5** to insert a coin. Pick your initials, birthdate and country with Left/Right and Space (or choose SKIP), then race: Left/Right steer, Up is gas, Space is nitro. A bar at the edge of the screen shows the keys for wherever you are, and **How to Play** on the title screen or in the pause menu lists them all.
+**First time?** Press **5** to insert a coin. Pick your initials, birthdate and country with the arrow keys and Space (or choose SKIP), then race: Left/Right steer, Up is gas, Space is nitro. A bar at the edge of the screen shows the keys for wherever you are, and **How to Play** on the title screen or in the pause menu lists them all.
 
 | Key / button | Action |
 |---|---|
