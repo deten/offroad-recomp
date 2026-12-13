@@ -75,6 +75,7 @@ void Cpu::step() {
         }
     }
     execute(w65_fetch(r));
+    if (e) s = std::uint16_t(0x0100u | (s & 0xffu));
     ++instructions;
 }
 
@@ -259,7 +260,7 @@ void Cpu::execute(std::uint8_t op) {
         }
         case 0xfc: {  // JSR (abs,X): pushes come between the operand's two bytes
             const std::uint16_t lo_byte = w65_fetch(r);
-            w65_push16(r, r->pc);  // the address of the operand's last byte
+            w65_push16_long(r, r->pc);  // the address of the operand's last byte
             const std::uint16_t base = std::uint16_t(lo_byte | w65_fetch(r) << 8);
             w65_io(r);
             const std::uint16_t at = std::uint16_t(base + r->x);
@@ -269,10 +270,10 @@ void Cpu::execute(std::uint8_t op) {
         }
         case 0x22: {  // JSL long
             const std::uint16_t target = w65_fetch16(r);
-            w65_push(r, r->pb);
+            w65_push_long(r, r->pb);
             w65_io(r);
             const std::uint8_t bank = w65_fetch(r);
-            w65_push16(r, std::uint16_t(r->pc - 1u));
+            w65_push16_long(r, std::uint16_t(r->pc - 1u));
             r->pb = bank;
             r->pc = target;
             break;
@@ -286,8 +287,8 @@ void Cpu::execute(std::uint8_t op) {
         case 0x6b:  // RTL
             w65_io(r);
             w65_io(r);
-            r->pc = std::uint16_t(w65_pull16(r) + 1u);
-            r->pb = w65_pull(r);
+            r->pc = std::uint16_t(w65_pull16_long(r) + 1u);
+            r->pb = w65_pull_long(r);
             break;
         case 0x40:  // RTI
             w65_io(r);
@@ -303,7 +304,7 @@ void Cpu::execute(std::uint8_t op) {
             break;
         case 0x02:  // COP
             w65_fetch(r);
-            w65_interrupt(r, r->e ? kCopEmu : kCopNative, 0);
+            w65_interrupt(r, r->e ? kCopEmu : kCopNative, 1);
             break;
 
         // --- stack ---------------------------------------------------------------------------
@@ -313,7 +314,7 @@ void Cpu::execute(std::uint8_t op) {
         case 0x08: implied(); w65_push(r, r->e ? std::uint8_t(r->p | W65_X | W65_M) : r->p); break;
         case 0x8b: implied(); w65_push(r, r->db); break;
         case 0x4b: implied(); w65_push(r, r->pb); break;
-        case 0x0b: implied(); w65_push16(r, r->d); break;
+        case 0x0b: implied(); w65_push16_long(r, r->d); break;
         case 0x68:
             implied(); w65_io(r);
             w65_lda(r, mw ? w65_pull16(r) : w65_pull(r));
@@ -335,25 +336,25 @@ void Cpu::execute(std::uint8_t op) {
             break;
         case 0xab:
             implied(); w65_io(r);
-            r->db = w65_pull(r);
+            r->db = w65_pull_long(r);
             w65_nz(r, r->db, 0);
             break;
         case 0x2b:
             implied(); w65_io(r);
-            r->d = w65_pull16(r);
+            r->d = w65_pull16_long(r);
             w65_nz(r, r->d, 1);
             break;
-        case 0xf4: w65_push16(r, w65_fetch16(r)); break;  // PEA
+        case 0xf4: w65_push16_long(r, w65_fetch16(r)); break;  // PEA
         case 0xd4: {  // PEI
             const std::uint32_t at = w65_am_dp(r);
             const std::uint16_t lo = w65_rd(r, at);
-            w65_push16(r, std::uint16_t(lo | w65_rd(r, w65_next(at)) << 8));
+            w65_push16_long(r, std::uint16_t(lo | w65_rd(r, w65_next(at)) << 8));
             break;
         }
         case 0x62: {  // PER
             const std::uint16_t rel = w65_fetch16(r);
             w65_io(r);
-            w65_push16(r, std::uint16_t(r->pc + rel));
+            w65_push16_long(r, std::uint16_t(r->pc + rel));
             break;
         }
 
@@ -412,7 +413,7 @@ void Cpu::execute(std::uint8_t op) {
         case 0x54: w65_block_move(r, 1); break;  // MVN
         case 0x44: w65_block_move(r, 0); break;  // MVP
         case 0xea: implied(); break;             // NOP
-        case 0x42: w65_fetch(r); break;          // WDM: a two-byte no-op
+        case 0x42: w65_io(r); r->pc = std::uint16_t(r->pc + 1u); break;  // WDM: skips a byte it doesn't read
         case 0xcb: w65_io(r); w65_io(r); r->waiting = 1; break;
         case 0xdb: w65_io(r); w65_io(r); r->stopped = 1; break;
         default: break;

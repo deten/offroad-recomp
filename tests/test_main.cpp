@@ -1160,6 +1160,125 @@ static void test_snes_machine() {
     CHECK(apu.to_cpu[2] == 0x42);  // the program's stand-in echoes
 }
 
+// The public per-instruction 65816 suite (SingleStepTests), converted to flat text, when
+// given: --w65816-tests <folder>. Checks registers, memory and every bus cycle.
+struct SstBus : w65816::Bus {
+    std::vector<std::uint8_t> mem = std::vector<std::uint8_t>(1u << 24, 0);
+    struct Cycle { long addr; int value; char kind; };
+    std::vector<Cycle> log;
+    SstBus() {
+        w65816::Bus::ctx = this;
+        read = [](void* c, std::uint32_t a) -> std::uint8_t {
+            auto* b = static_cast<SstBus*>(c);
+            b->log.push_back({long(a), b->mem[a], 'r'});
+            return b->mem[a];
+        };
+        write = [](void* c, std::uint32_t a, std::uint8_t v) {
+            auto* b = static_cast<SstBus*>(c);
+            b->log.push_back({long(a), v, 'w'});
+            b->mem[a] = v;
+        };
+        io = [](void* c) { static_cast<SstBus*>(c)->log.push_back({-1, -1, 'i'}); };
+    }
+};
+
+static int w65816_suite(const std::filesystem::path& dir) {
+    std::vector<std::filesystem::path> files;
+    for (const auto& e : std::filesystem::directory_iterator(dir))
+        if (e.path().extension() == ".txt") files.push_back(e.path());
+    std::sort(files.begin(), files.end());
+    SstBus bus;
+    long total = 0, state_fail = 0, cycle_fail = 0;
+    for (const auto& file : files) {
+        std::ifstream in(file);
+        long n = 0, sf = 0, cf = 0;
+        std::string first_state, first_cycles;
+        std::string tag;
+        while (in >> tag) {
+            std::string name, part;
+            in >> name >> part;
+            name += " " + part;
+            in >> part;
+            name += " " + part;
+            auto read_regs = [&](unsigned v[10]) { in >> tag; for (int i = 0; i < 10; ++i) in >> v[i]; };
+            auto read_ram = [&](std::vector<std::pair<unsigned, unsigned>>& r) {
+                int k;
+                in >> tag >> k;
+                r.resize(std::size_t(k));
+                for (auto& pr : r) in >> pr.first >> pr.second;
+            };
+            unsigned ini[10], fin[10];
+            std::vector<std::pair<unsigned, unsigned>> ram0, ram1;
+            read_regs(ini);
+            read_ram(ram0);
+            read_regs(fin);
+            read_ram(ram1);
+            int nc;
+            in >> tag >> nc;
+            std::vector<SstBus::Cycle> want(static_cast<std::size_t>(nc));
+            for (auto& c : want) {
+                std::string k;
+                in >> c.addr >> c.value >> k;
+                c.kind = k[0];
+            }
+            if (!in) break;
+            ++n;
+            for (auto& pr : ram0) bus.mem[pr.first] = std::uint8_t(pr.second);
+            w65816::Cpu c;
+            c.bus = &bus;
+            c.pc = std::uint16_t(ini[0]); c.s = std::uint16_t(ini[1]); c.p = std::uint8_t(ini[2]);
+            c.a = std::uint16_t(ini[3]); c.x = std::uint16_t(ini[4]); c.y = std::uint16_t(ini[5]);
+            c.db = std::uint8_t(ini[6]); c.d = std::uint16_t(ini[7]); c.pb = std::uint8_t(ini[8]); c.e = std::uint8_t(ini[9]);
+            w65_fix_mode(&c);  // emulation mode keeps S in page 1; 8-bit X and Y have no high byte
+            bus.log.clear();
+            const std::uint8_t op = bus.mem[std::uint32_t(c.pb) << 16 | c.pc];
+            c.step();
+            if (op == 0xcb || op == 0xdb) c.step();  // the suite records one cycle of the halted CPU
+            if (op == 0x44 || op == 0x54)  // block moves repeat themselves until done
+                for (int guard = 0; guard < 70000 && c.pc == std::uint16_t(ini[0]); ++guard) c.step();
+            const unsigned got[10] = {c.pc, c.s, c.p, c.a, c.x, c.y, c.db, c.d, c.pb, c.e};
+            std::string why;
+            static const char* const kReg[10] = {"pc", "s", "p", "a", "x", "y", "dbr", "d", "pbr", "e"};
+            for (int i = 0; i < 10; ++i)
+                if (got[i] != fin[i]) why += std::string(" ") + kReg[i] + " " + std::to_string(got[i]) + "!=" + std::to_string(fin[i]);
+            for (auto& pr : ram1)
+                if (bus.mem[pr.first] != pr.second)
+                    why += " [" + std::to_string(pr.first) + "] " + std::to_string(bus.mem[pr.first]) + "!=" + std::to_string(pr.second);
+            if (!why.empty()) {
+                ++sf;
+                if (first_state.empty()) first_state = name + ":" + why;
+            }
+            // Cycles: the same count, kinds, and the address and value of each access.
+            std::string cwhy;
+            if (bus.log.size() != want.size()) cwhy = " " + std::to_string(bus.log.size()) + " cycles, want " + std::to_string(want.size());
+            else
+                for (std::size_t i = 0; i < want.size() && cwhy.empty(); ++i) {
+                    const auto& g = bus.log[i];
+                    const auto& w = want[i];
+                    if (g.kind != w.kind || (w.kind != 'i' && (g.addr != w.addr || (w.value >= 0 && g.value != w.value))))
+                        cwhy = " cycle " + std::to_string(i) + ": " + g.kind + " " + std::to_string(g.addr) + " want " +
+                               w.kind + " " + std::to_string(w.addr);
+                }
+            if (!cwhy.empty()) {
+                ++cf;
+                if (first_cycles.empty()) first_cycles = name + ":" + cwhy;
+            }
+            for (auto& pr : ram0) bus.mem[pr.first] = 0;
+            for (auto& pr : ram1) bus.mem[pr.first] = 0;
+            for (auto& g : bus.log) if (g.addr >= 0) bus.mem[std::size_t(g.addr)] = 0;
+        }
+        total += n;
+        state_fail += sf;
+        cycle_fail += cf;
+        if (sf || cf)
+            std::printf("%s: %ld tests, %ld state, %ld cycles%s%s%s%s\n", file.filename().string().c_str(), n, sf, cf,
+                        first_state.empty() ? "" : "\n    ", first_state.c_str(), first_cycles.empty() ? "" : "\n    ",
+                        first_cycles.c_str());
+    }
+    std::printf("65816 suite: %ld tests, %ld with wrong state, %ld with wrong bus cycles\n", total, state_fail, cycle_fail);
+    return state_fail || cycle_fail ? 1 : 0;
+}
+
 // A real dump, when given: --snes <file>.
 static int snes_dump_check(const std::filesystem::path& file) {
     snes::Cartridge c;
@@ -1758,6 +1877,8 @@ static bool romset_lookup_check(const std::filesystem::path& zip) {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--w65816-tests")
+        return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
     if (argc == 3 && std::string(argv[1]) == "--snes")
         return snes_dump_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
     if (argc == 3 && std::string(argv[1]) == "--romset") {

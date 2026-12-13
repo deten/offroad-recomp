@@ -106,6 +106,25 @@ static inline uint8_t w65_pull(w65816_regs* r) {
     r->s = r->e ? (uint16_t)(0x0100u | ((r->s + 1u) & 0xffu)) : (uint16_t)(r->s + 1u);
     return w65_rd(r, r->s);
 }
+/* The 65816's own stack instructions (PEA, PEI, PER, PHD, PLD, PLB, JSL, RTL, JSR (a,x))
+ * move S across the whole of bank 0 even in emulation mode; S is put back in page 1 once
+ * the instruction is done (w65_fix_mode). */
+static inline void w65_push_long(w65816_regs* r, uint8_t v) {
+    w65_wr(r, r->s, v);
+    r->s = (uint16_t)(r->s - 1u);
+}
+static inline uint8_t w65_pull_long(w65816_regs* r) {
+    r->s = (uint16_t)(r->s + 1u);
+    return w65_rd(r, r->s);
+}
+static inline void w65_push16_long(w65816_regs* r, uint16_t v) {
+    w65_push_long(r, (uint8_t)(v >> 8));
+    w65_push_long(r, (uint8_t)v);
+}
+static inline uint16_t w65_pull16_long(w65816_regs* r) {
+    uint16_t lo = w65_pull_long(r);
+    return (uint16_t)(lo | (uint16_t)(w65_pull_long(r) << 8));
+}
 static inline void w65_push16(w65816_regs* r, uint16_t v) {
     w65_push(r, (uint8_t)(v >> 8));
     w65_push(r, (uint8_t)v);
@@ -426,7 +445,8 @@ static inline void w65_branch(w65816_regs* r, int taken) {
     }
 }
 
-/* Taking an interrupt or BRK/COP: push the return state and jump through the vector.
+/* Taking an interrupt or BRK/COP: push the return state and jump through the vector. In
+ * emulation mode the pushed P has bit 4 (B) set for BRK and COP and clear for interrupts.
  * Vectors are in bank 0: native at $FFE4.., emulation at $FFF4... */
 static inline void w65_interrupt(w65816_regs* r, uint16_t vector, int brk) {
     if (!r->e) w65_push(r, r->pb);
