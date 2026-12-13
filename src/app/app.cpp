@@ -1288,6 +1288,9 @@ std::string App::control_hint() const {
     if (snes_playing()) {
         if (attract_mode()) return b.coin + "  Start and join   " + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
         const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
+        if (!snes_watcher_.view().racing)  // the driver names, the shop, the results
+            return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas +
+                   "  Pick   Name: pick EXIT (Up from the top row)   Shop: Start Next Race   " + b.menu + "  Menu";
         return steer + "  Steer   " + gas + "  Gas / Pick   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
                b.menu + "  Menu";
     }

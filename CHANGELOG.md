@@ -2,6 +2,10 @@
 
 Notable changes, newest first.
 
+## [Unreleased]
+
+- SNES version: between races the hint bar says how to finish a name (pick EXIT, one Up from the top row of letters) and how to leave the shop (Start Next Race)
+
 ## [0.4.0-beta.1] - 2026-12-13
 
 - The SNES version (Super Off Road, USA) plays in the window, from your own cartridge dump (.sfc, .smc or a zip of one) given with `--snes`, dropped on the window or kept next to the executable. The pause menu's Version line and a title-screen button switch between it and the arcade instantly; with only one of them, the other's entry says to add it. Settings are shared, saves are kept apart, and save states, rewind and run-ahead work there too. `--edition snes` starts in it
