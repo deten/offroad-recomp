@@ -22,6 +22,7 @@
 #include "machine/machine.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/snes/snes_ram.h"
+#include "core/mods.h"
 #include "net/netplay.h"
 #include "present/presenter.h"
 #include "recomp/runtime.h"
@@ -73,7 +74,22 @@ private:
     void poll_recompile();
     void stop_recompile();
     void save_codemap();
-    std::filesystem::path snes_dir() const { return data_dir_ / "versions" / "snes-usa"; }
+    // The SNES version's folder for saves and its code map: its own with mods on.
+    std::filesystem::path snes_dir() const {
+        return snes_mods_hash_ ? data_dir_ / "modded" / mod_folder_name("snes-usa", snes_mods_hash_)
+                               : data_dir_ / "versions" / "snes-usa";
+    }
+
+    // Mods ({data}/mods): patches applied to the loaded game. A modded game keeps its saves,
+    // code map and states in {data}/modded/<version>-<hash>, apart from the original's.
+    std::vector<ModInfo> mods_found_;
+    std::uint32_t arcade_mods_hash_ = 0, snes_mods_hash_ = 0;
+    std::filesystem::path mods_dir() const { return data_dir_ / "mods"; }
+    static std::string mod_folder_name(const char* version, std::uint32_t hash);
+    std::vector<ModInfo> enabled_mods() const;
+    void log_mods(const char* what, const ModResult& r);
+    void toggle_mod(int index);
+    std::vector<std::string> mod_errors_;  // from the last load, shown on the Mods page
     void drop_snes_runtime();
 
     // What the game is doing, read from its RAM after each real frame: rumble, achievement
@@ -83,7 +99,7 @@ private:
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
@@ -92,6 +108,7 @@ private:
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
                       GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles,
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
+                      ToMods, Mod, OpenModsFolder,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();

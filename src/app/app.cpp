@@ -112,6 +112,12 @@ int App::run(int argc, char** argv) {
     if (env_set("RECOMPLAUNCHER")) SDL_Log("Started by RecompLauncher");
 
     load_settings(config_file_, &settings_);
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(mods_dir(), ec);  // there for the player to find
+        mods_found_ = find_mods(mods_dir());
+        if (!mods_found_.empty()) SDL_Log("Mods found: %zu, on: %zu", mods_found_.size(), enabled_mods().size());
+    }
 
     // Romset: --romset, then the remembered one, then next to the executable.
     std::optional<std::filesystem::path> rom_path;
@@ -280,9 +286,15 @@ bool App::load_romset_from(const std::filesystem::path& p) {
     save_codemap();
     if (playing) machine_ = nullptr;
     romset_ = std::move(loaded);
+    mod_errors_.clear();
+    const ModResult mods = apply_arcade_mods(enabled_mods(), romset_);
+    log_mods("Arcade", mods);
+    arcade_mods_hash_ = mods.hash;
     // Rev 4 keeps its files in the data folder itself (as before other versions were
-    // supported); every other version gets its own folder for NVRAM, code map and states.
-    arcade_dir_ = romset_.version == GameVersion::Rev4 ? data_dir_ : data_dir_ / "versions" / game_set(romset_.version).id;
+    // supported); every other version gets its own folder for NVRAM, code map and states,
+    // and so does a modded game.
+    if (arcade_mods_hash_) arcade_dir_ = data_dir_ / "modded" / mod_folder_name(game_set(romset_.version).id, arcade_mods_hash_);
+    else arcade_dir_ = romset_.version == GameVersion::Rev4 ? data_dir_ : data_dir_ / "versions" / game_set(romset_.version).id;
     std::error_code ec;
     std::filesystem::create_directories(arcade_dir_, ec);
     settings_.romset = path_to_utf8(std::filesystem::absolute(p));
@@ -317,9 +329,12 @@ bool App::load_snes_from(const std::filesystem::path& p) {
     snes_error_.clear();
     const bool playing = snes_playing();
     stop_recompile();
-    save_codemap();
+    save_codemap();  // to the folder of the game being replaced
     drop_snes_runtime();
     if (playing) machine_ = nullptr;
+    const ModResult mods = apply_snes_mods(enabled_mods(), cart.rom);
+    log_mods("SNES", mods);
+    snes_mods_hash_ = mods.hash;
     snes_ = std::make_unique<snes::SnesMachine>(std::move(cart));
     settings_.snes_file = path_to_utf8(std::filesystem::absolute(p));
     save();
@@ -400,6 +415,7 @@ void App::set_edition(Edition e) {
         if (audio_) SDL_ClearAudioStream(audio_);
         resync_watchers();
         SDL_Log("Playing the %s version", e == Edition::Snes ? "SNES" : "arcade");
+        if (e == Edition::Snes ? snes_mods_hash_ : arcade_mods_hash_) ach_.casual("mods");
         // Each version's code is compiled when it is first played.
         if (e == Edition::Snes ? !snes_runtime_ : !runtime_[0]) start_recompile();
     }
@@ -702,6 +718,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::ToPlayers, {"Players"}});
         v.push_back({Item::ToGameplay, {"Gameplay"}});
         v.push_back({Item::ToOnline, {"Online Play"}});
+        v.push_back({Item::ToMods, {"Mods"}});
         v.push_back({Item::ToHowTo, {"How to Play"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Display) {
@@ -806,6 +823,30 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         if (!snes_playing() && report_ && report_->available.size() > 1)
             v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Mods) {
+        auto info = [&](const std::string& text) {
+            MenuLine l{text};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        };
+        const auto on = split_mod_list(settings_.mods);
+        if (mods_found_.empty()) {
+            info("No mods yet. Put each mod in its own folder in the mods folder:");
+            info(path_to_utf8(mods_dir()));
+        } else {
+            info("Switching a mod restarts the game.");
+            info("Modded games keep their own saves; achievements count as Casual.");
+            for (const auto& m : mods_found_) {
+                const bool enabled = std::find(on.begin(), on.end(), m.id) != on.end();
+                std::string label = m.title;
+                if (!m.version.empty()) label += " " + m.version;
+                label += m.snes_patches.empty() ? " (arcade)" : m.arcade_patches.empty() ? " (SNES)" : " (both)";
+                v.push_back({Item::Mod, {label, on_off(enabled), true, !online()}});
+            }
+        }
+        for (std::size_t i = 0; i < mod_errors_.size() && i < 3; ++i) info("Not applied: " + mod_errors_[i]);
+        v.push_back({Item::OpenModsFolder, {"Open Mods Folder"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Online) {
         auto info = [&](const std::string& text) {
@@ -913,14 +954,15 @@ void App::menu_back() {
         menu_sel_ = page_ == Page::Keys ? 4 : 5;  // back on the entry just left, in Controls
         page_ = Page::Controls;
     } else if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
-               page_ == Page::Gameplay || page_ == Page::Online || page_ == Page::HowTo) {
+               page_ == Page::Gameplay || page_ == Page::Online || page_ == Page::Mods || page_ == Page::HowTo) {
         // Back on the Options page, with the page just left selected.
         if (editing_address_) {
             editing_address_ = false;
             SDL_StopTextInput(window_);
         }
         menu_sel_ = page_ == Page::Display ? 0 : page_ == Page::Sound ? 1 : page_ == Page::Controls ? 2
-                  : page_ == Page::Players ? 3 : page_ == Page::Gameplay ? 4 : page_ == Page::Online ? 5 : 6;
+                  : page_ == Page::Players ? 3 : page_ == Page::Gameplay ? 4 : page_ == Page::Online ? 5
+                  : page_ == Page::Mods ? 6 : 7;
         page_ = Page::Options;
     } else if (page_ == Page::Options && !options_from_title_) {
         page_ = Page::Pause;
@@ -960,6 +1002,29 @@ void App::menu_activate(int dir) {
         case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
         case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
         case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; } return;
+        case Item::ToMods:
+            if (dir == 0) {
+                mods_found_ = find_mods(mods_dir());  // pick up folders added since
+                page_ = Page::Mods;
+                menu_sel_ = -1;
+                menu_move(1);
+            }
+            return;
+        case Item::Mod: {
+            int index = 0;  // which mod: the Mod lines before this one
+            for (int i = 0; i < menu_sel_; ++i)
+                if (items[std::size_t(i)].first == Item::Mod) ++index;
+            toggle_mod(index);
+            return;
+        }
+        case Item::OpenModsFolder:
+            if (dir == 0) {
+                std::error_code ec;
+                std::filesystem::create_directories(mods_dir(), ec);
+                const std::string url = "file:///" + path_to_utf8(mods_dir());
+                if (!SDL_OpenURL(url.c_str())) show_toast("Mods folder: " + path_to_utf8(mods_dir()));
+            }
+            return;
         case Item::ToOnline:
             if (dir == 0) {
                 page_ = Page::Online;
@@ -1216,11 +1281,62 @@ void App::menu_vertical(MachineInputs& in, int seat) {
     }
 }
 
+// --- Mods ----------------------------------------------------------------------------------
+
+std::string App::mod_folder_name(const char* version, std::uint32_t hash) {
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%08x", unsigned(hash));
+    return std::string(version) + "-" + buf;
+}
+
+// The mods switched on that are still there, in folder order.
+std::vector<ModInfo> App::enabled_mods() const {
+    const auto on = split_mod_list(settings_.mods);
+    std::vector<ModInfo> v;
+    for (const auto& m : mods_found_)
+        if (std::find(on.begin(), on.end(), m.id) != on.end()) v.push_back(m);
+    return v;
+}
+
+void App::log_mods(const char* what, const ModResult& r) {
+    for (const auto& a : r.applied) SDL_Log("%s mod: applied %s", what, a.c_str());
+    for (const auto& e : r.errors) {
+        SDL_Log("%s mod: NOT applied: %s", what, e.c_str());
+        mod_errors_.push_back(e);
+    }
+    if (!r.errors.empty()) show_toast("A mod couldn't be applied: see Options, Mods");
+}
+
+// Switches a mod on or off and loads both versions again with the mods now on.
+void App::toggle_mod(int index) {
+    if (online()) { show_toast("Not during online play"); return; }
+    if (index < 0 || index >= int(mods_found_.size())) return;
+    auto on = split_mod_list(settings_.mods);
+    const std::string& id = mods_found_[std::size_t(index)].id;
+    const auto it = std::find(on.begin(), on.end(), id);
+    const bool now_on = it == on.end();
+    if (now_on) on.push_back(id);
+    else on.erase(it);
+    settings_.mods = join_mod_list(on);
+    save();
+    mod_errors_.clear();
+    const int sel = menu_sel_;
+    const Page page = page_;
+    if (arcade_ && !settings_.romset.empty()) load_romset_from(path_from_utf8(settings_.romset));
+    if (snes_ && !settings_.snes_file.empty()) load_snes_from(path_from_utf8(settings_.snes_file));
+    page_ = page;  // stay on the page, on the same line
+    menu_sel_ = sel;
+    SDL_Log("Mod %s: %s", now_on ? "on" : "off", id.c_str());
+    if (mod_errors_.empty()) show_toast(mods_found_[std::size_t(index)].title + (now_on ? " on: game restarted" : " off: game restarted"));
+}
+
 // --- Online play ---------------------------------------------------------------------------
 
 // What both sides must be playing: the version and, for the arcade, the romset revision.
 std::uint32_t App::net_game_id() const {
     std::string what = snes_playing() ? "snes" : std::string("arcade:") + game_set(romset_.version).id;
+    // Both must play the same mods, too.
+    what += ":" + std::to_string(snes_playing() ? snes_mods_hash_ : arcade_mods_hash_);
     std::uint32_t h = 2166136261u;
     for (const char c : what) h = (h ^ std::uint8_t(c)) * 16777619u;
     return h;
@@ -1918,7 +2034,7 @@ void App::render() {
         std::vector<MenuLine> lines;
         for (auto& it : menu_items()) lines.push_back(it.second);
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
-                                       "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY"};
+                                       "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS"};
         const auto b = input_.button_names();
         std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)

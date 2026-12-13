@@ -104,6 +104,9 @@ struct Settings {
     std::string net_address;
     int net_delay = 2;
 
+    // Mods switched on, by folder name in {data}/mods, "|" between them.
+    std::string mods;
+
     // Run the game's code recompiled to native code (compiled on this machine at start),
     // or on the interpreter only. Same game either way; only the speed differs.
     bool recompile = true;

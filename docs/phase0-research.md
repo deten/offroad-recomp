@@ -458,7 +458,7 @@ How it works:
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
-| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a), online play (done, 8b), slang shaders, mods, optional RetroAchievements |
+| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a), online play (done, 8b), mods (done, 8c), slang shaders, optional RetroAchievements |
 
 ---
 
@@ -575,6 +575,7 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
 ### 15.1 Stages
 1. **8a** HD tile packs for the arcade background.
 2. **8b** Online play: rollback netplay for two, for both versions.
+3. **8c** Mods: IPS and BPS patches, for both versions.
 
 ### 15.2 Progress
 - **8a: HD tile packs.** The board's background is a ROM tilemap: 4,096 8x8 tiles of 3-bit colour, in 8 palette groups, scrolled as a whole. A CPU-drawn foreground layer (VRAM) sits on top. Each pixel's 10-bit pen holds both: background in d0-d5, foreground in d6-d9. The palette decides what shows, and a pen with any foreground bits shows the foreground.
@@ -591,6 +592,10 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
   - Time sync: each side compares how far ahead it sees itself with how far ahead the other says it is; the side further ahead skips one frame, at most one in 20.
   - App: Options, Online Play has Host, the address to join (typed or pasted), input delay and Leave; `--host [port]` and `--join <address>` start a session at once. During a session the game runs behind the menu; save states, rewind, run-ahead, speed, edition and revision changes are off; achievements turn Casual; the guest doesn't save battery RAM or EEPROM and gets its own game back on leaving. A user guide is [docs/online-play.md](online-play.md).
   - How it was checked. Unit tests run two sessions in one process over a simulated network that delays, reorders, duplicates and drops packets (5 ms, 40-70 ms and 90-150 ms with 15% loss), at 60 Hz screen ticks with the guest's clock 0.5% fast. 1,500 frames each time: the controls both sides played agree on every frame, a plain run of those controls reaches the same RAM, sound is one frame's worth per frame, and over 99.5% of frames play on time. Twenty starts over a link losing 30% of packets all connect. A game made to drift by one bit is caught at the next check. Two sessions also run over real sockets on 127.0.0.1. `offroad_tests --romset` and `--snes` do the same with two real machines for 2,400 frames, coins, starts and racing: identical to a plain run for both versions. In the app, two copies on one PC connected in 1.6 s, coined up both seats, showed the same screens, and ran at 65 frames a second.
+- **8c: Mods.** §8.7 suggested hooks in the recompiled functions. Patches come first: they are what ROM hackers already make, the recompiler compiles whatever program it is given, and they need no API to keep stable.
+  - `src/core/mods`: IPS (with runs and the truncation extension) and BPS (all four actions; source, target and patch CRC-32s checked, so a patch for other data is refused). A mod is a folder in `{data}/mods` with an optional `mod.ini` (name, author, version, description). Arcade patches are named after the MAME file they patch and applied to that file's bytes where the loader placed them, every other byte for the sound CPU's interleaved ROMs; the file's size must stay the same. SNES patches (`snes.ips` / `snes.bps`) apply to the headerless ROM and may resize it.
+  - App: the enabled mods are a setting (`mods.enabled`, folder names). They are applied after the romset or cartridge is checked, so the check and the ROM's identity are the original's. A modded version's NVRAM, code map and states go in `{data}/modded/<version>-<hash>`, the hash covering every patch applied. Options, Mods switches each mod and reloads both versions; it lists patches that failed and opens the folder. Achievements turn Casual; the netplay game id includes the hash.
+  - How it was checked. Unit tests apply hand-made IPS patches (records, a run, growth, truncation, a cut-off patch refused with the data unchanged) and a BPS patch using every action, including a backwards source copy; the wrong source and a damaged patch are refused. A mod folder test patches one interleaved sound ROM file and changes exactly one byte of the region, reports a patch for a file the version lacks and a damaged one, and patches a SNES ROM. In the app, an IPS patch of two strings in `03-22121-04.u58t` showed "Mods Active" where the panels say "Insert Coin", with the log naming the patch, achievements Casual and saves in their own folder; switching it off on the Mods page restarted the game unmodded.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

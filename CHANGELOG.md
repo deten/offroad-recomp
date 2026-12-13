@@ -4,6 +4,7 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Mods (phase 8): IPS and BPS patches in the data folder's `mods` folder, switched on and off in Options, Mods. They're applied to the game's own copy of your romset or SNES dump each time it loads; your files aren't changed. A modded game keeps its own saves and states, its achievements count as Casual, and online play pairs only players with the same mods. docs/mods.md explains using and making them
 - Online play (phase 8): race a friend on another computer, in the arcade or the SNES version. Options, Online Play hosts a game or joins one by address; `--host` and `--join` do it from the command line. Rollback keeps the controls immediate over a slow connection, and the two copies check each other once a second. docs/online-play.md explains it
 - HD tile packs (phase 8): redraw the arcade version's background at 2x to 8x. Options, Display has an HD Tile Pack choice and a Dump Tiles switch that writes every background tile shown, ready to redraw. The trucks, text and the rest of the foreground stay as the game draws them. docs/hd-packs.md explains making a pack; a test of the romset checks that a pack of the game's own tiles gives back its picture exactly
 - Save states made from now on record each line's scroll, so states and rewind show a pack's tiles right; older states still load
