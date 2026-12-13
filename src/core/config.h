@@ -9,10 +9,14 @@ enum class ScaleMode { Integer, Fit, Stretch };
 // edges, so any size stays crisp without uneven pixels. Smooth: plain bilinear.
 enum class FilterMode { Nearest, Sharp, Smooth };
 enum class SteerMode { Stick, Gyro, Trackpad };
+// Colour-blind filters: shift the colours a type of colour blindness confuses toward ones it
+// can tell apart. Protan (red-weak), Deutan (green-weak), Tritan (blue-weak).
+enum class ColourFilter { None, Protan, Deutan, Tritan };
 
 const char* scale_mode_name(ScaleMode m);
 const char* filter_mode_name(FilterMode m);
 const char* steer_mode_name(SteerMode m);
+const char* colour_filter_name(ColourFilter m);
 
 // How the original 320x240 frame is turned into what's on screen.
 // Presentation only: nothing here can change the game.
@@ -25,8 +29,13 @@ struct PresentSettings {
     int brightness = 0;         // -50..50
     int contrast = 100;         // 50..150 percent
     int saturation = 100;       // 0..200 percent
+    int gamma = 100;            // 50..200 percent of the game's own curve; higher lightens the mid-tones
+    ColourFilter colour_filter = ColourFilter::None;  // set from Settings in both views, never by a profile
     bool blur_border = false;   // fill the bars beside the picture with a dim blur of it, not black
-    bool neutral_colour() const { return brightness == 0 && contrast == 100 && saturation == 100; }
+    bool neutral_colour() const {
+        return brightness == 0 && contrast == 100 && saturation == 100 && gamma == 100 &&
+               colour_filter == ColourFilter::None;
+    }
 
     // The built-in, read-only "Original View" profile: what the arcade showed.
     static PresentSettings original() { return {}; }
@@ -54,6 +63,8 @@ struct Settings {
     PresentSettings enhanced{ScaleMode::Fit, FilterMode::Sharp, 35, false};
     int ui_scale = 100;                 // menus and text, 75..200 percent
     bool control_hints = true;          // a bar naming the keys or buttons for the screen you are on
+    // An aid, not a look: it stays on in Original View too.
+    ColourFilter colour_filter = ColourFilter::None;
     bool pause_unfocused = true;        // open the pause menu when the window loses focus (Steam overlay, alt-tab)
 
     SteerMode steer_mode = SteerMode::Stick;
@@ -64,6 +75,7 @@ struct Settings {
     SoundCharacter sound = SoundCharacter::Clean;
     bool stereo_wide = false;           // mono-safe widening: left and right still sum to the original
     int audio_latency = 1;              // 0 low (40 ms), 1 normal (60 ms), 2 safe (100 ms)
+    std::string audio_device;           // output device name; "" = the system default
 
     // Run the game's code recompiled to native code (compiled on this machine at start),
     // or on the interpreter only. Same game either way; only the speed differs.

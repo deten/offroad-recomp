@@ -12,9 +12,11 @@ game	Recompiler	Static recompilation of the game code	works	Translated to C and 
 port	Display	Arcade speed (65.96 Hz) on any display	available	60 Hz, 144 Hz and variable refresh all play at the same speed.
 port	Display	Original View button (F1 or L1)	available	Switches instantly between the arcade picture and the enhanced one.
 port	Display	Enhanced view: fit 4:3, integer or stretch, sharp, nearest or smooth filter, scanlines, frame blending	available	
-port	Display	CRT look (colour stripes and soft scanlines), brightness, contrast and colour	available	
+port	Display	CRT look (colour stripes and soft scanlines), brightness, contrast, colour and gamma	available	
+port	Display	Colour-blind filters: protan, deutan and tritan	available	An aid, so it stays on in Original View.
 port	Display	Frame limit (screen rate, game rate, off) and a blurred border for wide screens	available	Game Rate draws each game frame once: smoothest with VRR.
 port	Audio	Cabinet or clean sound, wide stereo, latency setting	available	
+port	Audio	Output device choice	available	Falls back to the system default when the chosen device is gone.
 port	Display	Game speed: arcade, locked to 60 Hz, half	available	
 port	Controls	Controllers through SDL3, up to three players	available	
 port	Controls	Players page: choose which controller is each player	available	Press a button on the controller, or swap seats.

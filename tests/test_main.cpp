@@ -173,6 +173,9 @@ static void test_settings_roundtrip() {
     a.sound = SoundCharacter::Cabinet;
     a.stereo_wide = true;
     a.audio_latency = 2;
+    a.audio_device = "Speakers (USB Audio)";
+    a.enhanced.gamma = 130;
+    a.colour_filter = ColourFilter::Deutan;
     a.game_version = "offroad3";
     CHECK(save_settings(file, a));
     Settings b;
@@ -192,6 +195,7 @@ static void test_settings_roundtrip() {
     CHECK(b.ui_scale == 150 && !b.pause_unfocused && !b.control_hints && b.game_version == "offroad3");
     CHECK(b.frame_limit == FrameLimit::Game && b.enhanced.blur_border);
     CHECK(b.sound == SoundCharacter::Cabinet && b.stereo_wide && b.audio_latency == 2);
+    CHECK(b.audio_device == "Speakers (USB Audio)" && b.enhanced.gamma == 130 && b.colour_filter == ColourFilter::Deutan);
     // An older file with the on/off smooth filter.
     {
         std::ofstream f(file, std::ios::trunc);
@@ -280,6 +284,45 @@ static void test_image_ops() {
     s.brightness = 50;
     CHECK(adjust_colour(0x000000u, s) == 0x7f7f7fu || adjust_colour(0x000000u, s) == 0x808080u);
     CHECK(adjust_colour(0xffffffu, s) == 0xffffffu);  // clamps
+
+    // Gamma: black and white stay put, mid-grey lightens above 100 and darkens below.
+    s = PresentSettings{};
+    s.gamma = 150;
+    CHECK(adjust_colour(0x000000u, s) == 0 && adjust_colour(0xffffffu, s) == 0xffffffu);
+    CHECK((adjust_colour(0x808080u, s) & 0xff) > 0xa0);
+    s.gamma = 70;
+    CHECK((adjust_colour(0x808080u, s) & 0xff) < 0x60);
+
+    // Colour-blind filters: greys barely move, and the filtered red and green are further
+    // apart, as that eye sees them, than the originals.
+    auto dist = [](std::uint32_t a, std::uint32_t b) {
+        int d = 0;
+        for (int sh : {16, 8, 0}) d += std::abs(int((a >> sh) & 0xff) - int((b >> sh) & 0xff));
+        return d;
+    };
+    for (ColourFilter f : {ColourFilter::Protan, ColourFilter::Deutan, ColourFilter::Tritan}) {
+        s = PresentSettings{};
+        s.colour_filter = f;
+        CHECK(dist(adjust_colour(0x808080u, s), 0x808080u) <= 6);
+        CHECK(dist(adjust_colour(0xffffffu, s), 0xffffffu) <= 6);
+    }
+    for (ColourFilter f : {ColourFilter::Protan, ColourFilter::Deutan}) {
+        s.colour_filter = f;
+        const std::uint32_t red = 0xc03020u, green = 0x30a030u;
+        const int before = dist(simulate_colour_blindness(red, f), simulate_colour_blindness(green, f));
+        const int after = dist(simulate_colour_blindness(adjust_colour(red, s), f),
+                               simulate_colour_blindness(adjust_colour(green, s), f));
+        CHECK(after > before);
+    }
+    {
+        s.colour_filter = ColourFilter::Tritan;  // blue against green, which tritan eyes confuse
+        const std::uint32_t blue = 0x3060e0u, green = 0x30c090u;
+        const auto f = ColourFilter::Tritan;
+        const int before = dist(simulate_colour_blindness(blue, f), simulate_colour_blindness(green, f));
+        const int after = dist(simulate_colour_blindness(adjust_colour(blue, s), f),
+                               simulate_colour_blindness(adjust_colour(green, s), f));
+        CHECK(after > before);
+    }
 
     // CRT: black stays black; white keeps every stripe bright; red lights only its own stripe fully.
     const std::uint32_t src[4] = {0x000000u, 0xffffffu, 0xff0000u, 0xffffffu};

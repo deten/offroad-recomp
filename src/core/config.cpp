@@ -44,6 +44,16 @@ const char* frame_limit_name(FrameLimit m) {
     return "screen";
 }
 
+const char* colour_filter_name(ColourFilter m) {
+    switch (m) {
+        case ColourFilter::None: return "none";
+        case ColourFilter::Protan: return "protan";
+        case ColourFilter::Deutan: return "deutan";
+        case ColourFilter::Tritan: return "tritan";
+    }
+    return "none";
+}
+
 const char* sound_character_name(SoundCharacter m) {
     return m == SoundCharacter::Cabinet ? "cabinet" : "clean";
 }
@@ -133,6 +143,11 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("enhanced.brightness")) s->enhanced.brightness = parse_int(*v, s->enhanced.brightness, -50, 50);
     if (auto v = get("enhanced.contrast")) s->enhanced.contrast = parse_int(*v, s->enhanced.contrast, 50, 150);
     if (auto v = get("enhanced.saturation")) s->enhanced.saturation = parse_int(*v, s->enhanced.saturation, 0, 200);
+    if (auto v = get("enhanced.gamma")) s->enhanced.gamma = parse_int(*v, s->enhanced.gamma, 50, 200);
+    if (auto v = get("colour_filter")) {
+        for (ColourFilter m : {ColourFilter::None, ColourFilter::Protan, ColourFilter::Deutan, ColourFilter::Tritan})
+            if (*v == colour_filter_name(m)) s->colour_filter = m;
+    }
     if (auto v = get("ui.scale")) s->ui_scale = parse_int(*v, s->ui_scale, 75, 200);
     if (auto v = get("ui.hints")) s->control_hints = parse_bool(*v, s->control_hints);
     if (auto v = get("play.pause_unfocused")) s->pause_unfocused = parse_bool(*v, s->pause_unfocused);
@@ -144,6 +159,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("audio.volume")) s->volume = parse_int(*v, s->volume, 0, 100);
     if (auto v = get("audio.character")) s->sound = *v == "cabinet" ? SoundCharacter::Cabinet : SoundCharacter::Clean;
     if (auto v = get("audio.stereo")) s->stereo_wide = *v == "wide";
+    if (auto v = get("audio.device")) s->audio_device = *v;
     if (auto v = get("audio.latency")) s->audio_latency = *v == "low" ? 0 : *v == "safe" ? 2 : 1;
     if (auto v = get("cpu.recompile")) s->recompile = parse_bool(*v, s->recompile);
     if (auto v = get("controls.rumble")) s->rumble = parse_int(*v, s->rumble, 0, 100);
@@ -174,6 +190,8 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "enhanced.brightness = " << s.enhanced.brightness << "\n"
           << "enhanced.contrast = " << s.enhanced.contrast << "\n"
           << "enhanced.saturation = " << s.enhanced.saturation << "\n"
+          << "enhanced.gamma = " << s.enhanced.gamma << "\n"
+          << "colour_filter = " << colour_filter_name(s.colour_filter) << "\n"
           << "ui.scale = " << s.ui_scale << "\n"
           << "ui.hints = " << (s.control_hints ? 1 : 0) << "\n"
           << "play.pause_unfocused = " << (s.pause_unfocused ? 1 : 0) << "\n"
@@ -185,6 +203,7 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "audio.volume = " << s.volume << "\n"
           << "audio.character = " << sound_character_name(s.sound) << "\n"
           << "audio.stereo = " << (s.stereo_wide ? "wide" : "mono") << "\n"
+          << "audio.device = " << s.audio_device << "\n"
           << "audio.latency = " << (s.audio_latency == 0 ? "low" : s.audio_latency == 2 ? "safe" : "normal") << "\n"
           << "cpu.recompile = " << (s.recompile ? 1 : 0) << "\n"
           << "controls.rumble = " << s.rumble << "\n"

@@ -152,6 +152,38 @@
       }
     },
     {
+      "id": "colour_filter",
+      "label": "Colour-Blind Filter",
+      "group": "Display",
+      "help": "Shifts the colours a type of colour blindness confuses toward ones it can tell apart. Stays on in Original View.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "colour_filter": "none"
+          }
+        },
+        {
+          "label": "Protan (red-weak)",
+          "set": {
+            "colour_filter": "protan"
+          }
+        },
+        {
+          "label": "Deutan (green-weak)",
+          "set": {
+            "colour_filter": "deutan"
+          }
+        },
+        {
+          "label": "Tritan (blue-weak)",
+          "set": {
+            "colour_filter": "tritan"
+          }
+        }
+      ]
+    },
+    {
       "id": "ui_scale",
       "label": "Menu Size",
       "group": "Display",
@@ -333,6 +365,22 @@
       },
       "defaults": {
         "enhanced.saturation": "100"
+      }
+    },
+    {
+      "id": "gamma",
+      "label": "Gamma",
+      "group": "Enhanced View",
+      "help": "100 is the arcade's colours. Higher lightens the mid-tones; lower darkens them.",
+      "slider": {
+        "key": "enhanced.gamma",
+        "min": 50,
+        "max": 200,
+        "step": 10,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "enhanced.gamma": "100"
       }
     },
     {

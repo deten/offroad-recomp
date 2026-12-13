@@ -4,6 +4,9 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Gamma setting in Display, and Colour-Blind Filter: Protan (red-weak), Deutan (green-weak) or Tritan (blue-weak) shifts the colours that eye confuses toward ones it can tell apart. The filter stays on in Original View
+- Output setting in Sound picks the audio device; the system default is used if that device is unplugged
+- A window resized or moved under a still mouse pointer no longer moves the menu's selection
 - Frame Limit: Screen Rate, Game Rate (66 Hz: each game frame drawn once, smoothest with VRR and easiest on a battery) or Off. With vsync off the game no longer draws hundreds of frames a second
 - Sound options: Cabinet character (the amp and speaker's roll-off of the 8-bit hiss) or Clean, mono-safe Wide stereo, and Audio Latency (40, 60 or 100 ms)
 - Blurred border: the bars beside the picture on wide screens, such as the Steam Deck's, can show a dim blur of the game instead of black

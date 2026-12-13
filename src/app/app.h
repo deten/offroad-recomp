@@ -39,6 +39,7 @@ public:
 private:
     bool init_video();
     void init_audio();
+    void open_audio_output();  // the chosen output device, or the default if it is gone
     void pump_audio();
     void load_romset_from(const std::filesystem::path& p);
     void open_romset_dialog();
@@ -63,7 +64,7 @@ private:
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
-                      Border, FrameLimit, SoundChar, Stereo, Latency,
+                      Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
                       GameVersion, Hud, Recompile, Back };
@@ -121,6 +122,7 @@ private:
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     SDL_AudioStream* audio_ = nullptr;
+    bool audio_ok_ = false;  // the audio subsystem started
     std::vector<float> audio_buf_;
     std::unique_ptr<Presenter> presenter_;
     std::unique_ptr<Overlay> overlay_;

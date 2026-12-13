@@ -73,15 +73,17 @@
 </section>
 <section id="features" class="sec" aria-labelledby="h-features">
 <h2 id="h-features">Features</h2>
-<p class="lede">What the port adds: 21 available, 4 planned.</p>
-<p>21 available now, 4 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
+<p class="lede">What the port adds: 23 available, 4 planned.</p>
+<p>23 available now, 4 planned. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
 <ul class="rows">
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Arcade speed (65.96 Hz) on any display</b><span class="blurb">60 Hz, 144 Hz and variable refresh all play at the same speed.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Original View button (F1 or L1)</b><span class="blurb">Switches instantly between the arcade picture and the enhanced one.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Enhanced view: fit 4:3, integer or stretch, sharp, nearest or smooth filter, scanlines, frame blending</b></div><span class="area">Display</span></li>
-<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>CRT look (colour stripes and soft scanlines), brightness, contrast and colour</b></div><span class="area">Display</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>CRT look (colour stripes and soft scanlines), brightness, contrast, colour and gamma</b></div><span class="area">Display</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Colour-blind filters: protan, deutan and tritan</b><span class="blurb">An aid, so it stays on in Original View.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Frame limit (screen rate, game rate, off) and a blurred border for wide screens</b><span class="blurb">Game Rate draws each game frame once: smoothest with VRR.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Cabinet or clean sound, wide stereo, latency setting</b></div><span class="area">Audio</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Output device choice</b><span class="blurb">Falls back to the system default when the chosen device is gone.</span></div><span class="area">Audio</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Game speed: arcade, locked to 60 Hz, half</b></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Controllers through SDL3, up to three players</b></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Players page: choose which controller is each player</b><span class="blurb">Press a button on the controller, or swap seats.</span></div><span class="area">Controls</span></li>
@@ -143,14 +145,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">Unreleased</span><span>Gamma setting in Display, and Colour-Blind Filter: Protan (red-weak), Deutan (green-weak) or Tritan (blue-weak) shifts the colours that eye confuses toward ones it can tell apart. The filter stays on in Original View</span></li>
+<li><span class="ver">Unreleased</span><span>Output setting in Sound picks the audio device; the system default is used if that device is unplugged</span></li>
+<li><span class="ver">Unreleased</span><span>A window resized or moved under a still mouse pointer no longer moves the menu&#x27;s selection</span></li>
 <li><span class="ver">Unreleased</span><span>Frame Limit: Screen Rate, Game Rate (66 Hz: each game frame drawn once, smoothest with VRR and easiest on a battery) or Off. With vsync off the game no longer draws hundreds of frames a second</span></li>
 <li><span class="ver">Unreleased</span><span>Sound options: Cabinet character (the amp and speaker&#x27;s roll-off of the 8-bit hiss) or Clean, mono-safe Wide stereo, and Audio Latency (40, 60 or 100 ms)</span></li>
 <li><span class="ver">Unreleased</span><span>Blurred border: the bars beside the picture on wide screens, such as the Steam Deck&#x27;s, can show a dim blur of the game instead of black</span></li>
 <li><span class="ver">Unreleased</span><span>Left and Right move one place per tap in the game&#x27;s own menus (initials, birthdate, country and the Speed Shop), repeating at a steady pace when held, instead of racing through the choices. Steering in races is unchanged</span></li>
 <li><span class="ver">0.3.0-beta.1</span><span>Game events read from the game&#x27;s RAM: race start and track, laps, nitro, finishing place and money (docs/ram-map.md)</span></li>
-<li><span class="ver">0.3.0-beta.1</span><span>Rumble on nitro, jump landings (harder landings rumble harder), wall hits, truck bumps, laps (a short buzz) and wins, with a strength setting; each player feels only their own truck</span></li>
-<li><span class="ver">0.3.0-beta.1</span><span>Rich presence text (track, lap and place), shown in the stats overlay</span></li>
-<li><span class="ver">0.3.0-beta.1</span><span>Other arcade versions: MAME&#x27;s rev 3 (offroad3), Track-Pak (offroadt) and two-player Track-Pak (offroadt2p) sets are recognised and run with their board differences, each keeping its own saves; with more than one in the romset folder, Options has a Game Version choice. Untested until someone runs them with those romsets</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

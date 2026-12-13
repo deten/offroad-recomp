@@ -14,7 +14,8 @@ constexpr float kAspect = 4.0f / 3.0f;  // 320x240 on a 4:3 monitor: square pixe
 
 std::uint64_t settings_key(const PresentSettings& s) {
     return std::uint64_t(s.crt) | std::uint64_t(s.crt ? s.scanlines : 0) << 1 | std::uint64_t(s.brightness + 64) << 8 |
-           std::uint64_t(s.contrast) << 16 | std::uint64_t(s.saturation) << 24;
+           std::uint64_t(s.contrast) << 16 | std::uint64_t(s.saturation) << 24 | std::uint64_t(s.gamma) << 32 |
+           std::uint64_t(s.colour_filter) << 40;
 }
 } // namespace
 

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -22,6 +23,18 @@ void SDLCALL log_to_file(void* userdata, int category, SDL_LogPriority priority,
     (void)userdata;
     if (g_log) g_log << message << "\n" << std::flush;
     if (g_default_log) g_default_log(g_default_log_userdata, category, priority, message);
+}
+
+// Names of the audio outputs the system lists now.
+std::vector<std::string> audio_output_names() {
+    std::vector<std::string> out;
+    int n = 0;
+    if (SDL_AudioDeviceID* ids = SDL_GetAudioPlaybackDevices(&n)) {
+        for (int i = 0; i < n; ++i)
+            if (const char* name = SDL_GetAudioDeviceName(ids[i])) out.emplace_back(name);
+        SDL_free(ids);
+    }
+    return out;
 }
 
 bool env_set(const char* name) {
@@ -147,14 +160,38 @@ void App::init_audio() {
         SDL_Log("Audio unavailable: %s", SDL_GetError());
         return;
     }
+    audio_ok_ = true;
+    open_audio_output();
+}
+
+void App::open_audio_output() {
+    if (!audio_ok_) return;
+    if (audio_) SDL_DestroyAudioStream(audio_);
+    audio_ = nullptr;
+    SDL_AudioDeviceID dev = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    if (!settings_.audio_device.empty()) {
+        int n = 0;
+        if (SDL_AudioDeviceID* ids = SDL_GetAudioPlaybackDevices(&n)) {
+            for (int i = 0; i < n; ++i) {
+                const char* name = SDL_GetAudioDeviceName(ids[i]);
+                if (name && settings_.audio_device == name) dev = ids[i];
+            }
+            SDL_free(ids);
+        }
+        if (dev == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
+            SDL_Log("Audio output \"%s\" not found: using the default", settings_.audio_device.c_str());
+    }
     const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, Machine::kAudioRate};
-    audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    audio_ = SDL_OpenAudioDeviceStream(dev, &spec, nullptr, nullptr);
+    if (!audio_ && dev != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
+        audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (!audio_) {
         SDL_Log("Audio unavailable: %s", SDL_GetError());
         return;
     }
     SDL_ResumeAudioStreamDevice(audio_);
-    SDL_Log("Audio: %d Hz", Machine::kAudioRate);
+    SDL_Log("Audio: %d Hz, %s", Machine::kAudioRate,
+            settings_.audio_device.empty() ? "system default output" : settings_.audio_device.c_str());
 }
 
 // Game audio is produced in emulated time. Keep the latency setting's worth queued
@@ -451,6 +488,13 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Brightness, {"Brightness (Enhanced)", (e.brightness > 0 ? "+" : "") + std::to_string(e.brightness), true}});
         v.push_back({Item::Contrast, {"Contrast (Enhanced)", pct(e.contrast), true}});
         v.push_back({Item::Saturation, {"Colour (Enhanced)", pct(e.saturation), true}});
+        {
+            char g[16];
+            std::snprintf(g, sizeof g, "%.1f", double(e.gamma) / 100.0);
+            v.push_back({Item::Gamma, {"Gamma (Enhanced)", g, true}});
+        }
+        static const char* cvd[] = {"Off", "Protan (red-weak)", "Deutan (green-weak)", "Tritan (blue-weak)"};
+        v.push_back({Item::ColourBlind, {"Colour-Blind Filter", cvd[int(settings_.colour_filter)], true}});
         v.push_back({Item::Blend, {"Frame Blending (Enhanced)", on_off(e.frame_blend), true}});
         v.push_back({Item::Border, {"Border (Enhanced)", e.blur_border ? "Blurred" : "Black", true}});
         v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
@@ -466,6 +510,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Stereo, {"Stereo", settings_.stereo_wide ? "Wide" : "Mono", true}});
         static const char* lat[] = {"Low (40 ms)", "Normal (60 ms)", "Safe (100 ms)"};
         v.push_back({Item::Latency, {"Audio Latency", lat[std::clamp(settings_.audio_latency, 0, 2)], true}});
+        std::string out = settings_.audio_device.empty() ? "System Default" : settings_.audio_device;
+        if (out.size() > 28) out = out.substr(0, 26) + "..";
+        v.push_back({Item::AudioOut, {"Output", out, true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Controls) {
         static const char* steer[] = {"Stick", "Gyro", "Trackpad"};
@@ -630,6 +677,19 @@ void App::menu_activate(int dir) {
         case Item::Brightness: settings_.enhanced.brightness = std::clamp(settings_.enhanced.brightness + step * 5, -50, 50); break;
         case Item::Contrast: settings_.enhanced.contrast = std::clamp(settings_.enhanced.contrast + step * 5, 50, 150); break;
         case Item::Saturation: settings_.enhanced.saturation = std::clamp(settings_.enhanced.saturation + step * 10, 0, 200); break;
+        case Item::Gamma: settings_.enhanced.gamma = std::clamp(settings_.enhanced.gamma + step * 10, 50, 200); break;
+        case Item::ColourBlind: settings_.colour_filter = ColourFilter(cycle(int(settings_.colour_filter), 4)); break;
+        case Item::AudioOut: {
+            // "" (the system default) first, then every output the system lists now.
+            std::vector<std::string> names{""};
+            for (auto& n : audio_output_names()) names.push_back(n);
+            int i = 0;
+            for (int k = 0; k < int(names.size()); ++k)
+                if (names[size_t(k)] == settings_.audio_device) i = k;
+            settings_.audio_device = names[size_t(cycle(i, int(names.size())))];
+            open_audio_output();
+            break;
+        }
         case Item::UiScale:
             settings_.ui_scale = std::clamp(settings_.ui_scale + step * 25, 75, 200);
             overlay_->set_ui_scale(float(settings_.ui_scale) / 100.0f);
@@ -905,7 +965,13 @@ std::string App::control_hint() const {
 
 void App::handle_mouse(const SDL_Event& e) {
     float x = 0, y = 0;
-    if (e.type == SDL_EVENT_MOUSE_MOTION) { x = e.motion.x; y = e.motion.y; }
+    // A window that moves or resizes under a still pointer reports motion of zero: that is
+    // not the player pointing at anything, so it must not take the keyboard's selection.
+    if (e.type == SDL_EVENT_MOUSE_MOTION) {
+        if (e.motion.xrel == 0.0f && e.motion.yrel == 0.0f) return;
+        x = e.motion.x;
+        y = e.motion.y;
+    }
     else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) { x = e.button.x; y = e.button.y; }
     else return;
     SDL_RenderCoordinatesFromWindow(renderer_, x, y, &x, &y);
@@ -947,7 +1013,7 @@ void App::tick() {
             open_menu(Page::Pause);
         else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) load_romset_from(path_from_utf8(e.drop.data));
         input_.handle_event(e, &actions);
-        handle_mouse(e);
+        if (!ui_script_active()) handle_mouse(e);  // scripted runs: the desk's pointer is not part of the test
     }
     run_ui_script(actions);
     for (Action a : actions) handle(a);
@@ -1073,7 +1139,8 @@ void App::render() {
     SDL_RenderClear(renderer_);
 
     if (machine_) {
-        const PresentSettings active = settings_.original_view ? PresentSettings::original() : settings_.enhanced;
+        PresentSettings active = settings_.original_view ? PresentSettings::original() : settings_.enhanced;
+        active.colour_filter = settings_.colour_filter;
         presenter_->draw(active, clock_.fraction());
         if (settings_.show_hud) {
             HudStats s;

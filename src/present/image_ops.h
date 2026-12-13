@@ -8,8 +8,13 @@
 
 namespace offroad {
 
-// Brightness, contrast and saturation applied to one 0x00RRGGBB colour.
+// Saturation, contrast, brightness, gamma and the colour-blind filter, in that order,
+// applied to one 0x00RRGGBB colour.
 std::uint32_t adjust_colour(std::uint32_t xrgb, const PresentSettings& s);
+
+// How a colour looks with the given colour blindness (Vienot, Brettel and Mollon's model).
+// The filter in adjust_colour moves what this loses into colours the eye still separates.
+std::uint32_t simulate_colour_blindness(std::uint32_t xrgb, ColourFilter f);
 
 // The CRT look at 3x: every source pixel becomes 3x3. Columns take the red, green and blue
 // stripes of an aperture grille; the third row of each line is the gap between scanlines,
