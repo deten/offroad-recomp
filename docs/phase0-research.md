@@ -402,7 +402,7 @@ A player may own any of three versions of Super Off-Road. Any of them should be 
 |---|---|---|---|
 | Arcade (rev 4, rev 3) | MAME `offroad` / `offroad3` romset | Leland | Rev 4 done; rev 3 recognised, needs a check with the romset |
 | Arcade Track-Pak | MAME `offroadt` / `offroadt2p` romset | Same Leland board | Detection and the driver differences MAME lists done; needs a check with the romsets, then its own RAM map |
-| SNES | Cartridge dump (`.sfc` / `.smc`, any region) | 65816 CPU, SNES PPU, SPC700 sound | New CPU cores, recompiler front end and renderer: about the size of phases 1–3 again |
+| SNES | Cartridge dump (`.sfc` / `.smc`, zipped or not) | 65816 CPU, SNES PPU, SPC700 sound | Phase 7, planned in §14: new CPU cores, recompiler front end and renderer |
 
 - **Detection:** by file hashes, as the romset check does now. SNES dumps with a 512-byte copier header are recognised by size. Unknown files are refused with a clear message.
 - **Choosing:** when more than one version is supplied, Options has a Game version page. Switching restarts into that version; it never happens mid-game. Each version keeps its own high scores, saves and settings overrides.
@@ -506,7 +506,52 @@ How it works:
 10. Does retroachievements.org have a set for the arcade game? Check by hand.
 11. librashader interop with the SDL3 GPU API (needed only for the stretch slang-shader feature).
 
+## 14. Phase 7: the SNES version
+
+### 14.1 The cartridge [verified on a dump]
+*Super Off Road* for the SNES (Software Creations, published by Tradewest) keeps the arcade's single-screen overhead view. Not to be confused with the sequel *Super Off Road: The Baja*, a Mode 7 chase-view game. The USA dump checked here:
+
+| Field | Value |
+|---|---|
+| File | `Super Off Road (USA).sfc`, 524,288 bytes, no copier header (also accepted zipped) |
+| CRC32 / SHA-1 | `fe263383` / `1784c53c1b60047337109a5a9bf6a638d77b4219` |
+| Header title | `SUPER OFFROAD` |
+| Layout | LoROM, SlowROM (map mode `$20`), 512 KB ROM, no save RAM, no coprocessor, region USA |
+| Checksum / complement | `$1F0F` / `$E0F0`, matches the ROM |
+| Vectors (native) | NMI `$9BCA`, IRQ `$9C06`; reset (emulation) `$8000` |
+
+No save RAM means no battery saves to keep: high scores last until power-off, as on the console. Other regions' dumps are recognised by their header (title `SUPER OFFROAD`, valid checksum) and reported as unverified until their hashes are added.
+
+### 14.2 Hardware to build
+| Part | What the game needs | Approach |
+|---|---|---|
+| CPU (5A22: 65816 core) | Native and emulation modes, 8/16-bit A and X/Y (M and X flags), decimal mode | Interpreter first, checked instruction by instruction; then a recompiler front end (14.4) |
+| CPU extras | DMA and HDMA, multiply and divide, H/V timer IRQs, NMI at vblank, automatic joypad reading, WRAM and its port | Part of the machine's bus |
+| PPU (S-PPU1/2) | Background modes and sprites the game uses, found by running it; CGRAM's 15-bit colour; 256x224 picture | A scanline renderer into the presenter's frame |
+| Sound (S-SMP SPC700 + S-DSP) | The game uploads its sound program through the four APU ports | Interpreted, as the arcade's 80186 board is: it runs from data the game sends |
+| Timing | NTSC: 21.477 MHz master clock, 1364 x 262 per frame, 60.10 frames a second | Its own `machine_timing` |
+
+The presentation layer currently takes a 320x240 frame with a 1024-colour palette. The SNES frame is 256x224 in 15-bit colour, shown at 4:3 (pixels 8:7 wide), so `FrameBuffer` grows a size and a direct-colour form before the SNES machine can draw.
+
+### 14.3 Stages
+1. **7a** Cartridge loading and identification; 65816 interpreter with its tests.
+2. **7b** The bus: LoROM map, WRAM, the CPU's registers, DMA. The game's reset code runs to its main loop.
+3. **7c** PPU: the title screen and a race drawn correctly.
+4. **7d** SPC700 and DSP: sound.
+5. **7e** Controls (the SNES pad: D-pad steering), the game-version picker, save states, rewind, run-ahead.
+6. **7f** Recompiler front end for the 65816, checked against the interpreter like the Z80's.
+7. **7g** The SNES RAM map: race events, rumble, rich presence, achievements.
+
+### 14.4 Progress
+- **7a done.** The cartridge loader (`src/machine/snes/cart.*`) reads `.sfc`/`.smc` (copier headers stripped) or either inside a zip, scores the LoROM and HiROM headers, checks the checksum and identifies the dump. The 65816 interpreter (`src/cpu/w65816/`) is tested against the datasheet's cycle counts, binary and decimal arithmetic, emulation-mode wraps, interrupts, block moves, and an executed-length check of every opcode against the decoder's length table.
+- **7b under way.** `src/machine/snes/snes.*` has the LoROM map, WRAM and its port, the CPU's registers (NMI, H/V IRQ, multiply and divide, automatic joypad reading), DMA, the PPU's memory ports and the master-clock timing. The sound unit's loader is done in C++, so no console firmware is needed. On the USA dump the game uploads 64,512 bytes of sound program in two parts (the first ends by restarting the loader at `$FFC0`), starts it at `$0400`, turns on NMI and joypad reading, fills 10,250 words of VRAM and 113 colours, sets BG mode 1, fades in and starts HDMA. Its main loop is at `$00:9A6B`. Still to do for 7b: HDMA itself, and save states.
+- The game keeps almost no plain text. Its words are tile numbers, as in the arcade, so comparing the two versions' tracks waits for the renderer (7c).
+
+### 14.5 Recompiling the 65816
+Unlike the Z80, an instruction's length depends on the M and X flags at that point (immediate operands are 1 or 2 bytes). The decoder follows those flags along each path from the vectors and from `REP`/`SEP`/`PLP`/`XCE`; where they can't be known, that code stays on the interpreter, which the runtime already falls back to.
+
 ## Sources
+- SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)
 - MAME: `leland.cpp`, `leland.h`, `leland_m.cpp`, `leland_v.cpp`, `leland_a.cpp`, `leland_a.h` at https://github.com/mamedev/mame/tree/master/src/mame/cinematronics
 - RecompLauncher: https://recomplauncher.com/ , https://github.com/elripalda/RecompLauncher (`docs/DEVELOPERS.md`)
 - Recomp Achievements: https://github.com/elripalda/RecompAchievements (`README`, `docs/SPEC.md`, `docs/retroachievements.md`), https://recomplauncher.com/pc/achievements , https://recomplauncher.com/schema/recomplauncher.json

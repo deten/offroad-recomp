@@ -30,6 +30,9 @@
 #include "audio/post.h"
 #include "core/args.h"
 #include "input/bindings.h"
+#include "machine/snes/cart.h"
+#include "machine/snes/snes.h"
+#include "cpu/w65816/w65816.h"
 #include "machine/leland/eeprom_93c46.h"
 #include "machine/leland/pit8254.h"
 #include "machine/leland/offroad_machine.h"
@@ -720,6 +723,482 @@ static void test_bindings() {
     CHECK(s.pad_buttons[std::size_t(Bind::Left)].empty());
 }
 
+// --- 65816 ------------------------------------------------------------------------------
+
+// Flat 16 MB of memory; counts bus cycles.
+struct W65TestBus : w65816::Bus {
+    std::vector<std::uint8_t> mem = std::vector<std::uint8_t>(1u << 24, 0);
+    int cycles = 0;
+    std::vector<std::uint32_t> writes;
+    W65TestBus() {
+        w65816::Bus::ctx = this;
+        read = [](void* c, std::uint32_t a) -> std::uint8_t {
+            auto* b = static_cast<W65TestBus*>(c);
+            ++b->cycles;
+            return b->mem[a];
+        };
+        write = [](void* c, std::uint32_t a, std::uint8_t v) {
+            auto* b = static_cast<W65TestBus*>(c);
+            ++b->cycles;
+            b->mem[a] = v;
+            b->writes.push_back(a);
+        };
+        io = [](void* c) { ++static_cast<W65TestBus*>(c)->cycles; };
+    }
+    void put(std::uint32_t at, std::initializer_list<int> bytes) {
+        for (int v : bytes) mem[at++ & 0xffffff] = std::uint8_t(v);
+    }
+};
+
+// A CPU in native mode with 8- or 16-bit registers, running from $00:8000.
+static w65816::Cpu w65_native(W65TestBus& bus, bool m16, bool x16) {
+    w65816::Cpu c;
+    c.bus = &bus;
+    c.e = 0;
+    c.p = std::uint8_t((m16 ? 0 : W65_M) | (x16 ? 0 : W65_X));
+    c.s = 0x1fff;
+    c.pc = 0x8000;
+    return c;
+}
+
+// Runs one instruction and returns its bus cycles.
+static int w65_cycles(W65TestBus& bus, w65816::Cpu& c) {
+    bus.cycles = 0;
+    c.step();
+    return bus.cycles;
+}
+
+static void test_w65816_cycles() {
+    struct Case { std::vector<int> code; bool m16, x16; std::uint16_t d; int cycles; const char* what; };
+    const Case cases[] = {
+        {{0xa9, 0x12}, false, false, 0, 2, "LDA #8"},
+        {{0xa9, 0x12, 0x34}, true, false, 0, 3, "LDA #16"},
+        {{0xad, 0x00, 0x10}, false, false, 0, 4, "LDA abs 8"},
+        {{0xad, 0x00, 0x10}, true, false, 0, 5, "LDA abs 16"},
+        {{0xa5, 0x10}, false, false, 0, 3, "LDA dp"},
+        {{0xa5, 0x10}, false, false, 0x0001, 4, "LDA dp, DL not 0"},
+        {{0xb5, 0x10}, false, false, 0, 4, "LDA dp,X"},
+        {{0xbd, 0x00, 0x10}, false, false, 0, 4, "LDA abs,X, same page, 8-bit X"},
+        {{0xbd, 0x00, 0x10}, false, true, 0, 5, "LDA abs,X, 16-bit X"},
+        {{0x9d, 0x00, 0x10}, false, false, 0, 5, "STA abs,X"},
+        {{0xaf, 0x00, 0x10, 0x7e}, false, false, 0, 5, "LDA long"},
+        {{0xb1, 0x10}, false, false, 0, 5, "LDA (dp),Y"},
+        {{0xa7, 0x10}, false, false, 0, 6, "LDA [dp]"},
+        {{0xa3, 0x03}, false, false, 0, 4, "LDA sr,S"},
+        {{0xb3, 0x03}, false, false, 0, 7, "LDA (sr,S),Y"},
+        {{0xee, 0x00, 0x10}, false, false, 0, 6, "INC abs 8"},
+        {{0xee, 0x00, 0x10}, true, false, 0, 8, "INC abs 16"},
+        {{0x1a}, false, false, 0, 2, "INC A"},
+        {{0x48}, false, false, 0, 3, "PHA 8"},
+        {{0x48}, true, false, 0, 4, "PHA 16"},
+        {{0x68}, false, false, 0, 4, "PLA 8"},
+        {{0xaa}, false, false, 0, 2, "TAX"},
+        {{0xeb}, false, false, 0, 3, "XBA"},
+        {{0xc2, 0x00}, false, false, 0, 3, "REP"},
+        {{0xfb}, false, false, 0, 2, "XCE"},
+        {{0x20, 0x00, 0x90}, false, false, 0, 6, "JSR abs"},
+        {{0x22, 0x00, 0x90, 0x01}, false, false, 0, 8, "JSL"},
+        {{0x4c, 0x00, 0x90}, false, false, 0, 3, "JMP abs"},
+        {{0x6c, 0x00, 0x10}, false, false, 0, 5, "JMP (abs)"},
+        {{0x7c, 0x00, 0x10}, false, false, 0, 6, "JMP (abs,X)"},
+        {{0xdc, 0x00, 0x10}, false, false, 0, 6, "JML [abs]"},
+        {{0xfc, 0x00, 0x10}, false, false, 0, 8, "JSR (abs,X)"},
+        {{0xf4, 0x34, 0x12}, false, false, 0, 5, "PEA"},
+        {{0xd4, 0x10}, false, false, 0, 6, "PEI"},
+        {{0x62, 0x00, 0x00}, false, false, 0, 6, "PER"},
+        {{0x80, 0x10}, false, false, 0, 3, "BRA"},
+        {{0xd0, 0x10}, false, false, 0, 2, "BNE not taken (Z set)"},
+        {{0x82, 0x00, 0x10}, false, false, 0, 4, "BRL"},
+        {{0x00, 0x00}, false, false, 0, 8, "BRK"},
+        {{0x54, 0x01, 0x02}, false, false, 0, 7, "MVN, one byte"},
+    };
+    for (const Case& k : cases) {
+        W65TestBus bus;
+        auto c = w65_native(bus, k.m16, k.x16);
+        c.d = k.d;
+        c.p |= W65_Z;  // so BNE falls through
+        for (std::size_t i = 0; i < k.code.size(); ++i) bus.mem[0x8000 + i] = std::uint8_t(k.code[i]);
+        const int got = w65_cycles(bus, c);
+        if (got != k.cycles) std::printf("  65816 %s: %d cycles, expected %d\n", k.what, got, k.cycles);
+        CHECK(got == k.cycles);
+    }
+    // RTS and RTL after a call; RTI in native mode.
+    W65TestBus bus;
+    auto c = w65_native(bus, false, false);
+    bus.put(0x8000, {0x22, 0x00, 0x90, 0x01});  // JSL $01:9000
+    bus.put(0x019000, {0x20, 0x00, 0xa0});      // JSR $A000
+    bus.put(0x01a000, {0x60});                  // RTS
+    bus.put(0x019003, {0x6b});                  // RTL
+    c.step();
+    c.step();
+    CHECK(c.pb == 1 && c.pc == 0xa000);
+    CHECK(w65_cycles(bus, c) == 6 && c.pc == 0x9003);
+    CHECK(w65_cycles(bus, c) == 6 && c.pb == 0 && c.pc == 0x8004 && c.s == 0x1fff);
+    // Taken branch across a page in emulation mode costs one more.
+    W65TestBus eb;
+    w65816::Cpu e;
+    e.bus = &eb;
+    e.pc = 0x80f0;
+    eb.put(0x80f0, {0x80, 0x20});
+    CHECK(w65_cycles(eb, e) == 4 && e.pc == 0x8112);
+}
+
+static void test_w65816_arithmetic() {
+    struct Case { bool m16, dec; std::uint16_t a, operand; bool carry_in, sub; std::uint16_t result; bool c, v; };
+    const Case cases[] = {
+        {false, false, 0x50, 0x50, false, false, 0xa0, false, true},
+        {false, false, 0xff, 0x01, false, false, 0x00, true, false},
+        {false, false, 0x50, 0xf0, true, true, 0x60, false, false},   // 0x50 - 0xF0: borrow
+        {false, false, 0x80, 0x01, true, true, 0x7f, true, true},
+        {true, false, 0x7fff, 0x0001, false, false, 0x8000, false, true},
+        {true, false, 0x1234, 0x0234, true, true, 0x1000, true, false},
+        {false, true, 0x15, 0x27, false, false, 0x42, false, false},
+        {false, true, 0x99, 0x01, false, false, 0x00, true, false},
+        {false, true, 0x58, 0x46, true, false, 0x05, true, true},
+        {false, true, 0x42, 0x15, true, true, 0x27, true, false},
+        {false, true, 0x00, 0x01, true, true, 0x99, false, false},
+        {true, true, 0x1234, 0x8765, false, false, 0x9999, false, false},
+        {true, true, 0x9999, 0x0001, false, false, 0x0000, true, false},
+        {true, true, 0x1000, 0x0001, true, true, 0x0999, true, false},
+    };
+    for (const Case& k : cases) {
+        W65TestBus bus;
+        auto c = w65_native(bus, k.m16, false);
+        c.a = k.a;
+        c.p = std::uint8_t((c.p & ~(W65_C | W65_D)) | (k.carry_in ? W65_C : 0) | (k.dec ? W65_D : 0));
+        const int op = k.sub ? 0xe9 : 0x69;
+        if (k.m16) bus.put(0x8000, {op, k.operand & 0xff, k.operand >> 8});
+        else bus.put(0x8000, {op, k.operand});
+        c.step();
+        const std::uint16_t got = k.m16 ? c.a : std::uint16_t(c.a & 0xff);
+        const bool ok = got == k.result && ((c.p & W65_C) != 0) == k.c && ((c.p & W65_V) != 0) == k.v;
+        if (!ok)
+            std::printf("  65816 %s%s %04X %04X: %04X C%d V%d\n", k.dec ? "decimal " : "", k.sub ? "SBC" : "ADC", k.a,
+                        k.operand, got, (c.p & W65_C) != 0, (c.p & W65_V) != 0);
+        CHECK(ok);
+    }
+    // 8-bit operations leave B (A's high byte) alone; flags follow the width.
+    W65TestBus bus;
+    auto c = w65_native(bus, false, false);
+    c.a = 0x12ff;
+    bus.put(0x8000, {0x1a, 0xeb, 0xc2, 0x20, 0x3a});  // INC A; XBA; REP #$20; DEC A
+    c.step();
+    CHECK(c.a == 0x1200 && (c.p & W65_Z) && !(c.p & W65_N));
+    c.step();
+    CHECK(c.a == 0x0012 && !(c.p & W65_Z));
+    c.step();
+    c.step();
+    CHECK(c.a == 0x0011);
+    // CMP, BIT, TSB, TRB.
+    W65TestBus b2;
+    c = w65_native(b2, false, false);
+    c.a = 0x40;
+    b2.mem[0x10] = 0xc1;
+    b2.put(0x8000, {0xc9, 0x41, 0x24, 0x10, 0x04, 0x10, 0x14, 0x10});
+    c.step();
+    CHECK(!(c.p & W65_C) && (c.p & W65_N) && !(c.p & W65_Z));
+    c.step();
+    CHECK((c.p & W65_N) && (c.p & W65_V) && !(c.p & W65_Z));
+    c.step();
+    CHECK(b2.mem[0x10] == 0xc1 && !(c.p & W65_Z));
+    b2.mem[0x10] = 0x01;
+    b2.put(0x8008, {0x04, 0x10});
+    c.pc = 0x8008;
+    c.step();
+    CHECK(b2.mem[0x10] == 0x41 && (c.p & W65_Z));
+    c.pc = 0x8006;
+    b2.mem[0x10] = 0x41;
+    c.step();
+    CHECK(b2.mem[0x10] == 0x01 && !(c.p & W65_Z));
+}
+
+static void test_w65816_modes() {
+    // The game's own start: CLC; XCE; REP #$20; LDA #$0000; PHA; PLD; LDA #$01FF; TCS; SEP #$20.
+    W65TestBus bus;
+    w65816::Cpu c;
+    c.bus = &bus;
+    bus.put(0x00fffc, {0x00, 0x80});
+    bus.put(0x8000, {0x18, 0xfb, 0xc2, 0x20, 0xa9, 0x00, 0x00, 0x48, 0x2b, 0xa9, 0xff, 0x01, 0x1b, 0xe2, 0x20,
+                     0xa9, 0x00, 0x48, 0xab});
+    c.reset();
+    CHECK(c.e == 1 && c.pc == 0x8000);
+    for (int i = 0; i < 12; ++i) c.step();
+    CHECK(c.e == 0 && (c.p & W65_C) && c.d == 0 && c.s == 0x01ff && (c.p & W65_M) && c.db == 0 && c.pc == 0x8013);
+
+    // 8-bit index registers lose their high bytes.
+    W65TestBus b2;
+    c = w65_native(b2, true, true);
+    c.x = 0x1234;
+    c.y = 0xabcd;
+    b2.put(0x8000, {0xe2, 0x10});
+    c.step();
+    CHECK(c.x == 0x34 && c.y == 0xcd);
+
+    // Emulation mode: the stack stays in page 1; dp,X wraps in its page; native mode doesn't.
+    W65TestBus b3;
+    w65816::Cpu e;
+    e.bus = &b3;
+    e.s = 0x0100;
+    e.a = 0x77;
+    e.x = 0x01;
+    b3.mem[0x0000] = 0xaa;
+    b3.mem[0x0100] = 0xbb;
+    b3.put(0x8000, {0x48, 0xb5, 0xff});
+    e.pc = 0x8000;
+    e.step();
+    CHECK(b3.mem[0x0100] == 0x77 && e.s == 0x01ff);
+    b3.mem[0x0100] = 0xbb;
+    e.step();
+    CHECK((e.a & 0xff) == 0xaa);
+    auto n = w65_native(b3, false, false);
+    n.x = 1;
+    b3.put(0x8000, {0xb5, 0xff});
+    n.step();
+    CHECK((n.a & 0xff) == 0xbb);
+
+    // A 16-bit absolute read carries into the next bank; a direct-page one wraps in bank 0.
+    W65TestBus b4;
+    c = w65_native(b4, true, false);
+    c.db = 0x01;
+    b4.mem[0x01ffff] = 0x34;
+    b4.mem[0x020000] = 0x12;
+    b4.mem[0x00ffff] = 0x78;
+    b4.mem[0x000000] = 0x56;
+    b4.put(0x8000, {0xad, 0xff, 0xff, 0xa5, 0xff});
+    c.d = 0xff00;
+    c.step();
+    CHECK(c.a == 0x1234);
+    c.step();
+    CHECK(c.a == 0x5678);
+}
+
+static void test_w65816_control() {
+    // MVN: three bytes from $01:1000 to $02:2000 (A = count - 1), repeating itself.
+    W65TestBus bus;
+    auto c = w65_native(bus, true, true);
+    bus.put(0x011000, {1, 2, 3});
+    bus.put(0x8000, {0x54, 0x02, 0x01, 0xea});
+    c.a = 2;
+    c.x = 0x1000;
+    c.y = 0x2000;
+    int steps = 0;
+    while (c.pc != 0x8003 && steps < 10) { c.step(); ++steps; }
+    CHECK(steps == 3 && c.a == 0xffff && c.x == 0x1003 && c.y == 0x2003 && c.db == 2);
+    CHECK(bus.mem[0x022000] == 1 && bus.mem[0x022002] == 3);
+
+    // NMI in native mode: pushes PB, PC, P and clears D; RTI comes back.
+    W65TestBus b2;
+    c = w65_native(b2, false, false);
+    c.pb = 0x01;
+    c.pc = 0x9000;
+    c.p |= W65_D;
+    b2.put(0x00ffea, {0x00, 0xc0});
+    b2.put(0x00c000, {0x40});
+    c.nmi();
+    CHECK(w65_cycles(b2, c) == 8 && c.pb == 0 && c.pc == 0xc000 && !(c.p & W65_D) && (c.p & W65_I));
+    CHECK(c.s == 0x1ffb && b2.mem[0x1fff] == 0x01 && b2.mem[0x1ffe] == 0x90 && b2.mem[0x1ffd] == 0x00);
+    c.step();
+    CHECK(c.pb == 0x01 && c.pc == 0x9000 && (c.p & W65_D) && c.s == 0x1fff);
+
+    // IRQ waits for I to clear; WAI wakes on the line even with I set.
+    W65TestBus b3;
+    c = w65_native(b3, false, false);
+    c.p |= W65_I;
+    b3.put(0x8000, {0xcb, 0xea, 0x58, 0xea});
+    b3.put(0x00ffee, {0x00, 0xd0});
+    c.step();
+    CHECK(c.waiting);
+    c.step();
+    CHECK(c.waiting && c.pc == 0x8001);
+    c.set_irq(true);
+    c.step();
+    CHECK(!c.waiting && c.pc == 0x8002);  // NOP ran
+    c.step();                             // CLI
+    c.step();                             // IRQ taken
+    CHECK(c.pc == 0xd000);
+
+    // Emulation-mode BRK goes through the IRQ vector with B set in the pushed P.
+    W65TestBus b4;
+    w65816::Cpu e;
+    e.bus = &b4;
+    e.pc = 0x8000;
+    b4.put(0x8000, {0x00, 0x00});
+    b4.put(0x00fffe, {0x00, 0xe0});
+    e.step();
+    CHECK(e.pc == 0xe000 && (b4.mem[0x01fd] & 0x10) && b4.mem[0x01fe] == 0x02);
+
+    // Every instruction that doesn't jump moves PC by its decoded length, at both widths.
+    const std::uint8_t jumps[] = {0x00, 0x02, 0x20, 0x22, 0x40, 0x4c, 0x5c, 0x60, 0x6b, 0x6c, 0x7c, 0xdc, 0xfc};
+    for (int wide = 0; wide < 2; ++wide)
+        for (int op = 0; op < 256; ++op) {
+            if (std::find(std::begin(jumps), std::end(jumps), op) != std::end(jumps)) continue;
+            W65TestBus b;
+            auto k = w65_native(b, wide != 0, wide != 0);
+            b.mem[0x8000] = std::uint8_t(op);  // operands all zero: branches go to the next instruction
+            k.step();
+            const int len = w65816::instruction_length(std::uint8_t(op), !wide, !wide);
+            if (k.pc - 0x8000 != len)
+                std::printf("  65816 %02X %s: PC moved %d, length says %d\n", op, w65816::mnemonic(std::uint8_t(op)),
+                            k.pc - 0x8000, len);
+            CHECK(k.pc - 0x8000 == len);
+        }
+}
+
+// A made-up 512 KB LoROM cartridge, with or without a copier header.
+static std::vector<std::uint8_t> fake_snes_rom(const char* title, bool copier) {
+    std::vector<std::uint8_t> rom(512 * 1024, 0);
+    for (std::size_t i = 0; i < rom.size(); ++i) rom[i] = std::uint8_t(i * 7 + (i >> 9));
+    const std::size_t h = 0x7fc0;
+    std::memset(&rom[h], ' ', 21);
+    std::memcpy(&rom[h], title, std::strlen(title));
+    rom[h + 0x15] = 0x20;  // LoROM, SlowROM
+    rom[h + 0x16] = 0x00;
+    rom[h + 0x17] = 9;     // 512 KB
+    rom[h + 0x18] = 0;
+    rom[h + 0x19] = 1;
+    rom[h + 0x3c] = 0x00;
+    rom[h + 0x3d] = 0x80;  // reset $8000
+    // Checksum fields: set them to $FFFF/$0000 first (they add $1FE either way), then fill in.
+    rom[h + 0x1c] = 0xff; rom[h + 0x1d] = 0xff; rom[h + 0x1e] = 0; rom[h + 0x1f] = 0;
+    const std::uint16_t sum = snes::rom_checksum(rom);
+    rom[h + 0x1e] = std::uint8_t(sum);
+    rom[h + 0x1f] = std::uint8_t(sum >> 8);
+    rom[h + 0x1c] = std::uint8_t(~sum);
+    rom[h + 0x1d] = std::uint8_t(~sum >> 8);
+    if (copier) rom.insert(rom.begin(), 512, 0);
+    return rom;
+}
+
+static void test_snes_cart() {
+    using namespace snes;
+    for (bool copier : {false, true}) {
+        Cartridge c;
+        std::string err;
+        CHECK(parse_cart(fake_snes_rom("SUPER OFFROAD", copier), &c, &err));
+        CHECK(c.had_copier_header == copier && c.rom.size() == 512 * 1024);
+        CHECK(!c.header.hirom && !c.header.fastrom && c.header.title == "SUPER OFFROAD");
+        CHECK(c.header.checksum_matches && c.header.reset == 0x8000 && c.header.rom_kb == 512);
+        CHECK(c.id == CartId::TitleOnly);  // right title and checksum, but not a listed dump
+    }
+    {
+        Cartridge c;
+        std::string err;
+        CHECK(parse_cart(fake_snes_rom("SOME OTHER GAME", false), &c, &err) && c.id == CartId::Other);
+        auto bad = fake_snes_rom("SUPER OFFROAD", false);
+        bad[0x1234] ^= 0xff;  // damaged: the checksum no longer matches
+        CHECK(parse_cart(bad, &c, &err) && !c.header.checksum_matches && c.id == CartId::Other);
+        CHECK(!parse_cart(std::vector<std::uint8_t>(1000, 0), &c, &err));
+        CHECK(!parse_cart(std::vector<std::uint8_t>(0x20000, 0), &c, &err));  // no header
+    }
+    // Non-power-of-two sizes mirror their last part: 768 KB = 512 KB + 256 KB twice.
+    std::vector<std::uint8_t> odd(768 * 1024, 1);
+    CHECK(rom_checksum(odd) == ((512u * 1024u + 2u * 256u * 1024u) & 0xffffu));
+    // LoROM addresses.
+    CHECK(lorom_offset(0x008000, 0x80000) == 0 && lorom_offset(0x00ffff, 0x80000) == 0x7fff);
+    CHECK(lorom_offset(0x018000, 0x80000) == 0x8000 && lorom_offset(0x808000, 0x80000) == 0);
+    CHECK(lorom_offset(0x0f8000, 0x80000) == 0x78000 && lorom_offset(0x108000, 0x80000) == 0);  // repeats
+    CHECK(lorom_offset(0x007fff, 0x80000) == -1 && lorom_offset(0x7e8000, 0x80000) == -1);
+    CHECK(lorom_offset(0xfe8000, 0x80000) == (0x7e * 0x8000) % 0x80000 && lorom_offset(0xff0000, 0x80000) == -1);
+}
+
+// The SNES machine on a made-up cartridge: DMA into VRAM, multiply and divide, NMI each
+// frame, and frame timing; then the sound unit's upload protocol.
+static void test_snes_machine() {
+    snes::Cartridge cart;
+    cart.rom.assign(0x8000, 0xea);
+    auto put = [&](std::uint16_t at, std::initializer_list<int> bytes) {
+        for (int v : bytes) cart.rom[at++ - 0x8000] = std::uint8_t(v);
+    };
+    put(0x8000, {0x18, 0xfb, 0xe2, 0x30,                  // CLC; XCE; SEP #$30
+                 0xa9, 0x80, 0x8d, 0x15, 0x21,            // VMAIN: step after the high byte
+                 0x9c, 0x16, 0x21, 0x9c, 0x17, 0x21,      // VRAM address 0
+                 0xa9, 0x01, 0x8d, 0x00, 0x43,            // DMA 0: mode 1, A to B
+                 0xa9, 0x18, 0x8d, 0x01, 0x43,            //   to $2118
+                 0xa9, 0x00, 0x8d, 0x02, 0x43, 0xa9, 0x90, 0x8d, 0x03, 0x43, 0x9c, 0x04, 0x43,  // from $00:9000
+                 0xa9, 0x04, 0x8d, 0x05, 0x43, 0x9c, 0x06, 0x43,  // 4 bytes
+                 0xa9, 0x01, 0x8d, 0x0b, 0x42,            // start
+                 0xa9, 0x0c, 0x8d, 0x02, 0x42, 0xa9, 0x0b, 0x8d, 0x03, 0x42,  // 12 x 11
+                 0xad, 0x16, 0x42, 0x85, 0x00,
+                 0xa9, 0x64, 0x8d, 0x04, 0x42, 0x9c, 0x05, 0x42, 0xa9, 0x07, 0x8d, 0x06, 0x42,  // 100 / 7
+                 0xad, 0x14, 0x42, 0x85, 0x01, 0xad, 0x16, 0x42, 0x85, 0x02,
+                 0xa9, 0x80, 0x8d, 0x00, 0x42,            // NMI on
+                 0x80, 0xfe});                            // BRA *
+    put(0x9000, {0x11, 0x22, 0x33, 0x44});
+    put(0xa000, {0xe6, 0x10, 0x40});                      // NMI: INC $10; RTI
+    put(0xffea, {0x00, 0xa0});
+    put(0xfffc, {0x00, 0x80});
+    snes::Snes m(std::move(cart));
+    m.run_frame();
+    CHECK(m.vram()[0] == 0x2211 && m.vram()[1] == 0x4433);
+    CHECK(m.wram()[0] == 132 && m.wram()[1] == 14 && m.wram()[2] == 2);
+    CHECK(m.wram()[0x10] == 1 && m.nmi_count() == 1);
+    m.run_frame();
+    m.run_frame();
+    CHECK(m.wram()[0x10] == 3 && m.frame() == 3);
+    const std::uint64_t frame_clocks = std::uint64_t(snes::kDotsPerLine) * snes::kLinesPerFrame;
+    CHECK(m.master_clock() >= 3 * frame_clocks && m.master_clock() < 3 * frame_clocks + 64);
+
+    // Upload two bytes to $0300, then a second upload after restarting the loader, then run.
+    snes::ApuStub apu;
+    auto write = [&](int port, int v) { apu.cpu_write(port, std::uint8_t(v)); };
+    auto read0 = [&]() { apu.poll(); return apu.to_cpu[0]; };
+    CHECK(read0() == 0xaa && apu.to_cpu[1] == 0xbb);
+    write(1, 1); write(2, 0x00); write(3, 0x03); write(0, 0xcc);
+    CHECK(read0() == 0xcc);
+    write(0, 0); write(1, 0x5a);  // the index first, as a 16-bit write does
+    CHECK(read0() == 0);
+    write(1, 0xa5); write(0, 1);
+    CHECK(read0() == 1);
+    write(1, 0); write(2, 0xc0); write(3, 0xff); write(0, 3);  // start at $FFC0: restart the loader
+    CHECK(read0() == 3);
+    CHECK(read0() == 0xaa && apu.to_cpu[1] == 0xbb);
+    write(1, 0); write(2, 0x00); write(3, 0x03); write(0, 0xcc);  // no data: start at $0300
+    CHECK(read0() == 0xcc && apu.state == snes::ApuStub::Running && apu.start == 0x0300);
+    CHECK(apu.ram[0x300] == 0x5a && apu.ram[0x301] == 0xa5 && apu.uploaded == 2);
+    write(2, 0x42);
+    apu.poll();
+    CHECK(apu.to_cpu[2] == 0x42);  // the program's stand-in echoes
+}
+
+// A real dump, when given: --snes <file>.
+static int snes_dump_check(const std::filesystem::path& file) {
+    snes::Cartridge c;
+    std::string err;
+    if (!snes::load_cart(file, &c, &err)) {
+        std::printf("SNES dump: %s\n", err.c_str());
+        return 1;
+    }
+    const auto& h = c.header;
+    std::printf("SNES dump: %s (%s), %zu KB, %s%s, title \"%s\", checksum %04X %s, reset %04X NMI %04X IRQ %04X\n",
+                c.name.empty() ? "not Super Off Road" : c.name.c_str(), c.source.c_str(), c.rom.size() / 1024,
+                h.hirom ? "HiROM" : "LoROM", h.fastrom ? " FastROM" : "", h.title.c_str(), h.checksum,
+                h.checksum_matches ? "matches" : "DOES NOT MATCH", h.reset, h.nmi, h.irq);
+    if (c.id != snes::CartId::Known) return 1;
+
+    // Run the game and report what it has done by a few points in time.
+    snes::Snes m(std::move(c));
+    std::printf("Reset: PC %02X:%04X, %s mode\n", m.cpu().pb, m.cpu().pc, m.cpu().e ? "emulation" : "native");
+    const int checkpoints[] = {1, 2, 5, 10, 30, 60, 120, 300, 600};
+    int done = 0;
+    for (int f : checkpoints) {
+        while (done < f) {
+            m.run_frame();
+            ++done;
+        }
+        int vram_used = 0, colours = 0;
+        for (std::uint16_t w : m.vram()) vram_used += w != 0;
+        for (int i = 0; i < 256; ++i) colours += (m.cgram()[std::size_t(i) * 2] | m.cgram()[std::size_t(i) * 2 + 1]) != 0;
+        const auto& apu = m.apu();
+        std::printf("Frame %3d: PC %02X:%04X, %llu instructions, NMIs %u (NMITIMEN %02X), INIDISP %02X, BGMODE %02X, "
+                    "TM %02X, VRAM words %d, colours %d, sound: %s, %u bytes, start %04X%s\n",
+                    f, m.cpu().pb, m.cpu().pc, static_cast<unsigned long long>(m.cpu().instructions), m.nmi_count(),
+                    m.nmitimen(), m.ppu_reg(0x00), m.ppu_reg(0x05), m.ppu_reg(0x2c), vram_used, colours,
+                    apu.state == snes::ApuStub::Running ? "running" : apu.state == snes::ApuStub::Receiving ? "receiving" : "waiting",
+                    apu.uploaded, apu.start, m.hdma_used() ? ", HDMA used" : "");
+    }
+    return 0;
+}
+
 static void test_args() {
     auto parse = [](std::initializer_list<const char*> list) {
         std::vector<char*> argv{const_cast<char*>("offroad-recomp")};
@@ -1279,6 +1758,8 @@ static bool romset_lookup_check(const std::filesystem::path& zip) {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--snes")
+        return snes_dump_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;
         auto rep = load_romset(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), &r);
@@ -1310,6 +1791,12 @@ int main(int argc, char** argv) {
     test_z80_timing();
     test_args();
     test_bindings();
+    test_snes_cart();
+    test_w65816_cycles();
+    test_w65816_arithmetic();
+    test_w65816_modes();
+    test_w65816_control();
+    test_snes_machine();
     test_z80_next_is_io();
     test_z80_interrupts();
     test_z80_decode();
