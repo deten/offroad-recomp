@@ -47,9 +47,9 @@
 <p class="lede">A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.</p>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
 <p class="what">Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. It plays at the arcade&#x27;s exact 65.96 Hz on any display, one button flips between the original picture and an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.</p>
-<p class="headline">Status: <strong>Phase 7 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.0-beta.1">v0.5.0-beta.1</a> (pre-release)</p>
+<p class="headline">Status: <strong>Phase 7 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.1-beta.1">v0.5.1-beta.1</a> (pre-release)</p>
 <p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of the arcade romset.</p>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.0-beta.1">Download v0.5.0-beta.1</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.1-beta.1">Download v0.5.1-beta.1</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
 </section>
 <section id="screens" class="sec" aria-labelledby="h-screens">
 <h2 id="h-screens">Screens</h2>
@@ -129,7 +129,7 @@
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.0-beta.1">v0.5.0-beta.1</a> (pre-release)</strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.1-beta.1">v0.5.1-beta.1</a> (pre-release)</strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
@@ -159,14 +159,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">0.5.1-beta.1</span><span>RecompLauncher: the game&#x27;s page has an Open Mods Folder button, and the launcher knows where the mods folder is</span></li>
+<li><span class="ver">0.5.1-beta.1</span><span>Otherwise the same as 0.5.0-beta.1: this release is for testing it, and its list of what hasn&#x27;t been tried still stands</span></li>
 <li><span class="ver">0.5.0-beta.1</span><span>RetroAchievements (phase 8), optional: the SNES version can earn RetroAchievements&#x27; achievements for the game, in casual mode, with your account. Turn it on in Options, RetroAchievements, restart, and sign in there; only RetroAchievements&#x27; token is kept. The rules wait while the arcade version runs or a mod is on. Tried against a stand-in server, not yet the real one. docs/retroachievements.md explains it</span></li>
 <li><span class="ver">0.5.0-beta.1</span><span>Long messages at the top of the screen are drawn smaller rather than cut off</span></li>
 <li><span class="ver">0.5.0-beta.1</span><span>Slang shaders (phase 8): RetroArch&#x27;s <code>.slangp</code> presets, put in the data folder&#x27;s <code>shaders</code> folder and chosen in Options, Display (a folder, then a preset). They draw the Enhanced view at the size it&#x27;s shown, through librashader with Direct3D 11 on Windows or OpenGL on Linux. The Windows package includes librashader; on Linux bring your own <code>librashader.so</code>. Tried with test presets, not yet with libretro&#x27;s collection. docs/shaders.md explains it</span></li>
 <li><span class="ver">0.5.0-beta.1</span><span>HD tile packs for the SNES version: its backgrounds and sprites, from the same pack folders and tile dump as the arcade&#x27;s. Fades dim pack tiles as the console dims its own; where the console blends colours, the original pixel shows</span></li>
 <li><span class="ver">0.5.0-beta.1</span><span>Mods (phase 8): IPS and BPS patches in the data folder&#x27;s <code>mods</code> folder, switched on and off in Options, Mods. They&#x27;re applied to the game&#x27;s own copy of your romset or SNES dump each time it loads; your files aren&#x27;t changed. A modded game keeps its own saves and states, its achievements count as Casual, and online play pairs only players with the same mods. docs/mods.md explains using and making them</span></li>
 <li><span class="ver">0.5.0-beta.1</span><span>Online play (phase 8): race a friend on another computer, in the arcade or the SNES version. Options, Online Play hosts a game or joins one by address; <code>--host</code> and <code>--join</code> do it from the command line. Rollback keeps the controls immediate over a slow connection, and the two copies check each other once a second. docs/online-play.md explains it</span></li>
-<li><span class="ver">0.5.0-beta.1</span><span>HD tile packs (phase 8): redraw the arcade version&#x27;s background at 2x to 8x. Options, Display has an HD Tile Pack choice and a Dump Tiles switch that writes every background tile shown, ready to redraw. The trucks, text and the rest of the foreground stay as the game draws them. docs/hd-packs.md explains making a pack; a test of the romset checks that a pack of the game&#x27;s own tiles gives back its picture exactly</span></li>
-<li><span class="ver">0.5.0-beta.1</span><span>Save states made from now on record each line&#x27;s scroll, so states and rewind show a pack&#x27;s tiles right; older states still load</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

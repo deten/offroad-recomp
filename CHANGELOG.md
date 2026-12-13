@@ -4,7 +4,10 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+## [0.5.1-beta.1] - 2026-12-13
+
 - RecompLauncher: the game's page has an Open Mods Folder button, and the launcher knows where the mods folder is
+- Otherwise the same as 0.5.0-beta.1: this release is for testing it, and its list of what hasn't been tried still stands
 
 ## [0.5.0-beta.1] - 2026-12-13
 
