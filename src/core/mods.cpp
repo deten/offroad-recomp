@@ -2,10 +2,26 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <set>
+
+#include <SDL3/SDL.h>
 
 #include "core/paths.h"
+#include "core/romset.h"
 #include "miniz.h"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace offroad {
 
@@ -244,6 +260,268 @@ std::vector<ModInfo> find_mods(const std::filesystem::path& dir) {
     }
     std::sort(mods.begin(), mods.end(), [](const ModInfo& a, const ModInfo& b) { return lower(a.id) < lower(b.id); });
     return mods;
+}
+
+// --- adding mods from elsewhere ---------------------------------------------------------------
+
+namespace {
+
+bool is_patch_ext(const std::string& ext) { return ext == ".ips" || ext == ".bps"; }
+
+// An arcade ROM's file name, as a patch for it is named (03-22102-01.u69 for 03-22102-01.u69.ips).
+bool arcade_rom_name(const std::string& stem) {
+    for (int v = 0; v < int(GameVersion::Count); ++v)
+        for (const RomEntry& e : *game_set(GameVersion(v)).entries)
+            if (lower(e.name) == stem) return true;
+    return false;
+}
+
+// A patch file name as a mod folder holds it: snes.ips / snes.bps, or an arcade ROM's.
+bool mod_patch_name(const std::string& file_lower) {
+    const std::filesystem::path p(file_lower);
+    const std::string ext = p.extension().string(), stem = p.stem().string();
+    return is_patch_ext(ext) && (stem == "snes" || arcade_rom_name(stem));
+}
+
+std::FILE* open_read(const std::filesystem::path& p) {
+#ifdef _WIN32
+    return _wfopen(p.wstring().c_str(), L"rb");
+#else
+    return std::fopen(p.c_str(), "rb");
+#endif
+}
+
+// The names (without folders) of a zip's mod files: mod.ini and patches.
+bool zip_mod_files(const std::filesystem::path& p, std::vector<std::pair<mz_uint, std::string>>* files) {
+    std::FILE* f = open_read(p);
+    if (!f) return false;
+    mz_zip_archive zip{};
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(p, ec);
+    bool any = false;
+    if (!ec && mz_zip_reader_init_cfile(&zip, f, size, 0)) {
+        const mz_uint n = mz_zip_reader_get_num_files(&zip);
+        for (mz_uint i = 0; i < n && i < 4096; ++i) {
+            if (mz_zip_reader_is_file_a_directory(&zip, i)) continue;
+            char name[512];
+            if (!mz_zip_reader_get_filename(&zip, i, name, sizeof name)) continue;
+            std::string base = name;
+            if (const auto slash = base.find_last_of("/\\"); slash != std::string::npos) base = base.substr(slash + 1);
+            const std::string l = lower(base);
+            if (l == "mod.ini" || is_patch_ext(std::filesystem::path(l).extension().string())) {
+                any = true;
+                if (files) files->emplace_back(i, base);
+            }
+        }
+        mz_zip_reader_end(&zip);
+    }
+    std::fclose(f);
+    return any;
+}
+
+std::string ini_name(const std::filesystem::path& ini) {
+    std::ifstream in(ini);
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (eq != std::string::npos && lower(trim(line.substr(0, eq))) == "name") return trim(line.substr(eq + 1));
+    }
+    return {};
+}
+
+// A folder name made from a mod's name: no characters a file system won't take.
+std::string folder_name(std::string s) {
+    for (char& c : s)
+        if (std::string("<>:\"/\\|?*").find(c) != std::string::npos || static_cast<unsigned char>(c) < 32) c = '_';
+    s = trim(s);
+    while (!s.empty() && s.back() == '.') s.pop_back();
+    return s.empty() ? std::string("mod") : s;
+}
+
+bool write_file(const std::filesystem::path& p, const void* data, std::size_t n) {
+    std::ofstream o(p, std::ios::binary);
+    if (n) o.write(static_cast<const char*>(data), std::streamsize(n));
+    return bool(o);
+}
+
+bool unzip_mod(const std::filesystem::path& zip_path, const std::filesystem::path& to, std::string* error) {
+    std::vector<std::pair<mz_uint, std::string>> files;
+    if (!zip_mod_files(zip_path, &files)) {
+        *error = "it holds no mod";
+        return false;
+    }
+    std::FILE* f = open_read(zip_path);
+    if (!f) {
+        *error = "can't read it";
+        return false;
+    }
+    std::error_code ec;
+    mz_zip_archive zip{};
+    bool ok = mz_zip_reader_init_cfile(&zip, f, std::filesystem::file_size(zip_path, ec), 0);
+    std::set<std::string> taken;
+    for (std::size_t k = 0; ok && k < files.size(); ++k) {
+        if (!taken.insert(lower(files[k].second)).second) continue;  // the same name twice: the first
+        std::size_t n = 0;
+        void* data = mz_zip_reader_extract_to_heap(&zip, files[k].first, &n, 0);
+        if (!data || n > (64u << 20)) ok = false;
+        else ok = write_file(to / path_from_utf8(files[k].second), data, n);
+        mz_free(data);
+    }
+    if (ok) mz_zip_reader_end(&zip);
+    else {
+        mz_zip_reader_end(&zip);
+        *error = "it couldn't be unpacked";
+    }
+    std::fclose(f);
+    return ok;
+}
+
+} // namespace
+
+std::vector<ModPlace> mod_search_places() {
+    std::vector<ModPlace> v;
+    // For tests: OFFROAD_MOD_PLACES names the one folder to look in instead.
+    if (const char* only = SDL_getenv("OFFROAD_MOD_PLACES"); only && *only) {
+        v.push_back({path_from_utf8(only), "Test folder"});
+        return v;
+    }
+    if (const char* dl = SDL_GetUserFolder(SDL_FOLDER_DOWNLOADS)) v.push_back({path_from_utf8(dl), "Downloads"});
+#ifdef _WIN32
+    const DWORD drives = GetLogicalDrives();
+    for (int d = 0; d < 26; ++d) {
+        if (!(drives & (1u << d))) continue;
+        const wchar_t root[] = {wchar_t(L'A' + d), L':', L'\\', 0};
+        if (GetDriveTypeW(root) != DRIVE_REMOVABLE) continue;
+        v.push_back({std::filesystem::path(root), std::string("Drive ") + char('A' + d) + ":"});
+    }
+#else
+    // Where Linux desktops and SteamOS mount USB sticks and SD cards: /run/media/<user>/<label>
+    // (or /run/media/<label>, as SteamOS has mounted the SD card), and /media/<user>/<label>.
+    std::error_code ec;
+    const char* user = std::getenv("USER");
+    for (const char* base : {"/run/media", "/media"}) {
+        for (const auto& d : std::filesystem::directory_iterator(base, ec)) {
+            if (!d.is_directory(ec)) continue;
+            const std::string n = path_to_utf8(d.path().filename());
+            if (user && n == user) {
+                for (const auto& m : std::filesystem::directory_iterator(d.path(), ec))
+                    if (m.is_directory(ec)) v.push_back({m.path(), "Drive: " + path_to_utf8(m.path().filename())});
+            } else if (!n.empty() && n[0] != '.') {
+                v.push_back({d.path(), "Drive: " + n});
+            }
+        }
+    }
+#endif
+    return v;
+}
+
+std::vector<ModSource> find_mod_sources(const std::vector<ModPlace>& places, std::size_t budget) {
+    std::vector<ModSource> found;
+    std::size_t seen = 0;
+    auto scan = [&](auto& self, const std::filesystem::path& dir, const std::string& place, int depth) -> void {
+        std::error_code ec;
+        std::vector<std::filesystem::path> dirs;
+        for (auto it = std::filesystem::directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec);
+             !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+            if (++seen > budget) return;
+            const auto& e = *it;
+            const std::string name = path_to_utf8(e.path().filename());
+            if (name.empty() || name[0] == '.' || name[0] == '$') continue;
+            const std::string ext = lower(e.path().extension().string());
+            if (e.is_directory(ec)) {
+                dirs.push_back(e.path());
+            } else if (ext == ".zip") {
+                if (zip_mod_files(e.path(), nullptr))
+                    found.push_back({ModSource::Kind::Zip, e.path(), path_to_utf8(e.path().stem()), place});
+            } else if (is_patch_ext(ext)) {
+                found.push_back({ModSource::Kind::Patch, e.path(), path_to_utf8(e.path().stem()), place});
+            }
+        }
+        std::sort(dirs.begin(), dirs.end());
+        for (const auto& d : dirs) {
+            bool ini = false, patches = false;
+            for (const auto& f : std::filesystem::directory_iterator(d, std::filesystem::directory_options::skip_permission_denied, ec)) {
+                if (++seen > budget) return;
+                const std::string l = lower(path_to_utf8(f.path().filename()));
+                ini = ini || l == "mod.ini";
+                patches = patches || mod_patch_name(l);
+            }
+            if (ini || patches) {
+                std::string n = ini ? ini_name(d / "mod.ini") : std::string();
+                if (n.empty()) n = path_to_utf8(d.filename());
+                found.push_back({ModSource::Kind::Folder, d, n, place});
+            } else if (depth < 2) {
+                self(self, d, place, depth + 1);
+            }
+        }
+    };
+    for (const auto& p : places) scan(scan, p.path, p.name, 0);
+    std::stable_sort(found.begin(), found.end(), [](const ModSource& a, const ModSource& b) { return lower(a.name) < lower(b.name); });
+    return found;
+}
+
+bool install_mod(const ModSource& s, const std::filesystem::path& mods_dir, std::string* folder, std::string* error) {
+    std::error_code ec;
+    std::filesystem::create_directories(mods_dir, ec);
+    const std::string base = folder_name(s.name);
+    std::string name = base;
+    for (int n = 2; std::filesystem::exists(mods_dir / path_from_utf8(name), ec); ++n) name = base + " " + std::to_string(n);
+    const std::filesystem::path to = mods_dir / path_from_utf8(name);
+    if (!std::filesystem::create_directory(to, ec)) {
+        *error = "can't make its folder in the mods folder";
+        return false;
+    }
+    bool ok = true;
+    switch (s.kind) {
+        case ModSource::Kind::Zip: ok = unzip_mod(s.path, to, error); break;
+        case ModSource::Kind::Patch: {
+            const std::string file = lower(path_to_utf8(s.path.filename()));
+            const std::string ext = lower(s.path.extension().string());
+            const std::filesystem::path dest = to / (mod_patch_name(file) ? s.path.filename() : path_from_utf8("snes" + ext));
+            ok = std::filesystem::copy_file(s.path, dest, ec);
+            if (!ok) *error = "can't copy it";
+            break;
+        }
+        case ModSource::Kind::Folder: {
+            for (const auto& f : std::filesystem::directory_iterator(s.path, ec)) {
+                const std::string l = lower(path_to_utf8(f.path().filename()));
+                if (l != "mod.ini" && !is_patch_ext(lower(f.path().extension().string()))) continue;
+                if (!std::filesystem::copy_file(f.path(), to / f.path().filename(), ec)) {
+                    ok = false;
+                    *error = "can't copy " + path_to_utf8(f.path().filename());
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    bool has_patch = false;
+    for (const auto& f : std::filesystem::directory_iterator(to, ec))
+        has_patch = has_patch || is_patch_ext(lower(f.path().extension().string()));
+    if (ok && !has_patch) {
+        ok = false;
+        *error = "it has no patches";
+    }
+    if (!ok) {
+        std::filesystem::remove_all(to, ec);
+        return false;
+    }
+    *folder = name;
+    return true;
+}
+
+int unpack_dropped_mods(const std::filesystem::path& mods_dir) {
+    int n = 0;
+    std::error_code ec;
+    std::vector<std::filesystem::path> zips;
+    for (const auto& e : std::filesystem::directory_iterator(mods_dir, ec))
+        if (e.is_regular_file(ec) && lower(e.path().extension().string()) == ".zip") zips.push_back(e.path());
+    for (const auto& z : zips) {
+        if (std::filesystem::exists(mods_dir / z.stem(), ec)) continue;
+        std::string folder, error;
+        if (zip_mod_files(z, nullptr) && install_mod({ModSource::Kind::Zip, z, path_to_utf8(z.stem()), ""}, mods_dir, &folder, &error)) ++n;
+    }
+    return n;
 }
 
 ModResult apply_arcade_mods(const std::vector<ModInfo>& mods, Romset& roms) {

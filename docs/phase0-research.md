@@ -622,7 +622,7 @@ The game has only a money leaderboard, and a race's time depends on the upgrades
 ### 16.1 Stages
 1. **9a** Research: the race time on the results screen, each truck's position and facing, starting a chosen track, taking the computer's trucks off it, and the birth-year code. Both versions where they apply.
 2. **9b** Birth years from 2000 in the arcade's birthdate entry. 9a found the game already takes 00–29 by scrolling up, so this is hints that say so.
-3. **9c** A Time Trial mode on the launch screen: a chosen track, a stock truck, alone, with a Best Times page.
+3. **9c** A Time Trial mode on the main menu: a chosen track, a stock truck, alone, with a Best Times page.
 4. **9d** A ghost truck replaying the best run.
 5. **9e** Time leaderboards per track, added to the achievement list for review.
 

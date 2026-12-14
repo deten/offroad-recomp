@@ -207,20 +207,27 @@ void Presenter::blit(SDL_Texture* src, int src_w, int src_h, const SDL_FRect& ds
     SDL_SetTextureAlphaModFloat(from, 1.0f);
 }
 
-void Presenter::draw(const PresentSettings& s, double blend_t) {
+void Presenter::draw(const PresentSettings& s, double blend_t, const SDL_FRect* into) {
     int out_w = 0, out_h = 0;
     SDL_GetCurrentRenderOutputSize(r_, &out_w, &out_h);
     Slot& cur = slot_[cur_];
     Slot& prev = slot_[cur_ ^ 1];
     const int w = cur.w, h = cur.h;
-    const SDL_FRect dst = compute_rect(s.scale, out_w, out_h, cur);
+    SDL_FRect dst;
+    if (into) {
+        dst = compute_rect(ScaleMode::Fit, int(into->w), int(into->h), cur);
+        dst.x += into->x;
+        dst.y += into->y;
+    } else {
+        dst = compute_rect(s.scale, out_w, out_h, cur);
+    }
     last_rect_ = dst;
 
     // No blending across a change of picture size (a switch between versions).
     const bool blend = s.frame_blend && prev.serial != 0 && prev.w == w && prev.h == h;
     build(cur, s);
     // Blurred border, behind the picture, when the picture leaves bars at the sides or top.
-    if (s.blur_border && (dst.w < float(out_w) || dst.h < float(out_h))) {
+    if (s.blur_border && !into && (dst.w < float(out_w) || dst.h < float(out_h))) {
         constexpr int kBlock = 16;
         const int bw = w / kBlock, bh = h / kBlock;
         if (!border_ || border_w_ != bw || border_h_ != bh) {

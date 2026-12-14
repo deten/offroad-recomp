@@ -119,7 +119,7 @@ int App::run(int argc, char** argv) {
     {
         std::error_code ec;
         std::filesystem::create_directories(mods_dir(), ec);  // there for the player to find
-        mods_found_ = find_mods(mods_dir());
+        rescan_mods();
         if (!mods_found_.empty()) SDL_Log("Mods found: %zu, on: %zu", mods_found_.size(), enabled_mods().size());
     }
 
@@ -189,6 +189,7 @@ bool App::init_video() {
     // Picture mode sets RECOMPLAUNCHER_MODE=bigpicture: start fullscreen there.
     const char* rl_mode = std::getenv("RECOMPLAUNCHER_MODE");
     const bool big_picture = env_set("SteamTenfoot") || (rl_mode && std::string(rl_mode) == "bigpicture");
+    big_screen_ = big_picture;
     const bool fullscreen = args_.fullscreen.value_or(big_picture || settings_.fullscreen);
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
@@ -684,12 +685,14 @@ void App::handle(Action a) {
         case Action::Menu:
             if (page_ != Page::Closed) close_menu();
             else if (show_pads_) show_pads_ = false;
+            else if (launch_visible()) title_hover_ = 6;  // the main menu has no pause: on to Exit
             else if (machine_) open_menu(Page::Pause);
             else running_ = false;  // nothing to pause on the romset screen
             break;
         case Action::Back:
             if (page_ != Page::Closed) menu_back();
             else if (show_pads_) show_pads_ = false;
+            else if (launch_visible()) title_hover_ = 6;
             break;
         case Action::Up:
             if (page_ != Page::Closed) menu_move(-1);
@@ -932,7 +935,27 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             }
         }
         for (std::size_t i = 0; i < mod_errors_.size() && i < 3; ++i) info("Not applied: " + mod_errors_[i]);
-        v.push_back({Item::OpenModsFolder, {"Open Mods Folder"}});
+        v.push_back({Item::AddMods, {"Add Mods...", "", false, !online()}});
+        // In Steam's big-screen modes there's no file manager to open the folder in.
+        if (!big_screen_) v.push_back({Item::OpenModsFolder, {"Open Mods Folder"}});
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::AddMods) {
+        auto info = [&](const std::string& text) {
+            MenuLine l{text};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        };
+        if (mod_sources_.empty()) {
+            info("No mods found in Downloads or on a USB stick or SD card.");
+            info("A mod is a folder with a mod.ini or patches, a .zip of one, or a lone .ips or .bps patch.");
+        } else {
+            info("Pick a mod to copy it into the game. Then switch it on in Mods.");
+        }
+        for (const auto& m : mod_sources_) {
+            const char* kind = m.kind == ModSource::Kind::Zip ? " (zip)" : m.kind == ModSource::Kind::Patch ? " (patch)" : "";
+            v.push_back({Item::AddModSource, {m.name + kind, m.place}});
+        }
+        v.push_back({Item::RescanSources, {"Look Again"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Online) {
         auto info = [&](const std::string& text) {
@@ -1039,6 +1062,14 @@ void App::menu_back() {
         close_menu();
         return;
     }
+    if (page_ == Page::AddMods) {
+        page_ = Page::Mods;
+        menu_sel_ = 0;
+        const auto items = menu_items();
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (items[i].first == Item::AddMods) menu_sel_ = int(i);
+        return;
+    }
     if (page_ == Page::HowTo && howto_from_ != Page::Options) {
         if (howto_from_ == Page::Pause) {
             page_ = Page::Pause;
@@ -1136,7 +1167,7 @@ void App::menu_activate(int dir) {
             return;
         case Item::ToMods:
             if (dir == 0) {
-                mods_found_ = find_mods(mods_dir());  // pick up folders added since
+                rescan_mods();  // pick up folders added since
                 page_ = Page::Mods;
                 menu_sel_ = -1;
                 menu_move(1);
@@ -1147,6 +1178,45 @@ void App::menu_activate(int dir) {
             for (int i = 0; i < menu_sel_; ++i)
                 if (items[std::size_t(i)].first == Item::Mod) ++index;
             toggle_mod(index);
+            return;
+        }
+        case Item::AddMods:
+            if (dir == 0) {
+                mod_sources_ = find_mod_sources(mod_search_places());
+                page_ = Page::AddMods;
+                menu_sel_ = -1;
+                menu_move(1);
+            }
+            return;
+        case Item::RescanSources:
+            if (dir == 0) {
+                mod_sources_ = find_mod_sources(mod_search_places());
+                show_toast(mod_sources_.empty() ? "No mods found" : "Found " + std::to_string(mod_sources_.size()) +
+                                                                      (mod_sources_.size() == 1 ? " mod" : " mods"));
+            }
+            return;
+        case Item::AddModSource: {
+            if (dir != 0) return;
+            int index = 0;  // which source: the source lines before this one
+            for (int i = 0; i < menu_sel_; ++i)
+                if (items[std::size_t(i)].first == Item::AddModSource) ++index;
+            if (index >= int(mod_sources_.size())) return;
+            std::string folder, error;
+            if (install_mod(mod_sources_[std::size_t(index)], mods_dir(), &folder, &error)) {
+                SDL_Log("Mods: added %s as %s", path_to_utf8(mod_sources_[std::size_t(index)].path).c_str(), folder.c_str());
+                rescan_mods();
+                show_toast("Added " + folder + ": switch it on here");
+                page_ = Page::Mods;
+                menu_sel_ = 0;
+                const auto now = menu_items();  // on the new mod's line
+                for (std::size_t i = 0, k = 0; i < now.size(); ++i)
+                    if (now[i].first == Item::Mod) {
+                        if (k < mods_found_.size() && mods_found_[k].id == folder) menu_sel_ = int(i);
+                        ++k;
+                    }
+            } else {
+                show_toast("Can't add " + mod_sources_[std::size_t(index)].name + ": " + error);
+            }
             return;
         }
         case Item::OpenModsFolder:
@@ -1476,6 +1546,11 @@ std::vector<ModInfo> App::enabled_mods() const {
     for (const auto& m : mods_found_)
         if (std::find(on.begin(), on.end(), m.id) != on.end()) v.push_back(m);
     return v;
+}
+
+void App::rescan_mods() {
+    if (const int n = unpack_dropped_mods(mods_dir())) SDL_Log("Mods: unpacked %d zip%s found in the mods folder", n, n == 1 ? "" : "s");
+    mods_found_ = find_mods(mods_dir());
 }
 
 void App::log_mods(const char* what, const ModResult& r) {
@@ -1978,47 +2053,10 @@ bool App::launch_screen() const {
 
 bool App::launch_visible() const { return launch_screen() && !launch_resting_; }
 
-namespace {
-// A fingerprint of the picture, colours included (a fade changes only the palette).
-std::uint64_t picture_hash(const FrameBuffer& fb, bool* varied) {
-    std::uint64_t h = 1469598103934665603ull;
-    auto mix = [&](std::uint32_t v) { h = (h ^ v) * 1099511628211ull; };
-    *varied = false;
-    if (fb.direct && !fb.xrgb.empty()) {
-        for (std::uint32_t v : fb.xrgb) {
-            mix(v);
-            *varied = *varied || v != fb.xrgb[0];
-        }
-    } else {
-        const int n = fb.width * fb.height;
-        for (int i = 0; i < n; ++i) {
-            mix(fb.pens[std::size_t(i)]);
-            *varied = *varied || fb.pens[std::size_t(i)] != fb.pens[0];
-        }
-        for (std::uint32_t c : fb.palette) mix(c);
-    }
-    return h;
-}
-} // namespace
-
-void App::learn_title() {
-    TitleMark& m = title_mark_[edition_ == Edition::Snes ? 1 : 0];
-    if (m.known) return;
-    // The SNES shows still logos and credits first; its title comes once $0083 is 5.
-    if (snes_playing() && snes_->console().wram()[0x83] != 5) {
-        m.still = 0;
-        return;
-    }
-    bool varied = false;
-    const std::uint64_t h = picture_hash(machine_->frame(), &varied);
-    if (varied && h == m.last) ++m.still;
-    else m.still = 0;
-    m.last = h;
-    if (m.still >= 45) {  // the same picture for three quarters of a second
-        m.known = true;
-        m.hash = h;
-        SDL_Log("Launch screen: the title page is frame %llu", (unsigned long long)machine_->frame_number());
-    }
+bool App::board() const {
+    if (!machine_ || show_pads_ || launch_resting_ || !attract_mode()) return false;
+    if (net_ && net_->running()) return false;
+    return page_ == Page::Closed ? !net_ : options_from_title_;
 }
 
 void App::launch_press(int i) {
@@ -2040,7 +2078,7 @@ void App::launch_press(int i) {
             break;
         case 3: open_menu(Page::Options, true); break;
         case 4:
-            mods_found_ = find_mods(mods_dir());  // pick up folders added since
+            rescan_mods();  // pick up folders added since
             open_menu(Page::Mods, true);
             launch_page_ = Page::Mods;
             menu_sel_ = -1;
@@ -2053,6 +2091,178 @@ void App::launch_press(int i) {
         case 6: running_ = false; break;
         default: break;
     }
+}
+
+// The main menu's lines, with a sentence of help each.
+std::vector<MenuLine> App::launch_lines() const {
+    const bool snes = edition_ == Edition::Snes;
+    auto line = [](const char* icon, std::string label, std::string help) {
+        MenuLine l{std::move(label)};
+        l.icon = icon;
+        l.help = std::move(help);
+        return l;
+    };
+    const bool other = snes ? arcade_ != nullptr : snes_ != nullptr;
+    return {
+        line(">", "Play", snes ? "Start the 1990 home version: one or two players" : "Insert a coin and race: up to three players"),
+        line("@", "Online Play", "Race a friend over the internet or a home network"),
+        line("?", "How to Play", "The controls for this version, on the keyboard and a controller"),
+        line("=", "Options", "Display, sound, controls, players and gameplay"),
+        line("+", "Mods", "Switch mods on and off, or add new ones"),
+        line("~", other ? (snes ? "Switch to Arcade" : "Switch to SNES") : (snes ? "Add Arcade Version" : "Add SNES Version"),
+             other ? (snes ? "The 1989 arcade game: same settings, same controls" : "The 1990 home version: same settings, same controls")
+                   : (snes ? "Choose your arcade romset (offroad.zip) to add it" : "Choose your Super Off Road (USA) dump to add it")),
+        line("x", "Exit", "Close Super Off Road"),
+    };
+}
+
+std::string App::item_help(Item it, int mod_index) const {
+    switch (it) {
+        case Item::Options: return "Display, sound, controls and more";
+        case Item::ControllerTest: return "See every button, stick and gyro as you use them";
+        case Item::ToDisplay: return "View, scale, filters, the CRT look and the window";
+        case Item::ToSound: return "Volume, the cabinet's sound and latency";
+        case Item::ToControls: return "Steering, rumble, keys and buttons";
+        case Item::ToPlayers: return "Which controller each player uses";
+        case Item::ToGameplay: return "Speed, rewind, run-ahead and hints";
+        case Item::ToHowTo: return "The controls for this version";
+        case Item::ToOnline: return "Race a friend over the internet or a home network";
+        case Item::ToMods: return "Switch mods on and off, or add new ones";
+        case Item::ToRa: return "Sign in and earn achievements";
+        case Item::View: return "Original is the game's own picture; Enhanced uses the settings below (F1)";
+        case Item::Scale: return "Integer keeps every pixel the same size";
+        case Item::Filter: return "Sharp keeps pixels crisp at any size";
+        case Item::Crt: return "A curved tube with a glow, like the cabinet's";
+        case Item::Scanlines: return "Dark lines between the picture's rows";
+        case Item::Brightness: return "Lighter or darker";
+        case Item::Contrast: return "More or less difference between light and dark";
+        case Item::Saturation: return "Stronger or paler colours";
+        case Item::Gamma: return "Lifts or deepens the darker colours";
+        case Item::ColourBlind: return "Shifts colours that are hard to tell apart";
+        case Item::Blend: return "Mixes frames to soften flicker";
+        case Item::Border: return "What fills the sides of a wide screen";
+        case Item::HdPack: return "Replacement tiles in more detail";
+        case Item::DumpTiles: return "Saves the game's tiles, for making packs";
+        case Item::ShaderFolder: return "A slang shader for the picture";
+        case Item::ShaderPreset: return "Which of the shader's presets";
+        case Item::Vsync: return "No tearing; may add a little delay";
+        case Item::FrameLimit: return "How often the screen is drawn";
+        case Item::Fullscreen: return "Also F11 or Alt+Enter";
+        case Item::UiScale: return "The size of the menus in the game";
+        case Item::Hud: return "Frame rate and timing in a corner";
+        case Item::Volume: return "How loud the game is";
+        case Item::SoundChar: return "Cabinet sounds like the arcade's speaker; Clean is the plain mix";
+        case Item::Stereo: return "Wide or Stereo spreads the sound; Mono keeps it in the middle";
+        case Item::Latency: return "Raise it if the sound crackles";
+        case Item::AudioOut: return "The sound device";
+        case Item::Steering: return "Steer with the stick, the gyro or the D-pad";
+        case Item::SteerSens: return "How far a push turns the truck";
+        case Item::SteerInvert: return "Turn the gyro steering the other way";
+        case Item::Rumble: return "Shakes on bumps and crashes";
+        case Item::ToKeys: return "Change which keys do what";
+        case Item::ToButtons: return "Change which buttons do what";
+        case Item::Seat1: case Item::Seat2: case Item::Seat3: return "Choose, then press a button on that player's controller";
+        case Item::Speed: return "Slower or faster than the original";
+        case Item::Rewind: return "Hold to go back a few seconds";
+        case Item::RunAhead: return "Cuts the delay between a press and the picture";
+        case Item::PauseUnfocused: return "Pause when the window is in the background";
+        case Item::Hints: return "The bar of controls along the edge of the screen";
+        case Item::GameVersion: return "Which version of the arcade game; it restarts";
+        case Item::Recompile: return "Run the recompiled game code";
+        case Item::Edition: return "The arcade game or the SNES version";
+        case Item::RaEnable: return "Earn achievements on the SNES version";
+        case Item::RaUser: case Item::RaPassword: return "Your RetroAchievements account";
+        case Item::RaSignIn: return "Sign in to RetroAchievements";
+        case Item::RaSignOut: return "Sign out of RetroAchievements";
+        case Item::NetHost: return "Wait here for a friend to join";
+        case Item::NetAddress: return "Type the host's address, then Join";
+        case Item::NetJoin: return "Join the game at that address";
+        case Item::NetDelay: return "More delay hides a slow connection; less feels quicker";
+        case Item::NetLeave: return "Leave the online game";
+        case Item::Mod:
+            if (mod_index < int(mods_found_.size())) {
+                const ModInfo& m = mods_found_[std::size_t(mod_index)];
+                if (!m.description.empty()) return m.description;
+                if (!m.author.empty()) return "By " + m.author + ". Switching it restarts the game";
+            }
+            return "Switching it restarts the game";
+        case Item::AddMods: return "Copy mods from a USB stick, an SD card or Downloads";
+        case Item::AddModSource: return "Copy this mod into the game";
+        case Item::RescanSources: return "Look again, after plugging in a USB stick or SD card";
+        case Item::OpenModsFolder: return "Open the folder in your file manager";
+        case Item::BindLeft: case Item::BindRight: case Item::BindGas: case Item::BindNitro: case Item::BindCoin:
+        case Item::BindRewind: case Item::BindView: return "Choose, then press the new key or button";
+        case Item::ResetBinds: return "Put every key or button back as it was";
+        case Item::Back: return "Back to the page before";
+        default: return {};
+    }
+}
+
+float App::item_level(Item it) const {
+    const auto& e = settings_.enhanced;
+    auto f = [](int v, int lo, int hi) { return std::clamp(float(v - lo) / float(hi - lo), 0.0f, 1.0f); };
+    switch (it) {
+        case Item::Volume: return f(settings_.volume, 0, 100);
+        case Item::Scanlines: return f(e.scanlines, 0, 100);
+        case Item::Brightness: return f(e.brightness, -50, 50);
+        case Item::Contrast: return f(e.contrast, 50, 150);
+        case Item::Saturation: return f(e.saturation, 0, 200);
+        case Item::Gamma: return f(e.gamma, 50, 200);
+        case Item::UiScale: return f(settings_.ui_scale, 75, 200);
+        case Item::SteerSens: return f(settings_.steer_sensitivity, 50, 200);
+        case Item::Rumble: return f(settings_.rumble, 0, 100);
+        default: return -1;
+    }
+}
+
+BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) const {
+    BoardView v;
+    v.snes = edition_ == Edition::Snes;
+    v.version = v.snes ? "SNES" : "ARCADE";
+    const auto b = input_.button_names();
+    if (page_ == Page::Closed) {
+        v.lines = launch_lines();
+        v.selected = title_hover_;
+    } else {
+        static const char* names[] = {"", "Paused", "Options", "Display", "Sound", "Controls", "Players", "Gameplay",
+                                      "How to Play", "Keyboard Keys", "Controller Buttons", "Online Play", "Mods",
+                                      "RetroAchievements", "Add Mods"};
+        v.crumb = names[int(page_)];
+        int mod_index = 0;
+        for (const auto& [it, line] : items) {
+            MenuLine l = line;
+            l.help = item_help(it, it == Item::Mod ? mod_index++ : 0);
+            l.level = item_level(it);
+            // The bars are short: "(Enhanced)" moves from the label to the help.
+            if (const auto at = l.label.find(" (Enhanced)"); at != std::string::npos) {
+                l.label.erase(at, 11);
+                l.help += l.help.empty() ? "Enhanced view only" : " (Enhanced view)";
+            }
+            v.lines.push_back(std::move(l));
+        }
+        v.selected = menu_sel_;
+        if (page_ == Page::HowTo) {
+            v.help = snes_playing() ? "Start at the title, Select to join; pick letters for your name, then EXIT"
+                                    : "Insert a coin to join; pick your initials, birthdate and country";
+            for (auto& l : v.lines)
+                if (!l.info) l.help = v.help;
+        }
+        if ((page_ == Page::Keys || page_ == Page::Buttons) && input_.capturing())
+            v.help = page_ == Page::Keys ? "Press the new key; Esc cancels" : "Press the new button or trigger; Start cancels";
+    }
+    auto pct = [](int n) { return std::to_string(n) + "%"; };
+    v.glance = {{"Volume", settings_.volume ? pct(settings_.volume) : "Muted", float(settings_.volume) / 100},
+                {"Rumble", settings_.rumble ? pct(settings_.rumble) : "Off", float(settings_.rumble) / 100},
+                {"Scanlines", settings_.enhanced.scanlines ? pct(settings_.enhanced.scanlines) : "Off",
+                 float(settings_.enhanced.scanlines) / 100}};
+    v.legend.push_back({b.keyboard ? "Up/Down" : "D-pad", "Move"});
+    const bool adjust = v.selected >= 0 && v.selected < int(v.lines.size()) && v.lines[std::size_t(v.selected)].adjustable;
+    if (adjust) v.legend.push_back({b.keyboard ? "Left/Right" : "Left/Right", "Change"});
+    v.legend.push_back({b.confirm, "Select"});
+    if (page_ != Page::Closed) v.legend.push_back({b.back, "Back"});
+    else v.legend.push_back({b.coin, v.snes ? "Start" : "Coin"});
+    v.corner = std::string("v") + OFFROAD_VERSION + "  " + (v.snes ? "Super Off Road (USA)" : game_set(romset_.version).title);
+    return v;
 }
 
 std::string App::control_hint() const {
@@ -2190,20 +2400,15 @@ void App::tick() {
         if (net_->running()) steps = clock_.advance(std::int64_t(now - last_ns_));
         else clock_.reset();
     } else if (machine_ && page_ == Page::Closed) {
-        // The launch screen holds the game on its title page, until Play, a coin, or rest.
-        launch_hold_ = false;
-        if (launch_visible() && play_frames_ == 0 && coin_frames_ == 0 && !input_.coin_held()) {
-            const TitleMark& m = title_mark_[edition_ == Edition::Snes ? 1 : 0];
-            bool varied = false;
-            launch_hold_ = m.known && picture_hash(machine_->frame(), &varied) == m.hash;
-        }
-        if (launch_hold_) clock_.reset();
-        else steps = clock_.advance(std::int64_t(now - last_ns_));
+        steps = clock_.advance(std::int64_t(now - last_ns_));
+    } else if (machine_ && board()) {
+        // A page opened from the main menu: the attract mode plays on in its TV.
+        steps = clock_.advance(std::int64_t(now - last_ns_));
     }
     last_ns_ = now;
     // Rewind: while held, each game step goes back one snapshot (two frames), so time
     // runs backwards at twice the speed it was played. No sound while rewinding.
-    const bool rewinding = steps > 0 && settings_.rewind && !net_ && (input_.rewind_held() || rewind_ticks_ > 0);
+    const bool rewinding = steps > 0 && settings_.rewind && !net_ && !board() && (input_.rewind_held() || rewind_ticks_ > 0);
     if (rewind_ticks_ > 0) --rewind_ticks_;
     if (rewinding) {
         for (int i = 0; i < steps; ++i)
@@ -2223,6 +2428,13 @@ void App::tick() {
         input_.set_menu_steering(arcade_playing() && romset_.version == GameVersion::Rev4 &&
                                  !offroad_->attract_mode() && !watcher_.view().racing);
         MachineInputs in = input_.sample_frame();
+        // The main menu: the game plays its attract mode in the TV, untouched by the menu's
+        // controls. A coin still starts it from the menu itself (Play gives one too).
+        if (board()) {
+            MachineInputs quiet;
+            if (page_ == Page::Closed) std::copy(std::begin(in.coin), std::end(in.coin), std::begin(quiet.coin));
+            in = quiet;
+        }
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         if (play_frames_ > 0) {
             if (!attract_mode()) play_frames_ = 0;           // the game has begun
@@ -2253,7 +2465,6 @@ void App::tick() {
         menu_vertical(in);
         machine_->record_tiles(dumper_ || !hd_loaded_.empty());
         machine_->run_frame(in);
-        if (attract_mode()) learn_title();
         if (dumper_ && machine_->frame().has_spans && machine_->frame().tiles) {
             const FrameBuffer& fb = machine_->frame();
             dumper_->dump(fb.pens.data(), fb.palette.data(), *fb.tiles, fb.spans);
@@ -2365,13 +2576,19 @@ void App::pace_frame(Uint64 frame_start) {
 void App::render() {
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
+    const bool on_board = board();
 
     if (machine_) {
         PresentSettings active = settings_.original_view ? PresentSettings::original() : settings_.enhanced;
         active.colour_filter = settings_.colour_filter;
         active.hd_tiles = !settings_.original_view && !hd_loaded_.empty();
         active.shader = !settings_.original_view && !shader_loaded_.empty();
-        presenter_->draw(active, clock_.fraction());
+        if (on_board) {
+            const SDL_FRect tv = overlay_->board_back(edition_ == Edition::Snes);
+            presenter_->draw(active, clock_.fraction(), &tv);
+        } else {
+            presenter_->draw(active, clock_.fraction());
+        }
         if (settings_.show_hud) {
             HudStats s;
             s.display_fps = display_fps_;
@@ -2414,7 +2631,7 @@ void App::render() {
     // Control hints along the bottom, for the screen the game is on (none while the launch
     // screen rests: the demo plays clean).
     float hint_h = 0;
-    if (page_ == Page::Closed && !show_pads_ && settings_.control_hints && !(launch_screen() && launch_resting_)) {
+    if (page_ == Page::Closed && !show_pads_ && settings_.control_hints && !on_board && !(launch_screen() && launch_resting_)) {
         const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
         const bool racing = snes_playing() ? snes_watcher_.view().racing
                                            : arcade_playing() && !offroad_->attract_mode() &&
@@ -2427,21 +2644,23 @@ void App::render() {
         const float h = overlay_->hint_bar(control_hint(), alpha, !title);
         if (title) hint_h = h;
     }
-    if (launch_visible())
-        title_rects_ = overlay_->launch_menu(
-            {"Play", "Online Play", "How to Play", "Options", "Mods",
-             edition_ == Edition::Arcade ? (snes_ ? "SNES Version" : "Add SNES Version")
-                                         : (arcade_ ? "Arcade Version" : "Add Arcade Version"),
-             "Exit"},
-            title_hover_, hint_h);
-    else title_rects_.clear();
-
-    if (page_ != Page::Closed) {
+    (void)hint_h;
+    if (on_board) {
+        auto rects = overlay_->board(board_view(page_ == Page::Closed ? std::vector<std::pair<Item, MenuLine>>{} : menu_items()));
+        if (page_ == Page::Closed) {
+            title_rects_ = std::move(rects);
+            menu_rects_.clear();
+        } else {
+            menu_rects_ = std::move(rects);
+            title_rects_.clear();
+        }
+    } else if (page_ != Page::Closed) {
+        title_rects_.clear();
         std::vector<MenuLine> lines;
         for (auto& it : menu_items()) lines.push_back(it.second);
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
                                        "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS",
-                                       "RETROACHIEVEMENTS"};
+                                       "RETROACHIEVEMENTS", "ADD MODS"};
         const auto b = input_.button_names();
         std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)
@@ -2459,6 +2678,7 @@ void App::render() {
         menu_rects_ = overlay_->menu(titles[int(page_)], lines, menu_sel_, hint);
     } else {
         menu_rects_.clear();
+        title_rects_.clear();
     }
     overlay_->toast(toast_, double(SDL_GetTicksNS() - toast_ns_) / 1e9);
     if (!ui_shot_.empty()) ui_script_shot();

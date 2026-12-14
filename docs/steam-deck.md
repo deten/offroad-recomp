@@ -6,6 +6,7 @@ Offroad Recomp is a Linux program, so it runs natively on SteamOS: no Proton. Th
 
 - **Fullscreen.** When Steam's Gaming Mode or Big Picture starts it (Steam sets `SteamTenfoot`), or RecompLauncher starts it in its own Big Picture mode, the game opens fullscreen.
 - **Everything works from the controller.** Start opens the pause menu: save states, Options and Exit. The menus never need a keyboard or mouse.
+- **Mods from a USB stick or SD card.** Gaming Mode has no file manager, so the Mods page there offers **Add Mods...** in place of Open Mods Folder: it lists the mods on a USB stick, the SD card or in Downloads, and copies the one you pick into the game. See [mods.md](mods.md).
 - **Buttons can be changed.** Options > Controls > Controller Buttons sets gas, nitro, coin, rewind and the view button; back paddles work too on controllers that report them. Steam Input can also map the Deck's back grips to any of these buttons.
 - **Readable menus.** Text is at least 24 pixels tall at 1080p, as Valve recommends, and the Deck's 1280×800 screen gets the same proportion. Options > Display > Menu Size makes it bigger. A menu that wouldn't fit the screen shrinks to fit.
 - **Button names match the controller.** Menu hints say A and B, or Cross and Circle, for whichever controller was used last.
@@ -25,8 +26,9 @@ When RecompLauncher is added to Steam as a non-Steam game, Steam Input is on for
 | Rewind (hold) | Left trigger (L2) |
 | Original / Enhanced view | Left bumper (L1) |
 | Pause menu | Menu (the button with three lines) |
-| Start a game from the launch screen | A (Play is picked when the title appears), or View |
-| Launch screen's menu (Online Play, How to Play, Options, Mods, the other version, Exit) | D-pad Up/Down to move, A to choose, B to go back to it |
+| Start a game from the main menu | A (Play is picked when the menu appears), or View |
+| Main menu (Online Play, How to Play, Options, Mods, the other version, Exit) | D-pad Up/Down to move, A to choose, B to go back to it |
+| Add a mod from a USB stick, SD card or Downloads | Mods, Add Mods..., then A on the mod |
 
 On a Steam Deck or Steam Controller the hints at the bottom of the screen name the buttons as they're printed: View, Menu, L1, R2 and so on.
 

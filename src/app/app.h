@@ -88,6 +88,11 @@ private:
     static std::string mod_folder_name(const char* version, std::uint32_t hash);
     std::vector<ModInfo> enabled_mods() const;
     void log_mods(const char* what, const ModResult& r);
+    // Add Mods: mods found on USB sticks, SD cards and in Downloads, to copy in. In Steam's
+    // big-screen modes there is no file manager to open the mods folder with.
+    std::vector<ModSource> mod_sources_;
+    bool big_screen_ = false;  // Steam's Gaming Mode / Big Picture, or RecompLauncher's
+    void rescan_mods();        // unpack zips dropped in the mods folder, then list the mods
     void toggle_mod(int index);
     std::vector<std::string> mod_errors_;  // from the last load, shown on the Mods page
     void drop_snes_runtime();
@@ -99,7 +104,7 @@ private:
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
@@ -108,7 +113,7 @@ private:
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
                       GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles, ShaderFolder, ShaderPreset, ToRa, RaEnable, RaUser, RaPassword, RaSignIn, RaSignOut,
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
-                      ToMods, Mod, OpenModsFolder,
+                      ToMods, Mod, OpenModsFolder, AddMods, AddModSource, RescanSources,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
@@ -122,13 +127,18 @@ private:
     void save_slot(int slot);
     void load_slot(int slot);
     void show_toast(std::string msg);
-    // The launch screen: in attract mode, with no menu open, the game's own title page held
-    // still behind a menu (Play, Online Play, How to Play, Options, Mods, the other version,
-    // Exit). After a minute untouched it rests: the menu steps aside and the demo plays.
+    // The launch screen ("Pit Board"): in attract mode the game plays its title and demo in a
+    // TV beside the main menu (Play, Online Play, How to Play, Options, Mods, the other
+    // version, Exit), and the pages the menu opens keep that layout. After a minute untouched
+    // it rests: the demo fills the screen until a press.
     bool launch_screen() const;     // attract mode, no menu, offline
     bool launch_visible() const;    // ... and not resting: the menu is shown
-    void learn_title();             // after each attract frame: find the title page, once
+    bool board() const;             // the main menu or a page it opened is on screen
     void launch_press(int i);
+    std::vector<MenuLine> launch_lines() const;
+    BoardView board_view(const std::vector<std::pair<Item, MenuLine>>& items) const;
+    std::string item_help(Item it, int mod_index) const;
+    float item_level(Item it) const;
     void handle_mouse(const SDL_Event& e);
 
 
@@ -270,11 +280,6 @@ private:
     int slot_ = 1;
     std::vector<SDL_FRect> menu_rects_, title_rects_;
     int title_hover_ = 0;           // the launch menu's selection
-    // The title page of each version (0 arcade, 1 SNES), found the first time it shows: a
-    // picture that holds still (on the SNES, the first after its screen byte $0083 turns 5).
-    struct TitleMark { std::uint64_t hash = 0, last = 0; int still = 0; bool known = false; };
-    TitleMark title_mark_[2];
-    bool launch_hold_ = false;      // the title page is showing: the game waits on it
     bool launch_resting_ = false;   // untouched for a minute: the demo plays, menu hidden
     Uint64 launch_input_ns_ = 0;    // the last input on the launch screen
     Page launch_page_ = Page::Closed;  // a page the launch menu opened: Back returns there

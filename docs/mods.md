@@ -4,9 +4,11 @@ A mod changes the game itself: its text, tracks, graphics, rules or anything els
 
 ## Using mods
 
-1. Open Options, Mods, and pick **Open Mods Folder**. It's the `mods` folder in your data folder (next to `config.ini`).
-2. Put each mod in its own folder there, as its author gives it: `mods/Faster Trucks/`, `mods/New Tracks/`.
-3. Back in Options, Mods, switch the mod On. The game restarts with it.
+1. Open Mods (on the main menu, or in Options), and pick **Open Mods Folder**. It's the `mods` folder in your data folder (next to `config.ini`).
+2. Put each mod in its own folder there, as its author gives it: `mods/Faster Trucks/`, `mods/New Tracks/`. A mod's `.zip` can go there as it is: the game unpacks it into a folder of its own the next time it lists the mods.
+3. Back in Mods, switch the mod On. The game restarts with it.
+
+**With a controller, or on a Steam Deck or Steam Machine in Gaming Mode**, pick **Add Mods...** on the Mods page instead. It looks in your Downloads folder and on any USB stick or SD card plugged in (two folders deep), and lists the mods it finds: a mod's folder, a `.zip` of one, or a lone `.ips` or `.bps` patch. Pick one and it's copied into the mods folder, ready to switch on. Only a mod's `mod.ini` and patches are copied. A lone patch named for an arcade ROM file (`03-22121-04.u58t.ips`) is kept as it is; any other lone patch is taken as an SNES patch. Plug a stick in while the page is open and pick **Look Again**. In Gaming Mode, Open Mods Folder isn't on the page, since there's no file manager to open it in.
 
 Switch it Off the same way. With more than one mod on, they apply in the order of their folder names.
 

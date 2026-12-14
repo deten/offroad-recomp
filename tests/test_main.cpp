@@ -2639,6 +2639,66 @@ static void test_mod_folders() {
     std::filesystem::remove_all(dir, ec);
 }
 
+// Adding mods from elsewhere: in a place like Downloads, a mod's folder (named by its
+// mod.ini), a zip holding a mod in a folder of its own, and a lone SNES patch two folders
+// down are found; a zip of something else, a plain folder and hidden ones aren't. Each is
+// copied into a mod folder that find_mods then reads; a name already taken gets " 2"; and a
+// mod zip dropped into the mods folder is unpacked once.
+static void test_mod_sources() {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "offroad-mod-sources";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const fs::path dl = root / "Downloads", mods = root / "mods";
+    fs::create_directories(dl / "Cool Mod" / "extra", ec);
+    fs::create_directories(dl / "stuff" / "deeper", ec);
+    fs::create_directories(dl / ".hidden", ec);
+    auto write = [](const fs::path& p, const std::string& d) { std::ofstream(p, std::ios::binary) << d; };
+    const std::string ips = std::string("PATCH") + std::string("\0\0\0\0\1\x77", 6) + "EOF";
+    write(dl / "Cool Mod" / "mod.ini", "name = Cool Mod Deluxe\n");
+    write(dl / "Cool Mod" / "snes.ips", ips);
+    write(dl / "Cool Mod" / "readme.exe", "not copied");
+    write(dl / "stuff" / "deeper" / "Big Hack.ips", ips);
+    write(dl / ".hidden" / "x.ips", ips);
+    write(dl / "photo.jpg", "jpg");
+    auto zip = [&](const fs::path& p, const std::vector<std::pair<std::string, std::string>>& files) {
+        mz_zip_archive z{};
+        bool ok = mz_zip_writer_init_heap(&z, 0, 0);
+        for (const auto& [n, d] : files) ok = ok && mz_zip_writer_add_mem(&z, n.c_str(), d.data(), d.size(), mz_uint(MZ_BEST_SPEED));
+        void* buf = nullptr;
+        size_t size = 0;
+        ok = ok && mz_zip_writer_finalize_heap_archive(&z, &buf, &size);
+        if (ok) write(p, std::string(static_cast<const char*>(buf), size));
+        mz_zip_writer_end(&z);
+        CHECK(ok);
+    };
+    zip(dl / "pack.zip", {{"pack/mod.ini", "name=Pack\n"}, {"pack/03-22113-03.u13t.ips", ips}, {"pack/run.sh", "no"}});
+    zip(dl / "notes.zip", {{"readme.txt", "hello"}});
+
+    const auto found = find_mod_sources({{dl, "Downloads"}});
+    CHECK(found.size() == 3);
+    if (found.size() != 3) return;
+    CHECK(found[0].name == "Big Hack" && found[0].kind == ModSource::Kind::Patch && found[0].place == "Downloads");
+    CHECK(found[1].name == "Cool Mod Deluxe" && found[1].kind == ModSource::Kind::Folder);
+    CHECK(found[2].name == "pack" && found[2].kind == ModSource::Kind::Zip);
+    std::string folder, error;
+    for (const auto& f : found) CHECK(install_mod(f, mods, &folder, &error));
+    CHECK(fs::exists(mods / "Big Hack" / "snes.ips"));
+    CHECK(fs::exists(mods / "Cool Mod Deluxe" / "mod.ini") && !fs::exists(mods / "Cool Mod Deluxe" / "readme.exe"));
+    CHECK(fs::exists(mods / "pack" / "03-22113-03.u13t.ips") && !fs::exists(mods / "pack" / "run.sh"));
+    CHECK(install_mod(found[2], mods, &folder, &error) && folder == "pack 2");
+    // A zip of something else can't be added.
+    CHECK(!install_mod({ModSource::Kind::Zip, dl / "notes.zip", "notes", "Downloads"}, mods, &folder, &error));
+    CHECK(!fs::exists(mods / "notes"));
+    fs::copy_file(dl / "pack.zip", mods / "dropped.zip", ec);
+    CHECK(unpack_dropped_mods(mods) == 1 && fs::exists(mods / "dropped" / "mod.ini"));
+    CHECK(unpack_dropped_mods(mods) == 0);
+    const auto all = find_mods(mods);
+    CHECK(all.size() == 5);
+    if (all.size() == 5) CHECK(all[1].title == "Cool Mod Deluxe" && all[1].snes_patches.size() == 1);
+    fs::remove_all(root, ec);
+}
+
 // --- Netplay -----------------------------------------------------------------------------
 
 // A toy machine for netplay tests: its RAM is churned by every control, so any difference
@@ -3573,6 +3633,7 @@ int main(int argc, char** argv) {
     test_netplay();
     test_patches();
     test_mod_folders();
+    test_mod_sources();
     test_game_watcher();
     test_snes_watcher();
     test_leland_recompiled_blank();

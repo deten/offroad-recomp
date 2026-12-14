@@ -5,6 +5,10 @@
 //   {data}/mods/<mod>/mod.ini            optional: name, author, version, description
 //   {data}/mods/<mod>/<rom file>.ips     an arcade ROM, by its MAME file name (03-22102-01.u69.ips)
 //   {data}/mods/<mod>/snes.ips|snes.bps  the SNES ROM, without a copier header
+//
+// Mods can also be added from elsewhere (a USB stick, an SD card, Downloads): a mod's
+// folder, a .zip holding one, or a lone patch. Adding copies the mod's files into a folder
+// of its own here; a .zip dropped straight into the mods folder is unpacked the same way.
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -41,6 +45,34 @@ struct ModResult {
 ModResult apply_arcade_mods(const std::vector<ModInfo>& mods, Romset& roms);
 // Applies the SNES patches of `mods` (in order) to a ROM without its copier header.
 ModResult apply_snes_mods(const std::vector<ModInfo>& mods, std::vector<std::uint8_t>& rom);
+
+// A place to look for mods to add, and what to call it ("Downloads", "USB: KINGSTON").
+struct ModPlace {
+    std::filesystem::path path;
+    std::string name;
+};
+// The Downloads folder, then the USB sticks and SD cards plugged in.
+std::vector<ModPlace> mod_search_places();
+
+// A mod found in one of those places.
+struct ModSource {
+    enum class Kind { Folder, Zip, Patch };
+    Kind kind = Kind::Folder;
+    std::filesystem::path path;
+    std::string name;   // the mod's name: mod.ini's, else the folder's or file's
+    std::string place;  // the ModPlace's name
+};
+// Mods in these places, looking two folders deep and at no more than `budget` entries in
+// all, so a large drive can't hold the menu up. A folder is a mod when it has a mod.ini or
+// patches named as mods name them; other folders are looked into.
+std::vector<ModSource> find_mod_sources(const std::vector<ModPlace>& places, std::size_t budget = 6000);
+// Copies a mod into a new folder in `mods_dir`, named for it (with " 2", " 3"... if taken):
+// a folder's mod.ini and patches, a zip's (unpacked, without the zip's own folders), or a
+// lone patch (kept as it is when named for an arcade ROM, else as snes.ips or snes.bps).
+// The new folder's name in `*folder`.
+bool install_mod(const ModSource& s, const std::filesystem::path& mods_dir, std::string* folder, std::string* error);
+// Unpacks each mod .zip in `mods_dir` that has no folder of its name yet. Returns how many.
+int unpack_dropped_mods(const std::filesystem::path& mods_dir);
 
 // "a|b|c" <-> names, as settings keep the enabled mods.
 std::vector<std::string> split_mod_list(const std::string& s);

@@ -35,7 +35,9 @@ public:
     void submit(const FrameBuffer& fb);
 
     // blend_t: SimClock::fraction(), progress toward the next emulated frame.
-    void draw(const PresentSettings& s, double blend_t);
+    // into: a box (window pixels) to fit the picture in, as the main menu's TV does; none,
+    // the whole window.
+    void draw(const PresentSettings& s, double blend_t, const SDL_FRect* into = nullptr);
 
     // Where the game image landed last draw (window pixels), for overlays.
     SDL_FRect game_rect() const { return last_rect_; }
