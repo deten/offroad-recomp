@@ -3476,11 +3476,17 @@ static bool romset_lookup_check(const std::filesystem::path& zip) {
     ok = ok && rep.ok() && rep.version == GameVersion::Rev4;
     rep = load_romset(dir / "offroad.zip", &r, GameVersion::TrackPak);
     ok = ok && rep.ok() && rep.version == GameVersion::Rev4;
+    // A ROMs folder chosen as the source, holding offroad.zip and other files.
+    fs::create_directories(dir / "ROMs", ec);
+    fs::copy_file(zip, dir / "ROMs" / "offroad.zip", ec);
+    std::ofstream(dir / "ROMs" / "notes.txt") << "not a ROM";
+    rep = load_romset(dir / "ROMs", &r);
+    ok = ok && !ec && rep.ok() && rep.version == GameVersion::Rev4 && rep.unexpected_files.size() == 1;
     fs::remove(dir / "offroad.zip", ec);
     rep = load_romset(dir / "offroad3", &r);  // nothing left to find
     ok = ok && !rep.ok() && rep.opened;
     fs::remove_all(dir, ec);
-    std::printf("Romset lookup (renamed zip, clone folder, sibling zips): %s\n", ok ? "as expected" : "WRONG");
+    std::printf("Romset lookup (renamed zip, clone folder, sibling zips, a folder holding the zip): %s\n", ok ? "as expected" : "WRONG");
     return ok;
 }
 

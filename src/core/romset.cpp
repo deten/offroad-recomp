@@ -329,15 +329,21 @@ RomsetReport load_romset(const std::filesystem::path& source, Romset* out, std::
     rep.opened = true;
     const size_t own = files.size();
     const std::string stem = lower(to_utf8(source.filename().replace_extension()));
-    for (const auto& g : kSets) {
-        for (const char* ext : {".zip", ""}) {
-            const auto sib = source.parent_path() / (std::string(g.id) + ext);
-            if (std::filesystem::equivalent(sib, source, ec) || !std::filesystem::exists(sib, ec)) continue;
-            std::string ignored;
-            if (*ext) {
-                if (!std::filesystem::is_directory(sib, ec)) gather_zip(sib, &files, &ignored);
-            } else if (std::filesystem::is_directory(sib, ec)) {
-                gather_dir(sib, &files, &ignored);
+    // MAME's sets by name (offroad.zip and its clones, zipped or unzipped): beside the source,
+    // and, when the source is a folder, inside it, as in a ROMs folder that holds offroad.zip.
+    std::vector<std::filesystem::path> places{source.parent_path()};
+    if (std::filesystem::is_directory(source, ec)) places.push_back(source);
+    for (const auto& place : places) {
+        for (const auto& g : kSets) {
+            for (const char* ext : {".zip", ""}) {
+                const auto sib = place / (std::string(g.id) + ext);
+                if (std::filesystem::equivalent(sib, source, ec) || !std::filesystem::exists(sib, ec)) continue;
+                std::string ignored;
+                if (*ext) {
+                    if (!std::filesystem::is_directory(sib, ec)) gather_zip(sib, &files, &ignored);
+                } else if (std::filesystem::is_directory(sib, ec)) {
+                    gather_dir(sib, &files, &ignored);
+                }
             }
         }
     }
@@ -382,8 +388,12 @@ RomsetReport load_romset(const std::filesystem::path& source, Romset* out, std::
         rep.checks.push_back(chk);
         matched.push_back(hit);
     }
-    for (size_t i = 0; i < own; ++i)
-        if (!used[i]) rep.unexpected_files.push_back(files[i].name);
+    for (size_t i = 0; i < own; ++i) {
+        // A set's own zip inside the folder was read above: it isn't a stray file.
+        const std::string n = lower(files[i].name);
+        const bool set_zip = n.size() > 4 && n.ends_with(".zip") && find_game_set(n.substr(0, n.size() - 4));
+        if (!used[i] && !set_zip) rep.unexpected_files.push_back(files[i].name);
+    }
 
     if (rep.ok() && out) {
         *out = Romset::blank(rep.version);
