@@ -47,9 +47,9 @@
 <p class="lede">A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.</p>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
 <p class="what">Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. It plays at the arcade&#x27;s exact 65.96 Hz on any display, one button flips between the original picture and an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.</p>
-<p class="headline">Status: <strong>Phase 7 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.2">v0.5.2</a></p>
+<p class="headline">Status: <strong>Phase 7 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.3">v0.5.3</a></p>
 <p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of the arcade romset.</p>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.2">Download v0.5.2</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.3">Download v0.5.3</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
 </section>
 <section id="screens" class="sec" aria-labelledby="h-screens">
 <h2 id="h-screens">Screens</h2>
@@ -129,7 +129,7 @@
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.2">v0.5.2</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.3">v0.5.3</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
@@ -159,8 +159,8 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
-<li><span class="ver">Unreleased</span><span>A Play button on the title screen starts a game. It&#x27;s picked whenever the title appears, so A (or Enter) starts at once, and the hint bar begins with that button&#x27;s name, &quot;A  Play&quot;. It puts a coin in for player 1, and in the SNES version keeps pressing Start until the game begins, as the SNES ignores Start during its opening credits. Before, starting needed the coin button, which wasn&#x27;t on screen</span></li>
-<li><span class="ver">Unreleased</span><span>The log records the first 40 controller presses (button, stick or trigger direction), to see what a controller sends</span></li>
+<li><span class="ver">0.5.3</span><span>A Play button on the title screen starts a game. It&#x27;s picked whenever the title appears, so A (or Enter) starts at once, and the hint bar begins with that button&#x27;s name, &quot;A  Play&quot;. It puts a coin in for player 1, and in the SNES version keeps pressing Start until the game begins, as the SNES ignores Start during its opening credits. Before, starting needed the coin button, which wasn&#x27;t on screen</span></li>
+<li><span class="ver">0.5.3</span><span>The log records the first 40 controller presses (button, stick or trigger direction), to see what a controller sends</span></li>
 <li><span class="ver">0.5.2</span><span>The first full release, so RecompLauncher offers it to everyone: the same code as 0.5.2-beta.1. Every release before it was a pre-release. Their sections in CHANGELOG.md, from 0.5.2-beta.1 back to 0.1.0-beta.1, list what&#x27;s in it and what hasn&#x27;t been tried yet</span></li>
 <li><span class="ver">0.5.2-beta.1</span><span>Controllers can use the title screen&#x27;s buttons (How to Play, Options, the other version, Exit): Left/Right on the D-pad picks one, A presses it, B lets go. Before, only the mouse could, so on a Steam Machine the D-pad and A seemed to do nothing there</span></li>
 <li><span class="ver">0.5.2-beta.1</span><span>On a Steam Controller or Steam Deck the hints name the buttons as printed on them: View (coin and start), Menu, L1, R1, L2, R2 and the back grips L4, R4, L5, R5. They said Back and Start, names those controllers don&#x27;t show</span></li>

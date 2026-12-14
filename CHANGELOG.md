@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-14
+
 - A Play button on the title screen starts a game. It's picked whenever the title appears, so A (or Enter) starts at once, and the hint bar begins with that button's name, "A  Play". It puts a coin in for player 1, and in the SNES version keeps pressing Start until the game begins, as the SNES ignores Start during its opening credits. Before, starting needed the coin button, which wasn't on screen
 - The log records the first 40 controller presses (button, stick or trigger direction), to see what a controller sends
 
