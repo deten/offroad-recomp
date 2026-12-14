@@ -3246,6 +3246,10 @@ static void test_menu_jump() {
     CHECK(target(0, 1) == 4);               // MAY
     screen(1, 0x508d, 57);                  // player 2's year
     CHECK(target(1, -1) == -52);
+    screen(1, 0x508d, 30);                  // the top row shown at first: up scrolls to 25
+    CHECK(target(1, -1) == -25);
+    screen(1, 0x508d, 3);                   // 00-04 is the top
+    CHECK(target(1, -1) == -1000);
     screen(2, 0x5690, 0, 7);                // country, on the last of 8
     CHECK(target(2, 1) == -1000);
     CHECK(target(2, -1) == -6);

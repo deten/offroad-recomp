@@ -50,7 +50,7 @@ The initials, birthdate, country and Speed Shop screens all move one cursor with
 
 So the port sends 12 counts at once for each tap of an arrow key, D-pad or stick on these screens, repeating while held (`src/input/step_repeat.h`). Sending 6 counts a frame, as it does while racing, moved the cursor every two frames: four places for a short tap.
 
-The game itself has no up or down. For Up and Down the port walks the cursor to the place above or below, one 12-count step at a time, sending each only once the cursor has moved for the last. The game reads the spinner partway through a frame, so steps sent every frame overshoot by one. Each player's panel has its own page: player 1 at E1xx, player 2 at E2xx, player 3 at E3xx. Offsets are within the page (`menu_jump` in `src/machine/leland/offroad_ram.cpp`):
+The game itself has no up or down. For Up and Down the port walks the cursor to the place above or below, one 12-count step at a time, sending each only once the cursor has moved for the last. It runs the walk's frames before drawing the next picture, so the cursor appears at its new place at once. Writing the cursor byte directly doesn't work: the game erases its cursor box where the cursor is when it next steps, so the old box would stay on screen. The game reads the spinner partway through a frame, so steps sent every frame overshoot by one. Each player's panel has its own page: player 1 at E1xx, player 2 at E2xx, player 3 at E3xx. Offsets are within the page (`menu_jump` in `src/machine/leland/offroad_ram.cpp`):
 
 | Offset | Meaning |
 |---|---|
@@ -63,7 +63,7 @@ The game itself has no up or down. For Up and Down the port walks the cursor to 
 | 4653 | Initials | 0-28: A-Z, space, back, SKIP; 5 to a row |
 | 4D8A | Birth month | 0-13: JAN-DEC, back, SKIP; 3 to a row |
 | 4EF1 | Birth day | 0-32: 1-31, back, SKIP; 5 to a row |
-| 508D | Birth year | 30-99, the year itself; 5 to a row |
+| 508D | Birth year | 0-99, the year itself; 5 to a row. The list opens on 30-99; moving past 30 or 69 hands the screen to task 4FFB for about 30 frames while it redraws the list scrolled |
 | 5690 | Country | the list at x77 |
 | 4019 | Speed Shop | Left column 0 Nitro, 1 Tires, 2 Shocks; right column 4 Accel, 3 Top Speed, 5 Start Next Race. A step to the right goes clockwise: 0, 4, 3, 5, 2, 1 |
 
@@ -73,7 +73,7 @@ Steering one step to the right adds one to the cursor on the grids and the list.
 
 The initials and birthdate identify a returning player. The battery RAM, mapped at A000 in bank 1 of port F0, holds 165 records of 99 bytes from A02C. After the entry screens the routine at 26E1 looks for a record whose initials, month, day and year match the player's (record bytes 2–7) and loads it into the player's truck record; a new player takes the least recently used one (2911). A player who skips the birthdate is matched by truck instead of day. Nothing found computes an age: the year is only part of the key.
 
-The year screen scrolls a list of 00–99 (the text rows at bank 1 5293): it opens on 30–89 with the cursor on 57, and moving up past 30 shows 00–69. So a player born in 2000 or later can already pick 00–29 for their year; the screen just doesn't show those years until the cursor moves up to them.
+The year screen scrolls a list of 00–99 (the text rows at bank 1 5293): it opens on 30–99 with the cursor on 57, and moving up past 30 shows 00–69. So a player born in 2000 or later can already pick 00–29 for their year; the screen just doesn't show those years until the cursor moves up to them.
 
 ## Trucks
 

@@ -166,7 +166,8 @@ private:
     };
     MenuSeek menu_seek_[3];
     // seat: only that seat, steered by the first player's controls (online play); -1 all.
-    void menu_vertical(MachineInputs& in, int seat = -1);
+    // presses: false only goes on with walks already under way, reading no controls.
+    void menu_vertical(MachineInputs& in, int seat = -1, bool presses = true);
 
     // Online play (rollback netplay, src/net). While a session is up the game can't pause,
     // rewind, run ahead, load states or change speed or version.

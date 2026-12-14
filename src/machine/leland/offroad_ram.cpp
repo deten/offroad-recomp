@@ -121,7 +121,7 @@ std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, in
         {0x4653, 0, 28, 5},   // initials: A-Z, space, back, SKIP
         {0x4d8a, 0, 13, 3},   // birth month: JAN-DEC, back, SKIP
         {0x4ef1, 0, 32, 5},   // birth day: 1-31, back, SKIP
-        {0x508d, 30, 99, 5},  // birth year: the year itself
+        {kYearTask, 0, 99, 5},  // birth year, the year itself: 00-99, the list scrolling to 00-29 above 30
     };
     MenuJump j;
     j.task = task;

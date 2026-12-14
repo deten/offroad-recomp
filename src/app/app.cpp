@@ -996,6 +996,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("Gas", keys(Bind::Gas));
             info("Nitro", keys(Bind::Nitro));
             info("Pick (initials, Speed Shop)", "Arrows, then " + b.nitro);
+            info("Birth year 2000 or later", "Up past 30: 00-29");
             info("Rewind (hold)", keys(Bind::Rewind));
             info("Original / Enhanced view", "F1");
             info("Menu", "Esc");
@@ -1006,6 +1007,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("Gas", b.gas);
             info("Nitro", b.nitro);
             info("Pick (initials, Speed Shop)", "D-pad or stick, then " + b.nitro);
+            info("Birth year 2000 or later", "Up past 30: 00-29");
             info("Rewind (hold)", b.rewind);
             info("Original / Enhanced view", b.view);
             info("Steering: stick, gyro, pad", b.gas == "R2" ? "R1" : "RB");
@@ -1419,7 +1421,7 @@ void App::watch_game() {
 // and up or down a column in the Speed Shop. Steps go one at a time, each sent only once the
 // cursor has moved for the last: the game reads the spinner partway through a frame, so
 // counts sent while it is about to arrive would carry it a place too far.
-void App::menu_vertical(MachineInputs& in, int seat) {
+void App::menu_vertical(MachineInputs& in, int seat, bool presses) {
     leland::OffroadMachine* arcade = arcade_playing();
     for (int p = 0; p < 3; ++p) {
         MenuSeek& s = menu_seek_[p];
@@ -1432,7 +1434,7 @@ void App::menu_vertical(MachineInputs& in, int seat) {
             continue;
         }
         const std::uint8_t* ram = arcade->master_ram();
-        if (const int v = input_.menu_vertical(seat >= 0 ? 0 : p)) {
+        if (const int v = presses ? input_.menu_vertical(seat >= 0 ? 0 : p) : 0) {
             // A press while walking goes on from where the walk is headed.
             if (auto j = leland::menu_jump(ram, p, v, s.active ? s.jump.target : -1)) {
                 const int sent_at = s.active ? s.sent_at : -1, frames = s.frames;
@@ -1441,7 +1443,11 @@ void App::menu_vertical(MachineInputs& in, int seat) {
         }
         if (!s.active) continue;
         const int at = ram[s.jump.addr];
-        if (leland::menu_task(ram, p) != s.jump.task || at == s.jump.target) {
+        const std::uint16_t task = leland::menu_task(ram, p);
+        // Past 30 or 69 the year list scrolls: the screen is redrawn by another task for
+        // about 30 frames. Wait for it, then go on to the place the walk was headed.
+        if (s.jump.task == leland::kYearTask && task == leland::kYearRedrawTask) continue;
+        if (task != s.jump.task || at == s.jump.target) {
             s.active = false;
             continue;
         }
@@ -2069,8 +2075,17 @@ std::string App::control_hint() const {
                b.menu + "  Menu";
     }
     const bool rev4 = romset_.version == GameVersion::Rev4;
-    if (rev4 && !watcher_.view().racing)  // initials, birthdate, Speed Shop, results
-        return (b.keyboard ? std::string("Arrows") : steer) + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
+    if (rev4 && !watcher_.view().racing) {  // initials, birthdate, Speed Shop, results
+        std::string h = (b.keyboard ? std::string("Arrows") : steer) + "  Move   " + nitro + "  Pick   ";
+        // The year list opens on 30-99; 00-29 are above it, out of sight until the cursor
+        // goes up past 30. Two digits: 05 does for 1905 or 2005 (the game only matches it).
+        for (int p = 0; p < 3; ++p)
+            if (leland::menu_task(offroad_->master_ram(), p) == leland::kYearTask) {
+                h += "Born 2000 or later: Up past 30 for 00-29   ";
+                break;
+            }
+        return h + b.coin + "  Add coin   " + b.menu + "  Menu";
+    }
     return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
            b.menu + "  Menu";
 }
@@ -2245,6 +2260,26 @@ void App::tick() {
         }
         if (dumper_ && machine_->frame().pixel_tiles) dumper_->dump_pixels(*machine_->frame().pixel_tiles);
         watch_game();
+        // Up and Down on the game's own menus: the game moves its cursor one place at a
+        // time, so the walk to the place above or below would show the cursor sliding along
+        // the row. Run the rest of the walk now, so the cursor lands in the next picture as
+        // a step left or right does. Those frames' sound is dropped (the first step's blip
+        // has played) and the screen's timer loses them: a fifth of a second, or half when
+        // the year list scrolls.
+        if (std::any_of(std::begin(menu_seek_), std::end(menu_seek_), [](const MenuSeek& s) { return s.active; })) {
+            pump_audio();
+            for (int k = 0; k < 90; ++k) {
+                MachineInputs walk;  // nothing held but the walk's own steps
+                menu_vertical(walk, -1, false);
+                if (std::none_of(std::begin(menu_seek_), std::end(menu_seek_), [](const MenuSeek& s) { return s.active; }))
+                    break;
+                machine_->run_frame(walk);
+                watch_game();
+            }
+            audio_buf_.clear();
+            machine_->drain_audio(audio_buf_);
+            audio_buf_.clear();
+        }
         if (settings_.rewind && (machine_->frame_number() & 1) == 0) {
             machine_->save_state(state_buf_);
             rewind_.push(state_buf_);

@@ -8,6 +8,8 @@ Notable changes, newest first.
 - Left alone for a minute, the launch screen rests: the menu steps aside and the game's demo plays. Any button brings the menu back
 - Online Play and Mods opened from the launch screen go back to it with Back, rather than to Options
 - The row of buttons along the bottom of the title screen is gone: the launch menu replaces it
+- Arcade birth year: years 00-29 (born 2000 or later) can be picked. The game always took them, but its list opens on 30-99 and Up on a controller or the arrow keys stopped at 30; now Up goes on past it and the list scrolls. The hint bar on the year screen and How to Play say so. The year is two digits, as the game keeps it: 05 is 1905 or 2005 alike, since the game only uses the birthdate to recognise a returning player
+- Up and Down on the arcade's own menus (initials, birthdate, country, Speed Shop) jump straight to the place above or below, as Left and Right do. The game can only move its cursor one place at a time, so the port still takes those steps, but now within a single frame: the cursor no longer slides along the row, and the year list's scroll happens out of sight
 
 ## [0.5.3] - 2026-12-14
 

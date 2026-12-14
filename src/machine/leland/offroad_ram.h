@@ -69,6 +69,8 @@ struct MenuJump {
 // The player's (0-2) jump for an Up (-1) or Down (+1) press from cursor position `from`
 // (-1: where the cursor is now); nothing when the screen has no place in that direction.
 std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, int vertical, int from = -1);
+// The birth year screen's task, and the one that redraws it as its list scrolls.
+constexpr std::uint16_t kYearTask = 0x508d, kYearRedrawTask = 0x4ffb;
 // The resume address of a player's menu task: which menu screen that player is on.
 std::uint16_t menu_task(const std::uint8_t* master_ram, int player);
 
