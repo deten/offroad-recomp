@@ -47,9 +47,9 @@
 <p class="lede">A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.</p>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
 <p class="what">Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. It plays at the arcade&#x27;s exact 65.96 Hz on any display, one button flips between the original picture and an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.</p>
-<p class="headline">Status: <strong>Phase 7 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.3">v0.5.3</a></p>
+<p class="headline">Status: <strong>Phase 7 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.4">v0.5.4</a></p>
 <p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of the arcade romset.</p>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.3">Download v0.5.3</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.4">Download v0.5.4</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
 </section>
 <section id="screens" class="sec" aria-labelledby="h-screens">
 <h2 id="h-screens">Screens</h2>
@@ -129,7 +129,7 @@
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.3">v0.5.3</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.5.4">v0.5.4</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
@@ -160,14 +160,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
-<li><span class="ver">Unreleased</span><span>A new main menu: big slanted bars down the left (Play, Online Play, How to Play, Options, Mods, the other version, Exit), with the game&#x27;s own title page and demo playing in a TV at the top right. Under the TV are meters for volume, rumble and scanlines; a red and white kerb stripe carries a line of help for the highlighted choice; the keys or buttons to use are along the bottom. The SNES version has it in purple. Up/Down (arrows or D-pad) moves, Enter or A chooses, Play is picked whenever the menu comes back, and the coin button still starts a game straight away. Back on the main menu moves to Exit</span></li>
-<li><span class="ver">Unreleased</span><span>The pages the main menu opens (Options and its pages, Online Play, How to Play, Mods) keep its layout, with the demo playing on beside them; a setting with a range shows its meter under the TV. The pause menu during a game is unchanged</span></li>
-<li><span class="ver">Unreleased</span><span>Left alone for a minute, the main menu rests: the demo fills the screen until a button is pressed</span></li>
-<li><span class="ver">Unreleased</span><span>Online Play and Mods opened from the main menu go back to it with Back, rather than to Options</span></li>
-<li><span class="ver">Unreleased</span><span>Add Mods, on the Mods page: copies a mod into the game from a USB stick, an SD card or the Downloads folder, with the controller. It finds a mod&#x27;s folder, a .zip of one, or a lone .ips or .bps patch (which becomes an SNES mod unless it&#x27;s named for an arcade ROM file). Made for the Steam Deck and Steam Machine&#x27;s Gaming Mode, where there&#x27;s no file manager; there, Open Mods Folder is left off the page</span></li>
-<li><span class="ver">Unreleased</span><span>A mod&#x27;s .zip put straight into the mods folder is unpacked into a folder of its own the next time the mods are listed</span></li>
-<li><span class="ver">Unreleased</span><span>The row of buttons along the bottom of the title screen is gone: the launch menu replaces it</span></li>
-<li><span class="ver">Unreleased</span><span>Arcade birth year: years 00-29 (born 2000 or later) can be picked. The game always took them, but its list opens on 30-99 and Up on a controller or the arrow keys stopped at 30; now Up goes on past it and the list scrolls. The hint bar on the year screen and How to Play say so. The year is two digits, as the game keeps it: 05 is 1905 or 2005 alike, since the game only uses the birthdate to recognise a returning player</span></li>
+<li><span class="ver">0.5.4</span><span>A new main menu: big slanted bars down the left (Play, Online Play, How to Play, Options, Mods, the other version, Exit), with the game&#x27;s own title page and demo playing in a TV at the top right. Under the TV are meters for volume, rumble and scanlines; a red and white kerb stripe carries a line of help for the highlighted choice; the keys or buttons to use are along the bottom. The SNES version has it in purple. Up/Down (arrows or D-pad) moves, Enter or A chooses, Play is picked whenever the menu comes back, and the coin button still starts a game straight away. Back on the main menu moves to Exit</span></li>
+<li><span class="ver">0.5.4</span><span>The pages the main menu opens (Options and its pages, Online Play, How to Play, Mods) keep its layout, with the demo playing on beside them; a setting with a range shows its meter under the TV. The pause menu during a game is unchanged</span></li>
+<li><span class="ver">0.5.4</span><span>Left alone for a minute, the main menu rests: the demo fills the screen until a button is pressed</span></li>
+<li><span class="ver">0.5.4</span><span>Online Play and Mods opened from the main menu go back to it with Back, rather than to Options</span></li>
+<li><span class="ver">0.5.4</span><span>Add Mods, on the Mods page: copies a mod into the game from a USB stick, an SD card or the Downloads folder, with the controller. It finds a mod&#x27;s folder, a .zip of one, or a lone .ips or .bps patch (which becomes an SNES mod unless it&#x27;s named for an arcade ROM file). Made for the Steam Deck and Steam Machine&#x27;s Gaming Mode, where there&#x27;s no file manager; there, Open Mods Folder is left off the page</span></li>
+<li><span class="ver">0.5.4</span><span>A mod&#x27;s .zip put straight into the mods folder is unpacked into a folder of its own the next time the mods are listed</span></li>
+<li><span class="ver">0.5.4</span><span>The row of buttons along the bottom of the title screen is gone: the launch menu replaces it</span></li>
+<li><span class="ver">0.5.4</span><span>Arcade birth year: years 00-29 (born 2000 or later) can be picked. The game always took them, but its list opens on 30-99 and Up on a controller or the arrow keys stopped at 30; now Up goes on past it and the list scrolls. The hint bar on the year screen and How to Play say so. The year is two digits, as the game keeps it: 05 is 1905 or 2005 alike, since the game only uses the birthdate to recognise a returning player</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

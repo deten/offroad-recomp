@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-14
+
 - A new main menu: big slanted bars down the left (Play, Online Play, How to Play, Options, Mods, the other version, Exit), with the game's own title page and demo playing in a TV at the top right. Under the TV are meters for volume, rumble and scanlines; a red and white kerb stripe carries a line of help for the highlighted choice; the keys or buttons to use are along the bottom. The SNES version has it in purple. Up/Down (arrows or D-pad) moves, Enter or A chooses, Play is picked whenever the menu comes back, and the coin button still starts a game straight away. Back on the main menu moves to Exit
 - The pages the main menu opens (Options and its pages, Online Play, How to Play, Mods) keep its layout, with the demo playing on beside them; a setting with a range shows its meter under the TV. The pause menu during a game is unchanged
 - Left alone for a minute, the main menu rests: the demo fills the screen until a button is pressed
