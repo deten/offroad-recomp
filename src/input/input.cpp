@@ -300,7 +300,7 @@ Input::ButtonNames Input::button_names() const {
     n.keyboard = false;
     n.confirm = label(SDL_GAMEPAD_BUTTON_SOUTH);
     n.back = label(SDL_GAMEPAD_BUTTON_EAST);
-    n.menu = ps ? "Options" : "Start";
+    n.menu = ps ? "Options" : t == SDL_GAMEPAD_TYPE_STEAM ? "Menu" : "Start";
     n.coin = bound(Bind::Coin);
     n.gas = bound(Bind::Gas);
     n.rewind = bound(Bind::Rewind);

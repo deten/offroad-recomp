@@ -80,9 +80,10 @@ std::string pad_label(const std::string& name, SDL_GamepadType t) {
     const PadBinding p = parse_pad(name);
     if (!p.valid) return "None";
     const bool ps = is_ps(t), nin = is_nintendo(t);
+    const bool steam = t == SDL_GAMEPAD_TYPE_STEAM;  // a Steam Deck or Steam Controller, as printed on it
     if (p.trigger) {
         const bool left = p.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
-        return ps ? (left ? "L2" : "R2") : nin ? (left ? "ZL" : "ZR") : (left ? "LT" : "RT");
+        return ps || steam ? (left ? "L2" : "R2") : nin ? (left ? "ZL" : "ZR") : (left ? "LT" : "RT");
     }
     switch (p.button) {
         // Face buttons by position: south, east, west, north.
@@ -92,22 +93,22 @@ std::string pad_label(const std::string& name, SDL_GamepadType t) {
         case SDL_GAMEPAD_BUTTON_NORTH: return ps ? "Triangle" : nin ? "X" : "Y";
         case SDL_GAMEPAD_BUTTON_BACK:
             return t == SDL_GAMEPAD_TYPE_PS5 ? "Create" : t == SDL_GAMEPAD_TYPE_PS4 ? "Share" : ps ? "Select"
-                 : nin ? "-" : t == SDL_GAMEPAD_TYPE_XBOXONE ? "View" : "Back";
-        case SDL_GAMEPAD_BUTTON_START: return ps ? "Options" : nin ? "+" : "Start";
+                 : nin ? "-" : t == SDL_GAMEPAD_TYPE_XBOXONE || steam ? "View" : "Back";
+        case SDL_GAMEPAD_BUTTON_START: return ps ? "Options" : nin ? "+" : steam ? "Menu" : "Start";
         case SDL_GAMEPAD_BUTTON_GUIDE: return "Home";
         case SDL_GAMEPAD_BUTTON_LEFT_STICK: return ps ? "L3" : "Left Stick";
         case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return ps ? "R3" : "Right Stick";
-        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return ps ? "L1" : nin ? "L" : "LB";
-        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return ps ? "R1" : nin ? "R" : "RB";
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return ps || steam ? "L1" : nin ? "L" : "LB";
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return ps || steam ? "R1" : nin ? "R" : "RB";
         case SDL_GAMEPAD_BUTTON_DPAD_UP: return "D-pad Up";
         case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return "D-pad Down";
         case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return "D-pad Left";
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return "D-pad Right";
-        // A Steam Deck's back grips: R4, L4, R5, L5.
-        case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return "Right Paddle";
-        case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: return "Left Paddle";
-        case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: return "Right Paddle 2";
-        case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: return "Left Paddle 2";
+        // Back grips: a Steam Deck's and a Steam Controller's are R4, L4, R5, L5.
+        case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return steam ? "R4" : "Right Paddle";
+        case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: return steam ? "L4" : "Left Paddle";
+        case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: return steam ? "R5" : "Right Paddle 2";
+        case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: return steam ? "L5" : "Left Paddle 2";
         case SDL_GAMEPAD_BUTTON_TOUCHPAD: return "Touchpad Click";
         default: return name;
     }

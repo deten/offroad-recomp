@@ -18,12 +18,16 @@ When RecompLauncher is added to Steam as a non-Steam game, Steam Input is on for
 
 | Control | Default |
 |---|---|
+| Insert a coin and start (the SNES's Start) | View (the button with two squares) |
 | Steer | Left stick |
-| Gas | Right trigger |
+| Gas | Right trigger (R2) |
 | Nitro | A |
-| Rewind (hold) | Left trigger |
-| Original / Enhanced view | Left bumper |
-| Pause menu | Start (Menu) |
+| Rewind (hold) | Left trigger (L2) |
+| Original / Enhanced view | Left bumper (L1) |
+| Pause menu | Menu (the button with three lines) |
+| Title screen's buttons (How to Play, Options, the other version, Exit) | D-pad Left/Right to pick, A to press |
+
+On a Steam Deck or Steam Controller the hints at the bottom of the screen name the buttons as they're printed: View, Menu, L1, R2 and so on.
 
 That works with Steam's default gamepad layout and needs no setup.
 

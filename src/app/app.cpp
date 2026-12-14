@@ -670,6 +670,7 @@ void App::handle(Action a) {
         }
         case Action::Confirm:
             if (page_ != Page::Closed) menu_activate(0);
+            else if (title_buttons_visible() && title_hover_ >= 0) press_title_button(title_hover_);
             else if (!machine_) open_romset_dialog();
             break;
         case Action::Menu:
@@ -680,12 +681,21 @@ void App::handle(Action a) {
             break;
         case Action::Back:
             if (page_ != Page::Closed) menu_back();
+            else if (title_buttons_visible() && title_hover_ >= 0) title_hover_ = -1;
             else if (show_pads_) show_pads_ = false;
             break;
         case Action::Up: if (page_ != Page::Closed) menu_move(-1); break;
         case Action::Down: if (page_ != Page::Closed) menu_move(1); break;
-        case Action::Left: if (page_ != Page::Closed) menu_activate(-1); break;
-        case Action::Right: if (page_ != Page::Closed) menu_activate(1); break;
+        // On the title screen Left and Right pick one of its buttons, for a controller or the
+        // keyboard. The first press picks How to Play, the safest of them.
+        case Action::Left:
+            if (page_ != Page::Closed) menu_activate(-1);
+            else if (title_buttons_visible()) title_hover_ = title_hover_ <= 0 ? 0 : title_hover_ - 1;
+            break;
+        case Action::Right:
+            if (page_ != Page::Closed) menu_activate(1);
+            else if (title_buttons_visible()) title_hover_ = title_hover_ < 0 ? 0 : std::min(3, title_hover_ + 1);
+            break;
     }
 }
 
@@ -1951,8 +1961,11 @@ std::string App::control_hint() const {
     const auto b = input_.button_names();
     const std::string steer = b.steer;
     const std::string nitro = b.nitro;
+    // The title screen's buttons, chosen with Left/Right and pressed with Confirm.
+    const std::string buttons = (b.keyboard ? std::string("Left/Right, Enter") : "D-pad, " + b.confirm) + "  Buttons   ";
     if (snes_playing()) {
-        if (attract_mode()) return b.coin + "  Start and join   " + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
+        if (attract_mode())
+            return b.coin + "  Start and join   " + buttons + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
         const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
         if (!snes_watcher_.view().racing)  // the driver names, the shop, the results
             return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas +
@@ -1961,7 +1974,7 @@ std::string App::control_hint() const {
                b.menu + "  Menu";
     }
     if (offroad_->attract_mode())
-        return b.coin + "  Insert coin and play   " + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
+        return b.coin + "  Insert coin and play   " + buttons + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
     const bool rev4 = romset_.version == GameVersion::Rev4;
     if (rev4 && !watcher_.view().racing)  // initials, birthdate, Speed Shop, results
         return (b.keyboard ? std::string("Arrows") : steer) + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
@@ -1997,15 +2010,19 @@ void App::handle_mouse(const SDL_Event& e) {
         if (click) menu_activate(0);
     } else if (title_buttons_visible()) {
         title_hover_ = hit(title_rects_);
-        if (click && title_hover_ == 0) {
-            open_menu(Page::HowTo, true);
-            howto_from_ = Page::Closed;
-            menu_sel_ = int(menu_items().size()) - 1;
-        }
-        if (click && title_hover_ == 1) open_menu(Page::Options, true);
-        if (click && title_hover_ == 2) toggle_edition();
-        if (click && title_hover_ == 3) running_ = false;
+        if (click) press_title_button(title_hover_);
     }
+}
+
+void App::press_title_button(int i) {
+    if (i == 0) {
+        open_menu(Page::HowTo, true);
+        howto_from_ = Page::Closed;
+        menu_sel_ = int(menu_items().size()) - 1;
+    }
+    if (i == 1) open_menu(Page::Options, true);
+    if (i == 2) toggle_edition();
+    if (i == 3) running_ = false;
 }
 
 void App::tick() {
@@ -2247,8 +2264,8 @@ void App::render() {
 
     if (show_pads_) overlay_->controller_test(input_.pads(), settings_.steer_mode);
 
-    // Options and Exit on the title screen (attract mode), for the mouse and touch screens;
-    // controllers and the keyboard reach the same through the pause menu.
+    // How to Play, Options, the other version and Exit on the title screen (attract mode): the
+    // mouse or a touch screen presses them, and Left/Right then Confirm on a controller or keys.
     // Control hints along the bottom, for the screen the game is on.
     float hint_h = 0;
     if (page_ == Page::Closed && !show_pads_ && settings_.control_hints) {

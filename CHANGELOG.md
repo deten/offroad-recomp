@@ -4,6 +4,10 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Controllers can use the title screen's buttons (How to Play, Options, the other version, Exit): Left/Right on the D-pad picks one, A presses it, B lets go. Before, only the mouse could, so on a Steam Machine the D-pad and A seemed to do nothing there
+- On a Steam Controller or Steam Deck the hints name the buttons as printed on them: View (coin and start), Menu, L1, R1, L2, R2 and the back grips L4, R4, L5, R5. They said Back and Start, names those controllers don't show
+- docs/steam-deck.md lists the coin button, View, which its controls table left out
+
 ## [0.5.1-beta.1] - 2026-12-13
 
 - RecompLauncher: the game's page has an Open Mods Folder button, and the launcher knows where the mods folder is

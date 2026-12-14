@@ -124,6 +124,7 @@ private:
     void show_toast(std::string msg);
     bool title_buttons_visible() const;
     void handle_mouse(const SDL_Event& e);
+    void press_title_button(int i);  // How to Play, Options, the other version, Exit
 
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
     // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),

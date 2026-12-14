@@ -740,6 +740,10 @@ static void test_bindings() {
     CHECK(pad_label("righttrigger", SDL_GAMEPAD_TYPE_XBOXONE) == "RT" && pad_label("righttrigger", SDL_GAMEPAD_TYPE_PS5) == "R2");
     CHECK(pad_label("a", SDL_GAMEPAD_TYPE_PS4) == "Cross" && pad_label("back", SDL_GAMEPAD_TYPE_PS5) == "Create");
     CHECK(pad_label("leftshoulder", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO) == "L");
+    // A Steam Controller or Steam Deck, as printed on it.
+    CHECK(pad_label("back", SDL_GAMEPAD_TYPE_STEAM) == "View" && pad_label("start", SDL_GAMEPAD_TYPE_STEAM) == "Menu");
+    CHECK(pad_label("leftshoulder", SDL_GAMEPAD_TYPE_STEAM) == "L1" && pad_label("righttrigger", SDL_GAMEPAD_TYPE_STEAM) == "R2");
+    CHECK(pad_label("leftshoulder", SDL_GAMEPAD_TYPE_XBOXONE) == "LB" && pad_label("back", SDL_GAMEPAD_TYPE_XBOX360) == "Back");
 
     // A key moves: binding Z to nitro takes it off gas, and the menus' keys can't be taken.
     Settings s;
