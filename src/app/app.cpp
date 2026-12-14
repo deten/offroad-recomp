@@ -670,7 +670,7 @@ void App::handle(Action a) {
         }
         case Action::Confirm:
             if (page_ != Page::Closed) menu_activate(0);
-            else if (title_buttons_visible() && title_hover_ >= 0) press_title_button(title_hover_);
+            else if (title_buttons_visible()) press_title_button(std::max(0, title_hover_));  // nothing picked: Play
             else if (!machine_) open_romset_dialog();
             break;
         case Action::Menu:
@@ -687,14 +687,14 @@ void App::handle(Action a) {
         case Action::Up: if (page_ != Page::Closed) menu_move(-1); break;
         case Action::Down: if (page_ != Page::Closed) menu_move(1); break;
         // On the title screen Left and Right pick one of its buttons, for a controller or the
-        // keyboard. The first press picks How to Play, the safest of them.
+        // keyboard. The first press picks Play, the one most wanted.
         case Action::Left:
             if (page_ != Page::Closed) menu_activate(-1);
             else if (title_buttons_visible()) title_hover_ = title_hover_ <= 0 ? 0 : title_hover_ - 1;
             break;
         case Action::Right:
             if (page_ != Page::Closed) menu_activate(1);
-            else if (title_buttons_visible()) title_hover_ = title_hover_ < 0 ? 0 : std::min(3, title_hover_ + 1);
+            else if (title_buttons_visible()) title_hover_ = title_hover_ < 0 ? 0 : std::min(4, title_hover_ + 1);
             break;
     }
 }
@@ -1961,11 +1961,13 @@ std::string App::control_hint() const {
     const auto b = input_.button_names();
     const std::string steer = b.steer;
     const std::string nitro = b.nitro;
-    // The title screen's buttons, chosen with Left/Right and pressed with Confirm.
-    const std::string buttons = (b.keyboard ? std::string("Left/Right, Enter") : "D-pad, " + b.confirm) + "  Buttons   ";
+    // The title screen: Confirm presses Play (picked when the buttons appear); Left/Right
+    // picks another of its buttons.
+    const std::string play = b.confirm + "  Play   ";
+    const std::string buttons = std::string(b.keyboard ? "Left/Right" : "D-pad") + "  Other buttons   ";
     if (snes_playing()) {
         if (attract_mode())
-            return b.coin + "  Start and join   " + buttons + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
+            return play + b.coin + "  Start and join   " + buttons + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
         const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
         if (!snes_watcher_.view().racing)  // the driver names, the shop, the results
             return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas +
@@ -1974,7 +1976,7 @@ std::string App::control_hint() const {
                b.menu + "  Menu";
     }
     if (offroad_->attract_mode())
-        return b.coin + "  Insert coin and play   " + buttons + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
+        return play + b.coin + "  Insert coin   " + buttons + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
     const bool rev4 = romset_.version == GameVersion::Rev4;
     if (rev4 && !watcher_.view().racing)  // initials, birthdate, Speed Shop, results
         return (b.keyboard ? std::string("Arrows") : steer) + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
@@ -2015,14 +2017,21 @@ void App::handle_mouse(const SDL_Event& e) {
 }
 
 void App::press_title_button(int i) {
+    // Play puts a coin in for player 1, as the coin button does: the game starts (the SNES
+    // version takes it as Start), so a controller needs nothing but the D-pad and A.
     if (i == 0) {
+        play_frames_ = 1980;
+        title_hover_ = -1;
+        SDL_Log("Play pressed on the title screen");
+    }
+    if (i == 1) {
         open_menu(Page::HowTo, true);
         howto_from_ = Page::Closed;
         menu_sel_ = int(menu_items().size()) - 1;
     }
-    if (i == 1) open_menu(Page::Options, true);
-    if (i == 2) toggle_edition();
-    if (i == 3) running_ = false;
+    if (i == 2) open_menu(Page::Options, true);
+    if (i == 3) toggle_edition();
+    if (i == 4) running_ = false;
 }
 
 void App::tick() {
@@ -2102,6 +2111,10 @@ void App::tick() {
                                  !offroad_->attract_mode() && !watcher_.view().racing);
         MachineInputs in = input_.sample_frame();
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
+        if (play_frames_ > 0) {
+            if (!attract_mode()) play_frames_ = 0;           // the game has begun
+            else if (--play_frames_ % 60 >= 50) in.coin[0] = true;  // 10 frames on, 50 off
+        }
         if (nitro_frames_ > 0) { in.player[0].nitro = true; --nitro_frames_; }
         if (net_) {
             // Online: this player's controls go to their seat; the session plays the frame
@@ -2264,7 +2277,7 @@ void App::render() {
 
     if (show_pads_) overlay_->controller_test(input_.pads(), settings_.steer_mode);
 
-    // How to Play, Options, the other version and Exit on the title screen (attract mode): the
+    // Play, How to Play, Options, the other version and Exit on the title screen (attract mode): the
     // mouse or a touch screen presses them, and Left/Right then Confirm on a controller or keys.
     // Control hints along the bottom, for the screen the game is on.
     float hint_h = 0;
@@ -2281,9 +2294,12 @@ void App::render() {
         const float h = overlay_->hint_bar(control_hint(), alpha, !title);
         if (title) hint_h = h;
     }
+    // Each time the title buttons appear, Play is picked: A or Enter starts a game at once.
+    if (title_buttons_visible() && !title_shown_) title_hover_ = 0;
+    title_shown_ = title_buttons_visible();
     if (title_buttons_visible())
         title_rects_ = overlay_->bottom_buttons(
-            {"How to Play", "Options",
+            {"Play", "How to Play", "Options",
              edition_ == Edition::Arcade ? (snes_ ? "SNES Version" : "Add SNES Version")
                                          : (arcade_ ? "Arcade Version" : "Add Arcade Version"),
              "Exit"},

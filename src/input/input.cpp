@@ -140,6 +140,11 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
 
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             last_pad_ = e.gbutton.which;
+            if (presses_logged_ < 40) {
+                ++presses_logged_;
+                const char* n = SDL_GetGamepadStringForButton(SDL_GamepadButton(e.gbutton.button));
+                SDL_Log("Controller %u: %s pressed", unsigned(e.gbutton.which), n ? n : "?");
+            }
             if (claiming_ >= 0) {
                 // Seat claim: move this pad to the chosen seat, swapping with whoever had it.
                 auto it = std::find_if(pads_.begin(), pads_.end(), [&](const PadInfo& p) { return p.id == e.gbutton.which; });
@@ -213,7 +218,19 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
 
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             // A stick pushed or a trigger pressed well in counts as using that controller.
-            if (e.gaxis.value > 16000 || e.gaxis.value < -16000) last_pad_ = e.gaxis.which;
+            if (e.gaxis.value > 16000 || e.gaxis.value < -16000) {
+                last_pad_ = e.gaxis.which;
+                if (presses_logged_ < 40) {
+                    PadInfo* p = find(e.gaxis.which);
+                    const int bit = 1 << (e.gaxis.axis * 2 + (e.gaxis.value < 0));
+                    if (p && !(p->axes_logged & bit)) {  // once per axis and direction
+                        p->axes_logged |= bit;
+                        ++presses_logged_;
+                        const char* n = SDL_GetGamepadStringForAxis(SDL_GamepadAxis(e.gaxis.axis));
+                        SDL_Log("Controller %u: %s %s", unsigned(e.gaxis.which), n ? n : "?", e.gaxis.value < 0 ? "-" : "+");
+                    }
+                }
+            }
             if (const PadBinding& v = pad_[int(Bind::View)]; v.valid && v.trigger && e.gaxis.axis == v.axis) {
                 if (PadInfo* p = find(e.gaxis.which)) {
                     const bool down = e.gaxis.value > 16384;

@@ -144,6 +144,9 @@ private:
     std::string ui_shot_;
     std::string ui_text_;  // the text of a scripted text=... step, kept until SDL reads it
     int coin_frames_ = 0;
+    // Play on the title screen: a coin (the SNES's Start) once a second until a game begins,
+    // as the SNES ignores Start while its opening credits run. At most 30 seconds.
+    int play_frames_ = 0;
     int nitro_frames_ = 0;
     int rewind_ticks_ = 0;
 
@@ -260,6 +263,7 @@ private:
     int slot_ = 1;
     std::vector<SDL_FRect> menu_rects_, title_rects_;
     int title_hover_ = -1;
+    bool title_shown_ = false;  // the title buttons were on screen last frame
     std::string toast_;
     Uint64 toast_ns_ = 0;
 

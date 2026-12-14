@@ -34,6 +34,7 @@ enum class Action {
 struct PadInfo {
     SDL_Gamepad* pad = nullptr;
     SDL_JoystickID id = 0;
+    int axes_logged = 0;  // which stick and trigger directions have been logged
     std::string name;
     std::string type;
     bool via_steam_input = false;   // Steam's virtual pad: no gyro/trackpad data reaches us
@@ -126,6 +127,7 @@ private:
     StepRepeat menu_step_[3];
     StepRepeat menu_vstep_[3];
     int menu_vertical_[3] = {};
+    int presses_logged_ = 0;  // the first controller presses go in the log, to see what arrives
     SDL_JoystickID last_pad_ = 0;  // 0: the keyboard was used last
     SteerMode steer_mode_ = SteerMode::Stick;
     float sensitivity_ = 1.0f;

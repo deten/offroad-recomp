@@ -4,6 +4,9 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- A Play button on the title screen starts a game. It's picked whenever the title appears, so A (or Enter) starts at once, and the hint bar begins with that button's name, "A  Play". It puts a coin in for player 1, and in the SNES version keeps pressing Start until the game begins, as the SNES ignores Start during its opening credits. Before, starting needed the coin button, which wasn't on screen
+- The log records the first 40 controller presses (button, stick or trigger direction), to see what a controller sends
+
 ## [0.5.2] - 2026-12-13
 
 - The first full release, so RecompLauncher offers it to everyone: the same code as 0.5.2-beta.1. Every release before it was a pre-release. Their sections in CHANGELOG.md, from 0.5.2-beta.1 back to 0.1.0-beta.1, list what's in it and what hasn't been tried yet
