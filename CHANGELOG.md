@@ -4,6 +4,10 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-13
+
+- The first full release, so RecompLauncher offers it to everyone: the same code as 0.5.2-beta.1. Every release before it was a pre-release. Their sections in CHANGELOG.md, from 0.5.2-beta.1 back to 0.1.0-beta.1, list what's in it and what hasn't been tried yet
+
 ## [0.5.2-beta.1] - 2026-12-13
 
 - Controllers can use the title screen's buttons (How to Play, Options, the other version, Exit): Left/Right on the D-pad picks one, A presses it, B lets go. Before, only the mouse could, so on a Steam Machine the D-pad and A seemed to do nothing there
