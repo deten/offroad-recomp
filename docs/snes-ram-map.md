@@ -41,6 +41,14 @@ Four drivers: red, blue, yellow and grey. Players drive the first two (pad 1 the
 | 062F–0632 | The drivers in running order, leader first | Updated as trucks pass checkpoints; at the end of a race it is the podium's order |
 | 0562 + 6d | Money: six bytes, one decimal digit each, highest first | $100,000 is 01 00 00 00 00 00; a $10K nitro takes it to 00 09 00 … |
 
+Positions, per driver d:
+
+| Address | Meaning | How it was confirmed |
+|---|---|---|
+| 0439 + 2d | X on screen, 16 bits | Equal to the x of the driver's sprite in the sprite table copy (0340 + 4d) through a race (correlation 1.0) |
+| 0479 + d | Y of the truck on the ground | The sprite's y (0341 + 4d) is this plus or minus up to 7 as the truck bounces and jumps (correlation 1.0) |
+| 0340 + 4d | The driver's sprite in the copy of the sprite table: x, y, tile, attributes | The tile and attributes give the picture for its facing |
+
 ## When a race ends
 
 0083 leaves $1F when the first truck finishes its fourth lap and the checkered flag has shown. The running order is then the finishing order. Two frames later each prize is added into one digit of the money without carrying (15 in the hundred-thousands for +$150,000), and the digits are carried over the following frames. About two seconds later the computer drivers' money is cleared. The port reads the results 30 frames after the race ends, so the money includes the prize. A digit borrowing during a purchase reads as −1 for a frame, and counting it signed keeps the total right.

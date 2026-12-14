@@ -2,7 +2,7 @@
 
 What the game keeps in the master Z80's RAM (0xE000–0xEFFF), as far as the port uses it. Every field was found by recording RAM over scripted sessions and comparing it with what the screen showed at the same frames: coin and start, gas held, nitro pressed at known frames, a second player, continues, and an hour of attract mode. The code is in `src/machine/leland/offroad_ram.*`, and `offroad_tests --romset` checks the events over a scripted race.
 
-The headless runner does the recording: `OFFROAD_INPUTS` scripts the controls, `OFFROAD_RAMDUMP` writes both CPUs' RAM after every frame, `OFFROAD_WATCH` prints changes of chosen bytes and `OFFROAD_SOUNDCMDS` logs the commands sent to the sound board. `OFFROAD_ROMDUMP` writes the program ROMs as the machine maps them, for reading the code around a sound command.
+The headless runner does the recording: `OFFROAD_INPUTS` scripts the controls, `OFFROAD_RAMDUMP` writes both CPUs' RAM after every frame, `OFFROAD_WATCH` prints changes of chosen bytes and `OFFROAD_SOUNDCMDS` logs the commands sent to the sound board. `OFFROAD_ROMDUMP` writes the program ROMs as the machine maps them, for reading the code around a sound command. `OFFROAD_POKE` writes RAM bytes before a chosen frame, and `OFFROAD_FG=1` draws only the CPU-drawn foreground layer (the trucks and text), which made the trucks easy to find on screen.
 
 ## Game state
 
@@ -10,7 +10,14 @@ The headless runner does the recording: `OFFROAD_INPUTS` scripts the controls, `
 |---|---|---|
 | E004–E005 | Pointer to the running game-state routine. **0x7889 while a race runs** (demo races too), 0x77C9 between races | Constant through every race of a 160,000-frame session (19 races, 7 tracks) and an hour of demo races; never 0x7889 outside them |
 | E03E | 1 in attract mode; 0 from a coin until game over | Flips at the coin and back after the high-score screen |
-| E00E, E010 | Per-track values while racing (E010 also holds small mode values between races) | Each pair seen on only one track, read off the track name on screen |
+| E00E, E010 | The text cursor: where the next characters print (column, row). While racing they are left where the track's name was printed, so each track leaves its own pair; rich presence tells the tracks apart that way, but E045 below is the track itself | The code that prints text sets them (bank 1, 3E6E and 4AF6) |
+| E045 | **The track**: bits 0–2 the layout, bit 3 set for the reverse direction | The background's tile bank and scroll are looked up from it as the race loads (4F8E–500F); six demo races gave Fandango 4, Huevos Grande 6 and 14, Sidewinder 2 and 10, Big Dukes 1 |
+| E513–E514 | Races started since power-on, demo races included | Steps by one at each race (36FE) |
+| E515–E516 | **The race clock**, in ticks of two frames (33 a second, as the game counts them): 0 at the green light, stopped when the race ends | 2,946 when the race ended; the results screen showed the winner's 89.21 s, 2,944 ticks |
+| E684–E685 | The winner's time in clock ticks, written as the winner crosses the line (also into each truck's +94) | 2,944 = 89.21 s × 33, the time on the results screen |
+| E6E3–E6E4 | The next entry of the race order (below) | 54CA at the start of a game, one more after each race |
+
+The pairs left in E00E and E010 on each track:
 
 | E00E | E010 | Track |
 |---|---|---|
@@ -22,7 +29,15 @@ The headless runner does the recording: `OFFROAD_INPUTS` scripts the controls, `
 | 144 | 34 | Hurricane Gulch |
 | 26 | 140 | Cliffhanger |
 
-The game has an eighth track that hasn't come up yet; it shows as an unnamed race.
+The eighth track, Wipeout (entries 07 and 0F of the race order below), hadn't come up in a scripted session, so it has no pair here and shows as an unnamed race in rich presence. Reading E045 instead would name it.
+
+## Tracks and race order
+
+E045's layouts are numbered as the SNES version numbers its first eight: 0 Blaster, 1 Big Dukes, 2 Sidewinder, 3 Cliffhanger, 4 Fandango, 5 Hurricane Gulch, 6 Huevos Grande, 7 Wipeout, the eighth track (four checked against the demo races, Wipeout by starting a race on it, the rest from the SNES table). Adding 8 runs the layout the other way.
+
+The order of races is a list of these bytes at 54CA in the fixed ROM, 32 races long, ending with FF and a jump back to its start: 04 0E 0A 01 06 02 09 00 0A 01 08 0D 09 00 05 0B 08 0D 03 07 05 0B 0F 0C 03 07 04 0E 0F 0C 06 02. Each of the 16 values is in it. As a race loads, the routine at 5311 takes the entry E6E3 points to (an entry with bit 7 set is a jump, its next two bytes the new address) and the race runs it. The demo races walk the same list.
+
+Pointing E6E3 at another entry between races picks the next race's track: set to 54DD (07) on the continue screen, the next race ran on Wipeout, named on screen. The first race of a game can't be picked that way: the routines at 0317 and 5510 put 54CA back in E6E3 in the same frame the list is read. A Time Trial would change those two `LD HL,54CA` instructions to point at a few bytes of RAM holding the chosen track, then FF and 54CA. E9E9–EF47 stayed 0 throughout a game and 45,000 frames of attract mode, so it is a candidate for those bytes.
 
 ## Menu cursor
 
@@ -54,6 +69,12 @@ The game itself has no up or down. For Up and Down the port walks the cursor to 
 
 Steering one step to the right adds one to the cursor on the grids and the list.
 
+## Player records
+
+The initials and birthdate identify a returning player. The battery RAM, mapped at A000 in bank 1 of port F0, holds 165 records of 99 bytes from A02C. After the entry screens the routine at 26E1 looks for a record whose initials, month, day and year match the player's (record bytes 2–7) and loads it into the player's truck record; a new player takes the least recently used one (2911). A player who skips the birthdate is matched by truck instead of day. Nothing found computes an age: the year is only part of the key.
+
+The year screen scrolls a list of 00–99 (the text rows at bank 1 5293): it opens on 30–89 with the cursor on 57, and moving up past 30 shows 00–69. So a player born in 2000 or later can already pick 00–29 for their year; the screen just doesn't show those years until the cursor moves up to them.
+
 ## Trucks
 
 Four records of 0x100 bytes from E100: red (player 1), yellow (player 2), blue (player 3), grey (Ironman). The HUD's columns are in the same order.
@@ -69,6 +90,12 @@ Four records of 0x100 bytes from E100: red (player 1), yellow (player 2), blue (
 | +8F | Running order, 0 = leading | Always a permutation of 0–3 across the four trucks; ends matching +74 − 1 |
 | +AF | Frames in contact with a wall (0 when clear) | The game's collision code counts it up while a truck rubs a wall and frees the truck at 16 (B74F–B771); it starts within 2 frames of the wall sound (0x21) 207 times out of 234 |
 | +09 | Truck number, 0–3 | Constant |
+| +0E–0F | The truck's routine, called once per update by the race loop (50C6–50FB) | 521D for every truck in a race. Pointing the three computer trucks' routines at a RET (0328) froze them: the race went on with the player alone, but one frozen truck stayed drawn |
+| +14–15, +16–17, +18–19 | Position: X, Y and height, in 1/32 pixel (height signed) | Updated every other frame. On screen, x ≈ X + 0.286 Y + 0.15 height − 68.8 and y ≈ 245 − 0.663 Y − 0.767 height (all in pixels): a least-squares fit to 365 trucks found in the foreground layer over a race, median error 2.4 pixels across and 1 down |
+| +1A–1B | Facing (+1B: 0–255 for a full turn) | Follows the direction of travel except in slides (agreement 0.91) |
+| +39 | Direction of travel, 0–255 for a full turn, 0 along +X | Agrees with the change in position at 0.98 over 1,893 samples |
+| +7B, +7C, +7D | Birth month (1–12), day and year (two digits, 0–99) from the entry screens; the record lookup takes month 0 as skipped | Set as each is picked; the year screen's cursor starts on 57 |
+| +94–95 | The winner's time in clock ticks, set for every truck as the race ends | Same as E684 |
 | +34–35 | Vertical speed (16-bit signed, negative while falling) | Copied into the physics workspace at E6A8 while the truck is worked on; the game sends its landing thud (sound 0x20) when this is below −64 and the truck hits the ground (code at B881–B893). The port's landing event uses the same threshold: 8 landings in the test race, each on a 0x20 thud |
 
 ## Truck against truck
@@ -105,5 +132,7 @@ Rev 3 and the Track-Pak load and run with the machine differences MAME lists, bu
 ## Still to find
 
 - Upgrade levels bought in the Speed Shop (tyres, shocks, acceleration, top speed).
-- The race time shown on the results screen, for time leaderboards.
+- Each truck's own finishing time: the race ends when the winner finishes, so the others may not have one. Lap times can be read off the race clock (E515) as each truck's laps (+86) step.
+- The track records and players' best and average times the results screen shows ("Record (XXX): 99.99", "Avg", "Best"). E984–E994 held BCD 99 99 … through a race, the default record for each track.
+- Whether a frozen computer truck can be moved off the track, or kept from being drawn.
 - The Track-Pak and rev 3 sets, once those romsets are supported.

@@ -459,6 +459,7 @@ How it works:
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
 | 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders (done, 8e), optional RetroAchievements (done, 8f) |
+| 9 | Time trials (§16) | Birth years from 2000, a Time Trial mode with best times, a ghost truck, time leaderboards |
 
 ---
 
@@ -613,6 +614,26 @@ Phase 8 takes the longer-term items of §8.1 and §8.7 one at a time, each its o
   - The arcade version has no RetroAchievements memory map here (its sets read memory as an arcade emulator lays it out), so the rules are held while it runs, and while mods change the SNES game. The reader still serves the SNES's memory whenever a dump is loaded: rcheevos checks every address when a set loads and disables achievements whose memory it can't read. That was found in testing, when a set loaded while the arcade ran came up with its achievement disabled.
   - The game is identified from the dump before mods (`rl_ra_load_game_data`). Options, RetroAchievements has the switch, user name and password lines (typed; the password shown as `*`, never saved, cleared once sent), Sign In, Sign Out, and the status. Notices become toasts starting "RetroAchievements:". While a menu pauses the game, the library is kept connected once a second.
   - How it was checked: against a stand-in server on 127.0.0.1 (`OFFROAD_RA_HOST`). Covered: sign-in by password, then by the kept token after a restart; a wrong password; the hash sent (MD5 of the 512 KB ROM, `0c1cc5369a31c988858a087598bab9c3`); a one-achievement set on work RAM byte 0x540, which the title demo sets, unlocked in casual mode; held while the arcade version ran, then unlocked after a switch to the SNES. The password appeared only in the sign-in request, never in the log, settings or the kept file. Not tried: retroachievements.org itself, with a real account and the game's real set.
+
+## 16. Phase 9: time trials
+
+The game has only a money leaderboard, and a race's time depends on the upgrades bought, so times can't be compared. A Time Trial mode on a set truck makes them comparable; a ghost truck replays the best run. Online play for three, the NES version and a track editor wait until after it.
+
+### 16.1 Stages
+1. **9a** Research: the race time on the results screen, each truck's position and facing, starting a chosen track, taking the computer's trucks off it, and the birth-year code. Both versions where they apply.
+2. **9b** Birth years from 2000 in the arcade's birthdate entry. 9a found the game already takes 00–29 by scrolling up, so this is hints that say so.
+3. **9c** A Time Trial mode on the launch screen: a chosen track, a stock truck, alone, with a Best Times page.
+4. **9d** A ghost truck replaying the best run.
+5. **9e** Time leaderboards per track, added to the achievement list for review.
+
+### 16.2 Progress
+- **9a: research done.** Arcade findings are in [ram-map.md](ram-map.md), SNES in [snes-ram-map.md](snes-ram-map.md).
+  - Birth years: the year screen already scrolls through 00–99. It opens on 30–89 and shows 00–29 only once the cursor moves up past 30, so a player born in 2000 or later can pick their year today without knowing it. The birthdate is only part of the key that finds a returning player's record in battery RAM (165 records of 99 bytes, matched on initials and birthdate); no age is worked out. So 9b needs no change to the game: the hint bar on the year screen and How to Play should say that Up past 30 reaches 00–29.
+  - The race time: the arcade's race clock is E515, in ticks of two frames (33 a second, as the game counts), from the green light until the race ends. The winner's time also goes into E684 and each truck's +94. The results screen also shows a track record with initials and each player's average and best times, which come from battery RAM and are still to map. The race ends when the first truck finishes, so only a winner has a finishing time; laps can be timed off the clock.
+  - Positions and facing: arcade trucks keep X, Y and height (+14, +16, +18, 1/32 pixel), facing (+1A) and direction of travel (+39). A linear fit gives the screen position to about 2 pixels. On the SNES, 0439+2d and 0479+d hold each driver's x and ground y, and 0340+4d is its sprite. For the ghost, the simplest route is to keep a copy of the player's own truck pixels for each facing as it is drawn, then draw that copy faintly at the recorded positions.
+  - Choosing a track: the arcade's track is E045 (layout 0–7, plus 8 for reverse), numbered as the SNES's first eight, and the race order is a 32-entry list at 54CA that E6E3 walks. Pointing E6E3 at an entry picks the next race between races; the first race needs the two instructions that reset E6E3 (0317, 5510) pointed at a few bytes of RAM holding the chosen track. On the SNES, the race number (001C) picks the track, as already known.
+  - Computer trucks: pointing a truck's routine (+0E) at a RET freezes it, and the race runs with the player alone. One frozen truck was still drawn where it stopped, so 9c needs to park them off the track first. The SNES is still to try.
+  - How it was checked. Headless runs of the arcade game recorded RAM over a full race and 45,000 frames of attract mode, with the inputs scripted and RAM written at chosen frames (`OFFROAD_POKE`); `OFFROAD_FG` drew only the foreground layer so the trucks could be found on screen and matched to RAM. The Z80 code was read around the year screen, the player record lookup, the race order and the race clock. On the SNES, WRAM was recorded over the test runner's scripted game and matched with its sprite table.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

@@ -5,6 +5,8 @@
 // (inclusive), for player 1 unless what ends in 2 or 3: pedal[=0..255], nitro, steer=counts,
 // coin, service. Example: "600-605:coin,700-705:nitro,760-9999:pedal,800-860:steer=2".
 // OFFROAD_HD_DUMP=<folder> writes each background tile shown, for HD tile packs.
+// OFFROAD_POKE="frame:addr=value,..." writes master RAM bytes (hex) before that frame runs.
+// OFFROAD_FG=1 writes only the CPU-drawn foreground layer (trucks and text) in the pictures.
 #include <array>
 #include <algorithm>
 #include <chrono>
@@ -40,7 +42,10 @@ static void write_bmp(const std::filesystem::path& path, const FrameBuffer& fb) 
     std::string line(row, '\0');
     for (int y = h - 1; y >= 0; --y) {
         for (int x = 0; x < w; ++x) {
-            const std::uint32_t c = fb.palette[fb.pens[std::size_t(y * w + x)] & 0x3ff];
+            const std::uint16_t pen = fb.pens[std::size_t(y * w + x)];
+            // OFFROAD_FG=1: the CPU-drawn foreground layer only (trucks, text), the rest black.
+            static const bool fg_only = std::getenv("OFFROAD_FG") != nullptr;
+            const std::uint32_t c = fg_only && (pen & 0x3c0) == 0 ? 0 : fb.palette[pen & 0x3ff];
             line[std::size_t(x) * 3 + 0] = char(c & 0xff);
             line[std::size_t(x) * 3 + 1] = char((c >> 8) & 0xff);
             line[std::size_t(x) * 3 + 2] = char((c >> 16) & 0xff);
@@ -220,6 +225,17 @@ int main(int argc, char** argv) {
             scripted.push_back(x);
         }
     }
+    struct Poke { int frame; int addr; int value; };
+    std::vector<Poke> pokes;
+    if (const char* p = std::getenv("OFFROAD_POKE")) {
+        std::string list = p;
+        for (std::size_t pos = 0; pos < list.size();) {
+            const std::size_t end = std::min(list.find(',', pos), list.size());
+            Poke k{};
+            if (std::sscanf(list.substr(pos, end - pos).c_str(), "%d:%x=%x", &k.frame, &k.addr, &k.value) == 3) pokes.push_back(k);
+            pos = end + 1;
+        }
+    }
     std::vector<float> audio;
     const auto t0 = std::chrono::steady_clock::now();
     for (int f = 0; f < frames; ++f) {
@@ -235,6 +251,8 @@ int main(int argc, char** argv) {
             else if (x.what == "coin") in.coin[x.player] = true;
             else if (x.what == "service") in.service = true;
         }
+        for (const auto& k : pokes)
+            if (k.frame == f) m.poke_master(std::uint16_t(k.addr), std::uint8_t(k.value));
         const bool tracing = f >= trace_first && f < trace_first + trace_count;
         static int cmd_frame = 0;
         cmd_frame = f;

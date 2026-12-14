@@ -74,6 +74,10 @@ public:
     int vpos() const { return line_; }
     const std::uint8_t* vram() const { return vram_.data(); }
     const std::uint8_t* master_ram() const { return master_ram_.data(); }
+    // Write a byte of the master's RAM (0xE000-0xEFFF), between frames.
+    void poke_master(std::uint16_t addr, std::uint8_t v) {
+        if (addr >= 0xe000 && addr < 0xf000) master_ram_[addr - 0xe000] = v;
+    }
     const std::uint8_t* slave_ram() const { return slave_ram_.data(); }
     const std::vector<std::uint8_t>& master_rom() const { return master_rom_; }  // for research tools
     audio::Mixer& mixer() { return mixer_; }
