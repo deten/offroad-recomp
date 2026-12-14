@@ -25,8 +25,8 @@ When RecompLauncher is added to Steam as a non-Steam game, Steam Input is on for
 | Rewind (hold) | Left trigger (L2) |
 | Original / Enhanced view | Left bumper (L1) |
 | Pause menu | Menu (the button with three lines) |
-| Start a game from the title screen | A (Play is picked when the title appears), or View |
-| Title screen's other buttons (How to Play, Options, the other version, Exit) | D-pad Left/Right to pick, A to press |
+| Start a game from the launch screen | A (Play is picked when the title appears), or View |
+| Launch screen's menu (Online Play, How to Play, Options, Mods, the other version, Exit) | D-pad Up/Down to move, A to choose, B to go back to it |
 
 On a Steam Deck or Steam Controller the hints at the bottom of the screen name the buttons as they're printed: View, Menu, L1, R2 and so on.
 

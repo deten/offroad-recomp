@@ -622,6 +622,14 @@ void App::save() {
 }
 
 void App::handle(Action a) {
+    launch_input_ns_ = SDL_GetTicksNS();
+    // Resting on the launch screen: the first press only brings the menu back.
+    if (launch_resting_ && launch_screen() &&
+        (a == Action::Confirm || a == Action::Back || a == Action::Up || a == Action::Down ||
+         a == Action::Left || a == Action::Right || a == Action::Menu)) {
+        launch_resting_ = false;
+        return;
+    }
     switch (a) {
         case Action::ToggleView:
             settings_.original_view = !settings_.original_view;
@@ -670,7 +678,7 @@ void App::handle(Action a) {
         }
         case Action::Confirm:
             if (page_ != Page::Closed) menu_activate(0);
-            else if (title_buttons_visible()) press_title_button(std::max(0, title_hover_));  // nothing picked: Play
+            else if (launch_visible()) launch_press(title_hover_);
             else if (!machine_) open_romset_dialog();
             break;
         case Action::Menu:
@@ -681,21 +689,18 @@ void App::handle(Action a) {
             break;
         case Action::Back:
             if (page_ != Page::Closed) menu_back();
-            else if (title_buttons_visible() && title_hover_ >= 0) title_hover_ = -1;
             else if (show_pads_) show_pads_ = false;
             break;
-        case Action::Up: if (page_ != Page::Closed) menu_move(-1); break;
-        case Action::Down: if (page_ != Page::Closed) menu_move(1); break;
-        // On the title screen Left and Right pick one of its buttons, for a controller or the
-        // keyboard. The first press picks Play, the one most wanted.
-        case Action::Left:
-            if (page_ != Page::Closed) menu_activate(-1);
-            else if (title_buttons_visible()) title_hover_ = title_hover_ <= 0 ? 0 : title_hover_ - 1;
+        case Action::Up:
+            if (page_ != Page::Closed) menu_move(-1);
+            else if (launch_visible()) title_hover_ = std::max(0, title_hover_ - 1);
             break;
-        case Action::Right:
-            if (page_ != Page::Closed) menu_activate(1);
-            else if (title_buttons_visible()) title_hover_ = title_hover_ < 0 ? 0 : std::min(4, title_hover_ + 1);
+        case Action::Down:
+            if (page_ != Page::Closed) menu_move(1);
+            else if (launch_visible()) title_hover_ = std::min(6, title_hover_ + 1);
             break;
+        case Action::Left: if (page_ != Page::Closed) menu_activate(-1); break;
+        case Action::Right: if (page_ != Page::Closed) menu_activate(1); break;
     }
 }
 
@@ -728,6 +733,7 @@ void App::open_menu(Page p, bool from_title) {
 
 void App::close_menu() {
     page_ = Page::Closed;
+    launch_page_ = Page::Closed;
     clock_.reset();  // no catching up on the time spent in the menu
 }
 
@@ -1023,6 +1029,14 @@ void App::menu_move(int dir) {
 
 void App::menu_back() {
     input_.claim_seat(-1);
+    if (launch_page_ != Page::Closed && page_ == launch_page_) {  // opened from the launch menu
+        if (editing_address_) {
+            editing_address_ = false;
+            SDL_StopTextInput(window_);
+        }
+        close_menu();
+        return;
+    }
     if (page_ == Page::HowTo && howto_from_ != Page::Options) {
         if (howto_from_ == Page::Pause) {
             page_ = Page::Pause;
@@ -1952,8 +1966,87 @@ void App::ui_script_shot() {
 
 // --- title-screen buttons and the mouse ---------------------------------------------------
 
-bool App::title_buttons_visible() const {
-    return machine_ && page_ == Page::Closed && !show_pads_ && attract_mode();
+bool App::launch_screen() const {
+    return machine_ && page_ == Page::Closed && !show_pads_ && !net_ && attract_mode();
+}
+
+bool App::launch_visible() const { return launch_screen() && !launch_resting_; }
+
+namespace {
+// A fingerprint of the picture, colours included (a fade changes only the palette).
+std::uint64_t picture_hash(const FrameBuffer& fb, bool* varied) {
+    std::uint64_t h = 1469598103934665603ull;
+    auto mix = [&](std::uint32_t v) { h = (h ^ v) * 1099511628211ull; };
+    *varied = false;
+    if (fb.direct && !fb.xrgb.empty()) {
+        for (std::uint32_t v : fb.xrgb) {
+            mix(v);
+            *varied = *varied || v != fb.xrgb[0];
+        }
+    } else {
+        const int n = fb.width * fb.height;
+        for (int i = 0; i < n; ++i) {
+            mix(fb.pens[std::size_t(i)]);
+            *varied = *varied || fb.pens[std::size_t(i)] != fb.pens[0];
+        }
+        for (std::uint32_t c : fb.palette) mix(c);
+    }
+    return h;
+}
+} // namespace
+
+void App::learn_title() {
+    TitleMark& m = title_mark_[edition_ == Edition::Snes ? 1 : 0];
+    if (m.known) return;
+    // The SNES shows still logos and credits first; its title comes once $0083 is 5.
+    if (snes_playing() && snes_->console().wram()[0x83] != 5) {
+        m.still = 0;
+        return;
+    }
+    bool varied = false;
+    const std::uint64_t h = picture_hash(machine_->frame(), &varied);
+    if (varied && h == m.last) ++m.still;
+    else m.still = 0;
+    m.last = h;
+    if (m.still >= 45) {  // the same picture for three quarters of a second
+        m.known = true;
+        m.hash = h;
+        SDL_Log("Launch screen: the title page is frame %llu", (unsigned long long)machine_->frame_number());
+    }
+}
+
+void App::launch_press(int i) {
+    switch (i) {
+        case 0:  // a coin for player 1, as the coin button gives (the SNES takes it as Start)
+            play_frames_ = 1980;
+            SDL_Log("Play chosen on the launch screen");
+            break;
+        case 1:
+            open_menu(Page::Online, true);
+            launch_page_ = Page::Online;
+            menu_sel_ = -1;
+            menu_move(1);  // past the lines to read
+            break;
+        case 2:
+            open_menu(Page::HowTo, true);
+            howto_from_ = Page::Closed;
+            menu_sel_ = int(menu_items().size()) - 1;
+            break;
+        case 3: open_menu(Page::Options, true); break;
+        case 4:
+            mods_found_ = find_mods(mods_dir());  // pick up folders added since
+            open_menu(Page::Mods, true);
+            launch_page_ = Page::Mods;
+            menu_sel_ = -1;
+            menu_move(1);
+            break;
+        case 5:
+            toggle_edition();
+            title_hover_ = 0;  // Play, in the other version too
+            break;
+        case 6: running_ = false; break;
+        default: break;
+    }
 }
 
 std::string App::control_hint() const {
@@ -1961,13 +2054,13 @@ std::string App::control_hint() const {
     const auto b = input_.button_names();
     const std::string steer = b.steer;
     const std::string nitro = b.nitro;
-    // The title screen: Confirm presses Play (picked when the buttons appear); Left/Right
-    // picks another of its buttons.
-    const std::string play = b.confirm + "  Play   ";
-    const std::string buttons = std::string(b.keyboard ? "Left/Right" : "D-pad") + "  Other buttons   ";
+    // The launch screen: Up/Down and Confirm in its menu, or the coin button straight away.
+    if (attract_mode() && net_)  // online: no launch menu, the coin button starts
+        return b.coin + (snes_playing() ? "  Start and join   " : "  Insert coin   ") + b.menu + "  Menu";
+    if (attract_mode())
+        return b.confirm + "  Select   " + (b.keyboard ? "Up/Down" : "D-pad") + "  Move   " + b.coin +
+               (snes_playing() ? "  Start" : "  Insert coin") + (b.keyboard ? "   F1  Original view" : "");
     if (snes_playing()) {
-        if (attract_mode())
-            return play + b.coin + "  Start and join   " + buttons + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
         const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
         if (!snes_watcher_.view().racing)  // the driver names, the shop, the results
             return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas +
@@ -1975,8 +2068,6 @@ std::string App::control_hint() const {
         return steer + "  Steer   " + gas + "  Gas / Pick   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
                b.menu + "  Menu";
     }
-    if (offroad_->attract_mode())
-        return play + b.coin + "  Insert coin   " + buttons + b.menu + "  Menu" + (b.keyboard ? "   F1  Original view" : "");
     const bool rev4 = romset_.version == GameVersion::Rev4;
     if (rev4 && !watcher_.view().racing)  // initials, birthdate, Speed Shop, results
         return (b.keyboard ? std::string("Arrows") : steer) + "  Move   " + nitro + "  Pick   " + b.coin + "  Add coin   " + b.menu + "  Menu";
@@ -2010,28 +2101,16 @@ void App::handle_mouse(const SDL_Event& e) {
         if (i >= int(items.size()) || !items[std::size_t(i)].second.enabled || items[std::size_t(i)].second.info) return;
         menu_sel_ = i;
         if (click) menu_activate(0);
-    } else if (title_buttons_visible()) {
-        title_hover_ = hit(title_rects_);
-        if (click) press_title_button(title_hover_);
+    } else if (launch_visible()) {
+        launch_input_ns_ = SDL_GetTicksNS();
+        if (const int i = hit(title_rects_); i >= 0) {
+            title_hover_ = i;
+            if (click) launch_press(i);
+        }
+    } else if (launch_screen() && click) {
+        launch_resting_ = false;  // a click wakes a resting launch screen
+        launch_input_ns_ = SDL_GetTicksNS();
     }
-}
-
-void App::press_title_button(int i) {
-    // Play puts a coin in for player 1, as the coin button does: the game starts (the SNES
-    // version takes it as Start), so a controller needs nothing but the D-pad and A.
-    if (i == 0) {
-        play_frames_ = 1980;
-        title_hover_ = -1;
-        SDL_Log("Play pressed on the title screen");
-    }
-    if (i == 1) {
-        open_menu(Page::HowTo, true);
-        howto_from_ = Page::Closed;
-        menu_sel_ = int(menu_items().size()) - 1;
-    }
-    if (i == 2) open_menu(Page::Options, true);
-    if (i == 3) toggle_edition();
-    if (i == 4) running_ = false;
 }
 
 void App::tick() {
@@ -2067,6 +2146,17 @@ void App::tick() {
     }
     if (!input_.capturing()) capture_bind_ = -1;
     for (Action a : actions) handle(a);
+    // The launch screen: Play is picked again whenever a game ends; a minute untouched rests it.
+    if (!(machine_ && attract_mode())) {
+        title_hover_ = 0;
+        launch_resting_ = false;
+        launch_input_ns_ = SDL_GetTicksNS();
+    } else if (launch_screen() && !launch_resting_ && !ui_script_active() &&
+               SDL_GetTicksNS() - launch_input_ns_ > 60'000'000'000ull) {
+        launch_resting_ = true;
+    } else if (!launch_screen()) {
+        launch_input_ns_ = SDL_GetTicksNS();  // a menu open counts as in use
+    }
 
     std::optional<std::string> picked;
     {
@@ -2085,7 +2175,15 @@ void App::tick() {
         if (net_->running()) steps = clock_.advance(std::int64_t(now - last_ns_));
         else clock_.reset();
     } else if (machine_ && page_ == Page::Closed) {
-        steps = clock_.advance(std::int64_t(now - last_ns_));
+        // The launch screen holds the game on its title page, until Play, a coin, or rest.
+        launch_hold_ = false;
+        if (launch_visible() && play_frames_ == 0 && coin_frames_ == 0 && !input_.coin_held()) {
+            const TitleMark& m = title_mark_[edition_ == Edition::Snes ? 1 : 0];
+            bool varied = false;
+            launch_hold_ = m.known && picture_hash(machine_->frame(), &varied) == m.hash;
+        }
+        if (launch_hold_) clock_.reset();
+        else steps = clock_.advance(std::int64_t(now - last_ns_));
     }
     last_ns_ = now;
     // Rewind: while held, each game step goes back one snapshot (two frames), so time
@@ -2140,6 +2238,7 @@ void App::tick() {
         menu_vertical(in);
         machine_->record_tiles(dumper_ || !hd_loaded_.empty());
         machine_->run_frame(in);
+        if (attract_mode()) learn_title();
         if (dumper_ && machine_->frame().has_spans && machine_->frame().tiles) {
             const FrameBuffer& fb = machine_->frame();
             dumper_->dump(fb.pens.data(), fb.palette.data(), *fb.tiles, fb.spans);
@@ -2277,34 +2376,30 @@ void App::render() {
 
     if (show_pads_) overlay_->controller_test(input_.pads(), settings_.steer_mode);
 
-    // Play, How to Play, Options, the other version and Exit on the title screen (attract mode): the
-    // mouse or a touch screen presses them, and Left/Right then Confirm on a controller or keys.
-    // Control hints along the bottom, for the screen the game is on.
+    // Control hints along the bottom, for the screen the game is on (none while the launch
+    // screen rests: the demo plays clean).
     float hint_h = 0;
-    if (page_ == Page::Closed && !show_pads_ && settings_.control_hints) {
+    if (page_ == Page::Closed && !show_pads_ && settings_.control_hints && !(launch_screen() && launch_resting_)) {
         const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
         const bool racing = snes_playing() ? snes_watcher_.view().racing
                                            : arcade_playing() && !offroad_->attract_mode() &&
                                                  romset_.version == GameVersion::Rev4 && watcher_.view().racing;
         // In a race the hints show for its first 12 seconds, then fade.
         const float alpha = racing ? float(std::clamp(13.0 - race_s, 0.0, 1.0)) : 1.0f;
-        // On the title screen the bar sits at the bottom, under the Options and Exit buttons;
-        // elsewhere at the top, clear of the Speed Shop's initials and the race's start line.
+        // On the launch screen the bar sits at the bottom, under its menu; elsewhere at the
+        // top, clear of the Speed Shop's initials and the race's start line.
         const bool title = machine_ && attract_mode();
         const float h = overlay_->hint_bar(control_hint(), alpha, !title);
         if (title) hint_h = h;
     }
-    // Each time the title buttons appear, Play is picked: A or Enter starts a game at once.
-    if (title_buttons_visible() && !title_shown_) title_hover_ = 0;
-    title_shown_ = title_buttons_visible();
-    if (title_buttons_visible())
-        title_rects_ = overlay_->bottom_buttons(
-            {"Play", "How to Play", "Options",
+    if (launch_visible())
+        title_rects_ = overlay_->launch_menu(
+            {"Play", "Online Play", "How to Play", "Options", "Mods",
              edition_ == Edition::Arcade ? (snes_ ? "SNES Version" : "Add SNES Version")
                                          : (arcade_ ? "Arcade Version" : "Add Arcade Version"),
              "Exit"},
             title_hover_, hint_h);
-    else { title_rects_.clear(); title_hover_ = -1; }
+    else title_rects_.clear();
 
     if (page_ != Page::Closed) {
         std::vector<MenuLine> lines;

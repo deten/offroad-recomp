@@ -46,9 +46,9 @@ public:
     // A centred menu. Returns each line's rectangle in render coordinates, for the mouse.
     std::vector<SDL_FRect> menu(const std::string& title, const std::vector<MenuLine>& lines, int selected,
                                 const std::string& footer);
-    // Buttons along the bottom of the screen; returns their rectangles.
-    // `raise`: how far above the bottom edge they sit (room for the hint bar).
-    std::vector<SDL_FRect> bottom_buttons(const std::vector<std::string>& labels, int hovered, float raise = 0);
+    // The launch screen's menu: a column in the lower left, larger than the other menus, kept
+    // clear of the hint bar's height at the bottom. Returns each line's area.
+    std::vector<SDL_FRect> launch_menu(const std::vector<std::string>& labels, int selected, float raise = 0);
     // A one-line bar of control hints along the bottom (or top) edge; returns its height.
     float hint_bar(const std::string& hints, float alpha, bool top = false);
     // A short message near the bottom that fades out.

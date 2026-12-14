@@ -421,6 +421,14 @@ MachineInputs Input::sample_frame() {
     return in;
 }
 
+bool Input::coin_held() {
+    const bool* k = keyboard();
+    if (key_held(k, Bind::Coin) || k[SDL_SCANCODE_6] || k[SDL_SCANCODE_7]) return true;
+    for (const auto& p : pads_)
+        if (pad_held(p.pad, pad_[int(Bind::Coin)])) return true;
+    return false;
+}
+
 bool Input::rewind_held() {
     const bool* k = keyboard();
     if (key_held(k, Bind::Rewind)) return true;

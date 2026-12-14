@@ -4,6 +4,11 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- A launch screen: the game stops on its own title page (Ivan Stewart's thumbs-up in the arcade version, the truck and logo on the SNES) with a menu beside it: Play, Online Play, How to Play, Options, Mods, the other version and Exit. Up/Down (arrows or D-pad) moves, Enter or A chooses, and Play is picked whenever the title comes back, so A still starts at once. The coin button still starts a game straight away. The title page is found from your own copy of the game the first time it shows, so nothing of the game's art is shipped
+- Left alone for a minute, the launch screen rests: the menu steps aside and the game's demo plays. Any button brings the menu back
+- Online Play and Mods opened from the launch screen go back to it with Back, rather than to Options
+- The row of buttons along the bottom of the title screen is gone: the launch menu replaces it
+
 ## [0.5.3] - 2026-12-14
 
 - A Play button on the title screen starts a game. It's picked whenever the title appears, so A (or Enter) starts at once, and the hint bar begins with that button's name, "A  Play". It puts a coin in for player 1, and in the SNES version keeps pressing Start until the game begins, as the SNES ignores Start during its opening credits. Before, starting needed the coin button, which wasn't on screen

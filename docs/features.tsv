@@ -27,7 +27,7 @@ port	Launcher	Windows and Linux builds	available
 port	Play	Save states: four slots in the pause menu	available	
 port	Play	Rewind (hold R or the left trigger), about 18 seconds	available	
 port	Play	Run-ahead of one or two frames for lower input lag	available	Off by default; in Options and the launcher.
-port	Play	Home menu with Options and Exit, and a pause menu	available	Options has Display, Sound, Controls, Players and Gameplay pages; a Menu Size setting; hints name your controller's buttons.
+port	Play	Launch screen: the game's title page held behind a menu (Play, Online Play, How to Play, Options, Mods, the other version, Exit), and a pause menu	available	The title page is found from your own files; after a minute untouched the demo plays. Options has Display, Sound, Controls, Players and Gameplay pages; a Menu Size setting; hints name your controller's buttons.
 port	Play	Control hints for the screen you are on, and a How to Play page	available	Keyboard keys or the controller's buttons, whichever you used last.
 port	Play	Recomp Achievements, leaderboards and rich presence	available	The list is a draft awaiting RecompLauncher review (docs/achievements.md).
 port	Play	Track-Pak and rev 3 romsets, with a version picker	available	Rev 4 is tested; rev 3 and Track-Pak are built from MAME's description and wait for a test with those romsets. Rumble and achievements are rev 4 only for now.

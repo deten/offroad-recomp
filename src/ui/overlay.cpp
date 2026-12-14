@@ -194,37 +194,37 @@ float Overlay::hint_bar(const std::string& hints, float alpha, bool top) {
     return h;
 }
 
-std::vector<SDL_FRect> Overlay::bottom_buttons(const std::vector<std::string>& labels, int hovered, float raise) {
+std::vector<SDL_FRect> Overlay::launch_menu(const std::vector<std::string>& labels, int selected, float raise) {
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
-    const float k = text_scale(), g = kGlyph * k;
-    // Right-aligned: the title screen's own text sits on the left. In a narrow window the
-    // padding and gaps tighten so every button stays on screen.
-    float pad = 4, gap = 2;
-    auto start = [&] {
-        float x = float(ow) - g * 2;
-        for (const auto& l : labels) x -= (float(l.size()) + pad) * g + g * gap;
-        return x + g * gap;
-    };
-    float x = start();
-    if (x < g) {
-        pad = 2;
-        gap = 1;
-        x = std::max(0.0f, start());
-    }
+    std::size_t longest = 0;
+    for (const auto& l : labels) longest = std::max(longest, l.size());
+    const float lines = 2.2f * float(labels.size()) + 1.5f;  // in glyph heights
+    // A quarter larger than the other menus, to read from across a room; smaller if the
+    // window is too short or narrow for it.
+    float k = text_scale() * 1.25f;
+    k = std::min(k, (float(oh) - raise) * 0.85f / (lines * kGlyph));
+    k = std::min(k, float(ow) * 0.6f / ((float(longest) + 5) * kGlyph));
+    const float g = kGlyph * k, row = g * 2.2f;
+    const float w = (float(longest) + 5) * g, h = lines * g;
+    const float x = g * 2, y = std::max(g, float(oh) - raise - h - g * 2);
+    panel(x, y, w, h, 170);
     std::vector<SDL_FRect> rects;
+    fit_scale_ = k;
     for (std::size_t i = 0; i < labels.size(); ++i) {
-        const float w = (float(labels[i].size()) + pad) * g, h = g * 3;
-        const SDL_FRect rc{x, float(oh) - raise - h - g * 2, w, h};
-        panel(rc.x, rc.y, rc.w, rc.h, int(i) == hovered ? 235 : 170);
-        if (int(i) == hovered) {
+        const SDL_FRect rc{x + g * 0.5f, y + g * 0.75f + row * float(i), w - g, row};
+        const bool on = int(i) == selected;
+        if (on) {
+            SDL_SetRenderDrawColor(r_, 255, 210, 31, 45);
+            SDL_RenderFillRect(r_, &rc);
             SDL_SetRenderDrawColor(r_, 255, 210, 31, 255);
             SDL_RenderRect(r_, &rc);
+            text(rc.x + g * 0.5f, rc.y + (row - g) / 2, ">", {255, 210, 31, 255});
         }
-        text(rc.x + g * pad / 2, rc.y + g, labels[i], int(i) == hovered ? SDL_Color{255, 210, 31, 255} : SDL_Color{230, 232, 245, 255});
+        text(rc.x + g * 2, rc.y + (row - g) / 2, labels[i], on ? SDL_Color{255, 210, 31, 255} : SDL_Color{230, 232, 245, 255});
         rects.push_back(rc);
-        x += w + g * gap;
     }
+    fit_scale_ = 0;
     return rects;
 }
 

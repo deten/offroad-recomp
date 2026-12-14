@@ -122,9 +122,15 @@ private:
     void save_slot(int slot);
     void load_slot(int slot);
     void show_toast(std::string msg);
-    bool title_buttons_visible() const;
+    // The launch screen: in attract mode, with no menu open, the game's own title page held
+    // still behind a menu (Play, Online Play, How to Play, Options, Mods, the other version,
+    // Exit). After a minute untouched it rests: the menu steps aside and the demo plays.
+    bool launch_screen() const;     // attract mode, no menu, offline
+    bool launch_visible() const;    // ... and not resting: the menu is shown
+    void learn_title();             // after each attract frame: find the title page, once
+    void launch_press(int i);
     void handle_mouse(const SDL_Event& e);
-    void press_title_button(int i);  // How to Play, Options, the other version, Exit
+
 
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
     // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),
@@ -262,8 +268,15 @@ private:
     int menu_sel_ = 0;
     int slot_ = 1;
     std::vector<SDL_FRect> menu_rects_, title_rects_;
-    int title_hover_ = -1;
-    bool title_shown_ = false;  // the title buttons were on screen last frame
+    int title_hover_ = 0;           // the launch menu's selection
+    // The title page of each version (0 arcade, 1 SNES), found the first time it shows: a
+    // picture that holds still (on the SNES, the first after its screen byte $0083 turns 5).
+    struct TitleMark { std::uint64_t hash = 0, last = 0; int still = 0; bool known = false; };
+    TitleMark title_mark_[2];
+    bool launch_hold_ = false;      // the title page is showing: the game waits on it
+    bool launch_resting_ = false;   // untouched for a minute: the demo plays, menu hidden
+    Uint64 launch_input_ns_ = 0;    // the last input on the launch screen
+    Page launch_page_ = Page::Closed;  // a page the launch menu opened: Back returns there
     std::string toast_;
     Uint64 toast_ns_ = 0;
 

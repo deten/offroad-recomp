@@ -73,6 +73,7 @@ public:
     void script_key(SDL_Scancode sc, bool held) { if (sc > 0 && sc < SDL_SCANCODE_COUNT) script_keys_[sc] = held; }
     // Rewind is held: R on the keyboard, or the left trigger past halfway.
     bool rewind_held();
+    bool coin_held();  // any player's coin key or button, now
     // Rumble player n's controller (0-2): low/high motor strength 0..1, scaled by the
     // rumble setting.
     void rumble(int player, float low, float high, int ms);
