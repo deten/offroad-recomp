@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "audio/mixer.h"
+#include "core/ghost.h"
 #include "core/romset.h"
 #include "cpu/z80/z80.h"
 #include "recomp/codemap.h"
@@ -98,6 +99,12 @@ public:
     // track, where nothing touches them. True once all three are parked; call it each frame
     // until then. keep_ironman leaves the grey truck racing (for tests: it finishes on its own).
     bool park_computer_trucks(bool keep_ironman = false);
+    // Truck t as the last frame drew it, for Time Trial's ghost: the foreground layer's
+    // pixels around where its position puts it on screen (ram-map.md, +14). With the other
+    // trucks parked off the track, nothing else is drawn there. False when none are found.
+    // anchor_x, anchor_y: where the fit puts it (unrounded); facing: +1B, which picks the
+    // truck's picture (GhostRecorder uses both to drop what isn't the truck).
+    bool truck_picture(int t, GhostLook& look, int& x, int& y, double& anchor_x, double& anchor_y, int& facing) const;
     audio::Mixer& mixer() { return mixer_; }
     GameVersion version() const { return version_; }
     const std::vector<std::uint8_t>& slave_rom() const { return slave_rom_; }

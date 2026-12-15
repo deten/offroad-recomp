@@ -199,6 +199,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("controls.rumble")) s->rumble = parse_int(*v, s->rumble, 0, 100);
     if (auto v = get("play.rewind")) s->rewind = parse_bool(*v, s->rewind);
     if (auto v = get("play.run_ahead")) s->run_ahead = parse_int(*v, s->run_ahead, 0, 2);
+    if (auto v = get("play.ghost")) s->trial_ghost = parse_bool(*v, s->trial_ghost);
     return true;
 }
 
@@ -295,6 +296,8 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "play.rewind = " << (s.rewind ? 1 : 0) << "\n"
           << "# Frames shown ahead of the game to cut input lag, 0 to 2.\n"
           << "play.run_ahead = " << s.run_ahead << "\n"
+          << "# Time Trial: race a faint copy of your best run on the track (1 or 0).\n"
+          << "play.ghost = " << (s.trial_ghost ? 1 : 0) << "\n"
           << "# Open the pause menu when the window loses focus (1 or 0).\n"
           << "play.pause_unfocused = " << (s.pause_unfocused ? 1 : 0) << "\n";
         if (!f) return false;

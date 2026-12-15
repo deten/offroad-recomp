@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Time Trial's ghost: a new best time keeps the run as the track's ghost, and later runs on that track race it, a faint copy of your truck going round as it did then, in both versions and every view, shader and HD pack. Ghost On/Off is on the Time Trial page (on to start with); the ghosts go in a `ghosts` folder beside `best-times.txt`, about 25-50 KB each
+
 ## [0.5.5] - 2026-12-14
 
 - Time Trial, on the main menu of both versions: pick a track (the arcade's eight, the SNES's sixteen) and a direction, then race four laps alone in a new player's stock truck, so times can be compared. The time is the game's own, from its race clock, as its results screen shows it. The results offer Race Again (straight back to the start line), another track or the main menu; the pause menu has Restart Run. The five best times on each track and direction are kept, with their dates, on the Time Trial page and a Best Times page, in `best-times.txt` in the data folder. A trial plays at the game's own speed, without rewind, coins or other players, and doesn't count toward achievements. The arcade's own player and track records are set aside during a trial and left as they were. The arcade needs the rev 4 romset. On the SNES, Boulder Hill runs forward only, as in the game

@@ -455,6 +455,38 @@ void Ppu::draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const
     }
 }
 
+void Ppu::sprite_picture(int i, std::vector<std::uint32_t>& argb, int& x, int& y, int& w, int& h) const {
+    i &= 127;
+    const std::uint8_t obsel = reg[0x01];
+    const std::uint32_t base = std::uint32_t(obsel & 7) << 13;
+    const std::uint32_t gap = std::uint32_t(((obsel >> 3) & 3) + 1) << 12;
+    const std::uint8_t* s = &oam[std::size_t(i) * 4];
+    const int hi = (oam[0x200 + std::size_t(i) / 4] >> ((i & 3) * 2)) & 3;
+    x = s[0] | (hi & 1) << 8;
+    if (x >= 256) x -= 512;
+    y = s[1] >= kScreenHeight ? s[1] - 256 : s[1];
+    w = kSpriteSizes[obsel >> 5][hi >> 1][0];
+    h = kSpriteSizes[obsel >> 5][hi >> 1][1];
+    argb.assign(std::size_t(w) * std::size_t(h), 0);
+    const std::uint8_t attr = s[3];
+    const int tile = s[2] | (attr & 1) << 8;
+    const int pal = (attr >> 1) & 7;
+    std::uint8_t pixels[8];
+    for (int dy = 0; dy < h; ++dy) {
+        const int fy = (attr & 0x80) ? h - 1 - dy : dy;
+        for (int cx = 0; cx < w; cx += 8) {
+            const int low = tile & 0xff;
+            const int chr = (((low & 0x0f) + (cx >> 3)) & 0x0f) | (((low & 0xf0) + ((fy >> 3) << 4)) & 0xf0);
+            decode_row(vram, base + ((tile & 0x100) ? gap : 0) + std::uint32_t(chr * 16 + (fy & 7)), 4, pixels);
+            for (int k = 0; k < 8; ++k) {
+                if (!pixels[k]) continue;
+                const int px = (attr & 0x40) ? w - 1 - (cx + k) : cx + k;
+                argb[std::size_t(dy * w + px)] = 0xff000000u | kRgb.v[colour(128 + pal * 16 + pixels[k]) & 0x7fff];
+            }
+        }
+    }
+}
+
 std::uint32_t Ppu::tile_ref(std::uint32_t word, int bpp, int pal_base) {
     const std::uint64_t key = std::uint64_t(word & 0x7fff) | std::uint64_t(bpp) << 16 | std::uint64_t(pal_base) << 24;
     const auto it = ref_index_.find(key);

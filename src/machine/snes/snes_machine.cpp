@@ -111,6 +111,55 @@ void SnesMachine::trial_park() {
     }
 }
 
+bool SnesMachine::truck_picture(int d, GhostLook& look, int& x, int& y) const {
+    // Each driver's truck is one large sprite of tile 2d in palette d, and its shadow the
+    // same tile in palette 4 (the game sorts the sprite table by height, so where they are
+    // in it changes). The look is the shadow with the truck over it.
+    const auto& oam = snes_->ppu().oam;
+    int body = -1, shadow = -1;
+    for (int i = 0; i < 128; ++i) {
+        const std::uint8_t* e = &oam[std::size_t(i) * 4];
+        const int hi = (oam[0x200 + std::size_t(i) / 4] >> ((i & 3) * 2)) & 3;
+        if (e[2] != 2 * d || (e[3] & 1) || !(hi & 2) || e[1] >= kScreenHeight) continue;
+        const int pal = (e[3] >> 1) & 7;
+        if (pal == d && body < 0) body = i;
+        else if (pal == 4 && shadow < 0) shadow = i;
+    }
+    if (body < 0) return false;
+    struct Part { std::vector<std::uint32_t> px; int x, y, w, h; } parts[2];
+    snes_->ppu().sprite_picture(body, parts[1].px, parts[1].x, parts[1].y, parts[1].w, parts[1].h);
+    const int n = shadow >= 0 ? 2 : 1;
+    if (shadow >= 0) snes_->ppu().sprite_picture(shadow, parts[0].px, parts[0].x, parts[0].y, parts[0].w, parts[0].h);
+    const Part* drawn[2] = {shadow >= 0 ? &parts[0] : &parts[1], &parts[1]};
+    // The box around the pixels that show.
+    int x0 = 1 << 20, y0 = 1 << 20, x1 = -(1 << 20), y1 = -(1 << 20);
+    for (int k = 0; k < n; ++k) {
+        const Part& p = *drawn[k];
+        for (int yy = 0; yy < p.h; ++yy)
+            for (int xx = 0; xx < p.w; ++xx)
+                if (p.px[std::size_t(yy * p.w + xx)]) {
+                    x0 = std::min(x0, p.x + xx);
+                    y0 = std::min(y0, p.y + yy);
+                    x1 = std::max(x1, p.x + xx);
+                    y1 = std::max(y1, p.y + yy);
+                }
+    }
+    if (x1 < x0) return false;
+    look.w = x1 - x0 + 1;
+    look.h = y1 - y0 + 1;
+    look.argb.assign(std::size_t(look.w) * std::size_t(look.h), 0);
+    for (int k = 0; k < n; ++k) {
+        const Part& p = *drawn[k];
+        for (int yy = 0; yy < p.h; ++yy)
+            for (int xx = 0; xx < p.w; ++xx)
+                if (const std::uint32_t c = p.px[std::size_t(yy * p.w + xx)])
+                    look.argb[std::size_t((p.y + yy - y0) * look.w + (p.x + xx - x0))] = c;
+    }
+    x = x0;
+    y = y0;
+    return true;
+}
+
 int SnesMachine::race_for(int layout, bool reverse) const {
     const auto& rom = snes_->rom();
     const std::size_t at = race_table(rom);

@@ -35,6 +35,10 @@ public:
     bool record_tiles = false;
     std::shared_ptr<const PixelTiles> tiles_frame() const { return done_; }
 
+    // Sprite i (0-127) as the next frame draws it: w x h pixels, 0xAARRGGBB with 0 where
+    // clear, its top left at x (-256..255), y (-32..223). Brightness and colour math aside.
+    void sprite_picture(int i, std::vector<std::uint32_t>& argb, int& x, int& y, int& w, int& h) const;
+
     // 0x00RRGGBB, kScreenWidth x kScreenHeight.
     const std::array<std::uint32_t, kScreenWidth * kScreenHeight>& frame() const { return frame_; }
 

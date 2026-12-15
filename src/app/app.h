@@ -21,6 +21,7 @@
 #include "input/input.h"
 #include "machine/machine.h"
 #include "core/best_times.h"
+#include "core/ghost.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/snes/snes_ram.h"
 #include "core/mods.h"
@@ -116,7 +117,7 @@ private:
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
                       ToMods, Mod, OpenModsFolder, AddMods, AddModSource, RescanSources,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds,
-                      TrialTrack, TrialDirection, TrialStart, ToBestTimes, TrialAgain, TrialNewTrack, TrialQuit, Back };
+                      TrialTrack, TrialDirection, TrialGhost, TrialStart, ToBestTimes, TrialAgain, TrialNewTrack, TrialQuit, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -173,6 +174,22 @@ private:
     void drop_trial();  // before the version, the romset or the mods change, or going online
     void trial_loading();
     void trial_check_finish();
+    // The ghost (9d): each real frame of a run adds the player's truck to ghost_rec_; a new
+    // best time saves it as the track's ghost, in ghosts/ beside best-times.txt. While a run
+    // is on, the ghost's frame of the same number since the start line is drawn faintly
+    // over the game.
+    Ghost ghost_;
+    GhostRecorder ghost_rec_;
+    int trial_run_frame_ = 0;  // real frames since the start line
+    std::vector<SDL_Texture*> ghost_tex_;  // per look of ghost_, made when first drawn
+    std::filesystem::path ghost_path(int track) const {
+        return game_dir_ / "ghosts" / ("track-" + std::to_string(track) + ".ghost");
+    }
+    void trial_record_frame();
+    void start_ghost_recording();
+    void load_ghost();
+    void drop_ghost();
+    void draw_ghost();
     BoardView board_view(const std::vector<std::pair<Item, MenuLine>>& items) const;
     std::string item_help(Item it, int mod_index) const;
     float item_level(Item it) const;

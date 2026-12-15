@@ -67,6 +67,7 @@ constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 App::App() = default;
 
 App::~App() {
+    drop_ghost();
     if (net_) {
         net_->leave();
         if (!net_host_ && !net_resume_.empty()) machine_->load_state(net_resume_.data(), net_resume_.size());
@@ -765,9 +766,12 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::TrialTrack, {"Track", trial_layout_name(trial_layout_), true}});
         v.push_back({Item::TrialDirection,
                      {"Direction", !trial_has_reverse() ? "Forward only" : trial_reverse_ ? "Reverse" : "Forward", true}});
+        v.push_back({Item::TrialGhost, {"Ghost", settings_.trial_ghost ? "On" : "Off", true}});
         v.push_back({Item::TrialStart, {"Start"}});
         v.push_back({Item::ToBestTimes, {"Best Times"}});
         v.push_back({Item::Back, {"Back"}});
+        std::error_code ec;
+        const bool has_ghost = std::filesystem::exists(ghost_path(trial_track()), ec);
         if (times.empty()) {
             note("No times on " + trial_track_name(trial_track()) + " yet.");
             note("Four laps alone in a new player's stock truck,");
@@ -776,6 +780,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             note("Best on " + trial_track_name(trial_track()) + ":");
             for (std::size_t i = 0; i < times.size(); ++i)
                 note(std::to_string(i + 1) + ".  " + trial_time_text(times[i].ticks) + "   " + times[i].date);
+            if (has_ghost && settings_.trial_ghost) note("The ghost of your best run races with you.");
         }
     } else if (page_ == Page::TrialDone) {
         auto info = [&](const std::string& label, const std::string& value) {
@@ -785,7 +790,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         };
         const auto& times = best_times_.list(trial_track());
         info(trial_track_name(trial_track()), trial_time_text(trial_ticks_));
-        if (trial_place_ == 0) info("A new best time!", "");
+        if (trial_place_ == 0) info("A new best time!", settings_.trial_ghost ? "Ghost saved" : "");
         else if (!times.empty()) info("Best", trial_time_text(times.front().ticks));
         if (trial_place_ > 0) info("Among your best times:", std::to_string(trial_place_ + 1) + " of " + std::to_string(times.size()));
         v.push_back({Item::TrialAgain, {"Race Again"}});
@@ -1189,6 +1194,7 @@ void App::menu_activate(int dir) {
         case Item::TrialDirection:
             if (trial_has_reverse()) trial_reverse_ = !trial_reverse_;
             return;
+        case Item::TrialGhost: settings_.trial_ghost = !settings_.trial_ghost; break;
         case Item::TrialStart: if (dir == 0) start_trial(); return;
         case Item::ToBestTimes:
             if (dir == 0) {
@@ -2177,7 +2183,7 @@ void App::launch_press(int i) {
             trial_layout_ %= trial_layouts();
             open_menu(Page::TimeTrial, true);
             launch_page_ = Page::TimeTrial;
-            menu_sel_ = 2;  // Start
+            menu_sel_ = 3;  // Start
             break;
         case Launch::Online:
             open_menu(Page::Online, true);
@@ -2306,6 +2312,8 @@ void App::trial_loading() {
         }
         if (on_line) {
             machine_->save_state(trial_start_);
+            load_ghost();
+            start_ghost_recording();
             trial_ = TrialStage::Racing;
             resync_watchers();
             clock_.reset();
@@ -2343,6 +2351,14 @@ void App::trial_check_finish() {
     trial_ = TrialStage::Done;
     trial_place_ = best_times_.add(trial_track(), ticks, today_date());
     if (trial_place_ >= 0 && !best_times_.save(best_times_path())) show_toast("Couldn't save the best times");
+    if (trial_place_ == 0) {  // the new best run becomes the track's ghost
+        const FrameBuffer& fb = machine_->frame();
+        drop_ghost();
+        ghost_ = ghost_rec_.finish(ticks, fb.width, fb.height);
+        if (!ghost_.save(ghost_path(trial_track()))) show_toast("Couldn't save the ghost");
+        SDL_Log("Time Trial: ghost saved, %zu frames, %zu looks", ghost_.frames(), ghost_.looks());
+    }
+    ghost_rec_.clear();
     SDL_Log("Time Trial: %s in %s (%d)%s", trial_track_name(trial_track()).c_str(), trial_time_text(ticks).c_str(), ticks,
             trial_place_ == 0 ? ", a new best" : "");
     open_menu(Page::TrialDone);
@@ -2351,9 +2367,79 @@ void App::trial_check_finish() {
         if (items[i].first == Item::TrialAgain) menu_sel_ = int(i);
 }
 
+void App::trial_record_frame() {
+    GhostLook look;
+    int x = 0, y = 0;
+    if (snes_playing()) {
+        if (!snes_->truck_picture(0, look, x, y)) look = GhostLook{};
+        ghost_rec_.add(look, x, y);
+    } else if (offroad_) {
+        double ax = 0, ay = 0;
+        int facing = 0;
+        static const bool rival = env_set("OFFROAD_TRIAL_RIVAL");  // Ironman's run then (see app.h)
+        if (!offroad_->truck_picture(rival ? 3 : 0, look, x, y, ax, ay, facing)) look = GhostLook{};
+        ghost_rec_.add(look, x, y, facing, ax, ay);
+        const FrameBuffer& fb = offroad_->frame();
+        ghost_rec_.count_scenery(fb.pens.data(), fb.width, fb.height, 0x3c0);
+    }
+    ++trial_run_frame_;
+}
+
+// Frame i of a ghost is the picture shown after the run's frame i + 1. The arcade's truck is
+// cut from the picture just made; the SNES's sprite table, read after a frame, is the one
+// the next frame shows, so its recording starts a frame later.
+void App::start_ghost_recording() {
+    ghost_rec_.clear();
+    trial_run_frame_ = 0;
+    if (snes_playing()) ghost_rec_.add(GhostLook{}, 0, 0);
+}
+
+void App::load_ghost() {
+    drop_ghost();
+    if (!ghost_.load(ghost_path(trial_track()))) ghost_.clear();
+}
+
+void App::drop_ghost() {
+    for (SDL_Texture* t : ghost_tex_)
+        if (t) SDL_DestroyTexture(t);
+    ghost_tex_.clear();
+    ghost_.clear();
+}
+
+// The ghost's frame for the picture on screen, faint and a little cooler in colour than the
+// trucks, over the game's picture (so in every view, shader and HD pack alike).
+void App::draw_ghost() {
+    if (trial_ != TrialStage::Racing || !settings_.trial_ghost || ghost_.empty() || !machine_) return;
+    const FrameBuffer& fb = machine_->frame();
+    if (ghost_.screen_w != fb.width || ghost_.screen_h != fb.height) return;
+    const int shown = trial_run_frame_ - 1 + std::clamp(settings_.run_ahead, 0, 2);  // run-ahead shows later frames
+    const Ghost::Frame* f = ghost_.at(std::size_t(std::max(0, shown)));
+    if (!f || f->look == Ghost::kNone) return;
+    if (ghost_tex_.size() < ghost_.looks()) ghost_tex_.resize(ghost_.looks(), nullptr);
+    const GhostLook& l = ghost_.look(f->look);
+    SDL_Texture*& tex = ghost_tex_[f->look];
+    if (!tex) {
+        tex = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, l.w, l.h);
+        if (!tex) return;
+        SDL_UpdateTexture(tex, nullptr, l.argb.data(), l.w * 4);
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureColorMod(tex, 190, 225, 255);
+        SDL_SetTextureAlphaModFloat(tex, 0.55f);
+    }
+    const SDL_FRect r = presenter_->game_rect();
+    const float sx = r.w / float(fb.width), sy = r.h / float(fb.height);
+    const SDL_FRect dst{r.x + float(f->x) * sx, r.y + float(f->y) * sy, float(l.w) * sx, float(l.h) * sy};
+    const SDL_Rect clip{int(r.x), int(r.y), int(r.w), int(r.h)};
+    SDL_SetRenderClipRect(renderer_, &clip);
+    SDL_RenderTexture(renderer_, tex, nullptr, &dst);
+    SDL_SetRenderClipRect(renderer_, nullptr);
+}
+
 void App::restart_trial() {
     if (trial_ == TrialStage::Off || trial_start_.empty()) return;
     machine_->load_state(trial_start_.data(), trial_start_.size());
+    start_ghost_recording();
     trial_ = TrialStage::Racing;
     rewind_.clear();
     resync_watchers();
@@ -2363,6 +2449,8 @@ void App::restart_trial() {
 void App::drop_trial() {
     if (trial_ == TrialStage::Off) return;
     trial_ = TrialStage::Off;
+    drop_ghost();
+    ghost_rec_.clear();
     trial_start_.clear();
     rewind_.clear();
     if (offroad_) {
@@ -2376,6 +2464,8 @@ void App::drop_trial() {
 // Back to the game as it was: the records put back, a fresh boot into attract mode.
 void App::end_trial(Page then) {
     trial_ = TrialStage::Off;
+    drop_ghost();
+    ghost_rec_.clear();
     trial_start_.clear();
     rewind_.clear();
     if (offroad_) {
@@ -2484,6 +2574,7 @@ std::string App::item_help(Item it, int mod_index) const {
             return edition_ == Edition::Snes ? "The sixteen tracks of the home version" : "The eight tracks of the arcade game";
         case Item::TrialDirection:
             return trial_has_reverse() ? "Reverse runs the track the other way round" : "This track only runs one way";
+        case Item::TrialGhost: return "A faint copy of your best run on the track races with you";
         case Item::TrialStart: return "Four laps alone in a stock truck: the clock starts at the green light";
         case Item::ToBestTimes: return "Your best time on every track, each way";
         case Item::TrialAgain: return "The same track again, from the start line";
@@ -2776,6 +2867,7 @@ void App::tick() {
         }
         if (dumper_ && machine_->frame().pixel_tiles) dumper_->dump_pixels(*machine_->frame().pixel_tiles);
         if (trial_ != TrialStage::Off && snes_playing()) snes_->trial_park();
+        if (trial_ == TrialStage::Racing) trial_record_frame();
         watch_game();
         if (trial_ == TrialStage::Racing) {
             trial_check_finish();
@@ -2901,6 +2993,7 @@ void App::render() {
             presenter_->draw(active, clock_.fraction(), &tv);
         } else {
             presenter_->draw(active, clock_.fraction());
+            draw_ghost();
         }
         if (settings_.show_hud) {
             HudStats s;

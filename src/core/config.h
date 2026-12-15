@@ -121,6 +121,7 @@ struct Settings {
     int rumble = 75;                    // controller rumble strength, percent; 0 = off
     bool rewind = true;                 // hold R or the left trigger to go back in time
     int run_ahead = 0;                  // frames run ahead of the shown picture to cut input lag (0..2)
+    bool trial_ghost = true;            // Time Trial: race the ghost of your best run
 };
 
 bool load_settings(const std::filesystem::path& file, Settings* s);

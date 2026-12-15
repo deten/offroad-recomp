@@ -51,6 +51,7 @@
 #include "machine/test_machine.h"
 #include "core/paths.h"
 #include "core/best_times.h"
+#include "core/ghost.h"
 #include "core/mods.h"
 #include "net/netplay.h"
 #include "present/hd_pack.h"
@@ -3493,6 +3494,80 @@ static bool game_events_check(const Romset& r) {
 
 // Time Trial with the real game: a coin and joining, then the race loads on the chosen track
 // with the computer trucks parked and the records set aside; end_trial puts them back.
+// A ghost's looks side by side (OFFROAD_GHOST_SHEET=folder), to see what was kept.
+static void ghost_sheet(const Ghost& g, const char* name) {
+    const char* dir = std::getenv("OFFROAD_GHOST_SHEET");
+    if (!dir) return;
+    constexpr int kCell = 40, kCols = 16;
+    const int n = int(std::min<std::size_t>(g.looks(), 256));
+    const int rows = (n + kCols - 1) / kCols;
+    std::vector<std::uint32_t> px(std::size_t(kCell * kCols) * std::size_t(kCell * std::max(rows, 1)), 0x00402040);
+    for (int i = 0; i < n; ++i) {
+        const GhostLook& l = g.look(std::uint16_t(i));
+        for (int y = 0; y < std::min(l.h, kCell - 1); ++y)
+            for (int x = 0; x < std::min(l.w, kCell - 1); ++x) {
+                const std::uint32_t c = l.argb[std::size_t(y * l.w + x)];
+                if (c) px[std::size_t(((i / kCols) * kCell + y) * kCell * kCols + (i % kCols) * kCell + x)] = c & 0xffffff;
+            }
+    }
+    write_bmp(std::filesystem::path(dir) / name, px.data(), kCell * kCols, kCell * std::max(rows, 1));
+}
+
+// A ghost through save and load: the same frames and looks.
+static bool ghost_round_trip(const Ghost& g) {
+    const auto file = std::filesystem::temp_directory_path() / "offroad_ghost_test.ghost";
+    Ghost back;
+    bool ok = g.save(file) && back.load(file) && back.frames() == g.frames() && back.looks() == g.looks() &&
+              back.time == g.time && back.screen_w == g.screen_w;
+    for (std::size_t i = 0; ok && i < g.frames(); ++i)
+        ok = back.at(i)->x == g.at(i)->x && back.at(i)->y == g.at(i)->y && back.at(i)->look == g.at(i)->look;
+    for (std::size_t i = 0; ok && i < g.looks(); ++i) ok = back.look(std::uint16_t(i)).argb == g.look(std::uint16_t(i)).argb;
+    std::error_code ec;
+    std::printf("  ghost: %zu frames, %zu looks, %llu bytes saved\n", g.frames(), g.looks(),
+                (unsigned long long)std::filesystem::file_size(file, ec));
+    std::filesystem::remove(file, ec);
+    return ok;
+}
+
+// Time Trial's ghost on the arcade: Ironman's run on Wipeout, recorded frame by frame from
+// the foreground layer, with a look on nearly every frame and few looks in all.
+static bool ghost_check(const Romset& r) {
+    leland::OffroadMachine m(r);
+    bool ok = m.begin_trial(7);
+    int parked_at = -1;
+    for (int f = 0; f < 4000 && parked_at < 0; ++f) {
+        MachineInputs in;
+        in.coin[0] = f >= 600 && f < 606;
+        in.player[0].nitro = f >= 700 && f < 706;
+        m.run_frame(in);
+        if (m.park_computer_trucks(true)) parked_at = f;
+    }
+    GhostRecorder rec;
+    int seen = 0, time = 0;
+    for (int f = 0; f < 9000 && parked_at > 0; ++f) {
+        m.run_frame(MachineInputs{});
+        GhostLook look;
+        int x = 0, y = 0, facing = 0;
+        double ax = 0, ay = 0;
+        if (m.truck_picture(3, look, x, y, ax, ay, facing)) ++seen;
+        else look = GhostLook{};
+        rec.add(look, x, y, facing, ax, ay);
+        rec.count_scenery(m.frame().pens.data(), m.frame().width, m.frame().height, 0x3c0);
+        const std::uint8_t* mr = m.master_ram();
+        if (mr[leland::ram::kWinnerTime] | mr[leland::ram::kWinnerTime + 1]) {
+            time = mr[leland::ram::kWinnerTime] | (mr[leland::ram::kWinnerTime + 1] << 8);
+            break;
+        }
+    }
+    const Ghost g = rec.finish(time, m.frame().width, m.frame().height);
+    m.end_trial();
+    ok = ok && g.time > 0 && seen > int(g.frames()) * 9 / 10 && g.looks() < 1000 && ghost_round_trip(g);
+    ghost_sheet(g, "arcade-ghost.bmp");
+    std::printf("Ghost check (arcade, Ironman on Wipeout in %s, a look on %d of %zu frames): %s\n",
+                leland::race_time_text(g.time).c_str(), seen, g.frames(), ok ? "as expected" : "DIFFERENT");
+    return ok;
+}
+
 static bool time_trial_check(const Romset& r) {
     namespace ram = leland::ram;
     leland::OffroadMachine m(r);
@@ -3542,10 +3617,18 @@ static bool snes_time_trial_check(const snes::Cartridge& c) {
     for (int f = 0; f < 3000 && start < 0; ++f)
         if (m.trial_frame()) start = f;
     ok = ok && start > 0 && m.wram(ram::kTrack) == 7 && m.wram(ram::kRacers) == 0x0e;
-    int finish = -1, ms = 0;
+    int finish = -1, ms = 0, seen = 0;
+    Ghost g;
+    g.screen_w = m.frame().width;
+    g.screen_h = m.frame().height;
     for (int f = 0; f < 12000 && finish < 0; ++f) {
         m.run_frame(MachineInputs{});
         m.trial_park();
+        GhostLook look;
+        int x = 0, y = 0;
+        if (m.truck_picture(0, look, x, y)) ++seen;
+        else look = GhostLook{};
+        g.add(x, y, look);
         for (int d = 0; d < ram::kDrivers; ++d)
             if (m.wram(ram::kLap + d) > ram::kLapsPerRace) finish = f;
     }
@@ -3560,8 +3643,13 @@ static bool snes_time_trial_check(const snes::Cartridge& c) {
         std::printf("  race_for %d %d %d, track %d racers %02X, laps %d %d %d %d, X hi %02X %02X\n", m.race_for(4, false),
                     m.race_for(7, true), m.race_for(9, true), m.wram(ram::kTrack), m.wram(ram::kRacers), m.wram(ram::kLap),
                     m.wram(ram::kLap + 1), m.wram(ram::kLap + 2), m.wram(ram::kLap + 3), m.wram(ram::kX + 3), m.wram(ram::kX + 5));
+    g.time = ms;
+    const bool ghost_ok = seen > int(g.frames()) * 9 / 10 && g.looks() < 1000 && ghost_round_trip(g);
+    ghost_sheet(g, "snes-ghost.bmp");
     std::printf("SNES Time Trial check (Wipeout, start line after %d frames, red finished in %s, others parked): %s\n",
                 start, snes::race_time_text(ms).c_str(), ok ? "as expected" : "DIFFERENT");
+    std::printf("SNES ghost check (red's sprite on %d of %zu frames): %s\n", seen, g.frames(), ghost_ok ? "as expected" : "DIFFERENT");
+    ok = ok && ghost_ok;
     return ok;
 }
 
@@ -3720,7 +3808,7 @@ int main(int argc, char** argv) {
         const bool ok = save_state_check(m, 900, 1200);
         std::printf("Save state check (coin, start, 20 s of racing): %s\n", ok ? "identical" : "DIFFERENT");
         const bool rc_ok = recomp_check(r, 7200);
-        const bool ev_ok = game_events_check(r) && time_trial_check(r);
+        const bool ev_ok = game_events_check(r) && time_trial_check(r) && ghost_check(r);
         const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
         const bool hd_ok = hd_pack_check(r);
         const bool net_ok = netplay_romset_check(r);

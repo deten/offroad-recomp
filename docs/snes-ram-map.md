@@ -46,9 +46,10 @@ Positions, per driver d:
 
 | Address | Meaning | How it was confirmed |
 |---|---|---|
-| 0439 + 2d | X on screen, 16 bits | Equal to the x of the driver's sprite in the sprite table copy (0340 + 4d) through a race (correlation 1.0) |
+| 0439 + 2d | X on screen, 16 bits | Equal to the x of the driver's shadow sprite in the sprite table copy (0340 + 4d) through a race (correlation 1.0) |
 | 0479 + d | Y of the truck on the ground | The sprite's y (0341 + 4d) is this plus or minus up to 7 as the truck bounces and jumps (correlation 1.0) |
-| 0340 + 4d | The driver's sprite in the copy of the sprite table: x, y, tile, attributes | The tile and attributes give the picture for its facing |
+| 0340 + 4d | The driver's **shadow** in the copy of the sprite table: x, y, tile, attributes | Drawn from it, it is the dark shape under the truck; palette 4 |
+| (sprite table) | The truck itself: a large sprite of tile 2d in palette d (red 0, blue 1, yellow 2, grey 3); its shadow is the same tile in palette 4. The game sorts the sprite table by height each frame, so where they sit in it changes | Decoded from the sprite table over a race, the red truck's sprite was the red truck on every frame, with its shadow under it; the tile is reloaded with the picture for its facing |
 | 04E9 + 2d | X on the track, 16 bits | Changes as the truck drives and holds while it waits on the grid; writing it moves the truck, and the screen x (0439) follows |
 | 04F1 + 2d | Y on the track, 16 bits | As for X |
 | 0501 + 2d | Speed, 16 bits | 0 on the grid, rising as the gas is held |
@@ -64,6 +65,7 @@ The port's Time Trial (see `SnesMachine::trial_begin`) races driver 1 alone on a
 - **The track.** A new game's first race is race 0, so its track is the first entry of the table at $00:8216. The code that starts a new game zeroes 001C and looks the track up within the same frame ($00:A123, then $00:8200), so writing 001C cannot pick it; the port writes the chosen layout (plus bit 7 for reverse) into that entry of its own copy of the ROM, and puts the byte back on the start line. Boulder Hill (9) never runs the other way in the table, so its reverse is not offered.
 - **Getting to the start line.** From the reset button: Start at the title, Select to join, B three times for the name AAA, Up to EXIT and B, then Right, Down, Down and B in the Speed Shop to go to the race with the stock truck. It takes about 1,400 frames.
 - **The computer drivers.** The computer's steering ($00:8885) runs once a frame for each driver whose bit is clear in 0006, so setting the three other bits takes them away from the computer; with no pad of their own they sit still. Each frame of the race they are also held at X 6000, 6800 and 7000, Y 7700 with speed 0: off the track, apart so they don't push each other, and drawn at screen x 290–380, past the right edge (at X 5000 the sprite's x wraps back onto the screen). Clearing red's bit as well gives red to the computer, which tests use to reach the finish.
+- **The ghost.** After each frame the port finds red's truck and shadow in the sprite table (tile 0, palettes 0 and 4) and keeps their picture and place. The sprite table read after a frame is the one the next frame shows, so the recording starts a frame late.
 - **The time.** 04E5 for red goes to 5 as it finishes, and the race clock stops at the same moment: that is the time, shown in minutes, seconds and hundredths.
 
 ## Not mapped

@@ -635,6 +635,69 @@ void OffroadMachine::end_trial() {
     set_first_race(-1);
 }
 
+bool OffroadMachine::truck_picture(int t, GhostLook& look, int& x, int& y, double& anchor_x, double& anchor_y,
+                                   int& facing) const {
+    const std::uint8_t* r = master_ram_.data() + leland::ram::truck(t);
+    auto s16 = [&](int f) { return double(std::int16_t(r[f] | r[f + 1] << 8)); };
+    const double px = s16(leland::ram::kX) / 32, py = s16(leland::ram::kY) / 32, ph = s16(leland::ram::kHeight) / 32;
+    // The fit in ram-map.md, good to a few pixels; the search box is wider than a truck.
+    anchor_x = px + 0.286 * py + 0.15 * ph - 68.8;
+    anchor_y = 245 - 0.663 * py - 0.767 * ph;
+    facing = r[0x1b];
+    const int cx = int(anchor_x), cy = int(anchor_y);
+    // The truck is the foreground shape nearest that point: pixels joined to it through
+    // gaps of up to one pixel (the shadow included), within a box wider than any truck.
+    // Dust, flags and the starter apart from it are left out.
+    constexpr int kReach = 24, kSide = 2 * kReach + 1;
+    const FrameBuffer& fb = frame();
+    auto fg = [&](int xx, int yy) {
+        return xx >= 0 && yy >= 0 && xx < fb.width && yy < fb.height && (fb.pens[std::size_t(yy * fb.width + xx)] & 0x3c0);
+    };
+    int seed_x = -1, seed_y = -1, best = 1 << 30;
+    for (int dy = -kReach / 2; dy <= kReach / 2; ++dy)
+        for (int dx = -kReach / 2; dx <= kReach / 2; ++dx)
+            if (fg(cx + dx, cy + dy) && dx * dx + dy * dy < best) {
+                best = dx * dx + dy * dy;
+                seed_x = cx + dx;
+                seed_y = cy + dy;
+            }
+    if (seed_x < 0) return false;
+    std::array<std::uint8_t, kSide * kSide> in{};
+    auto cell = [&](int xx, int yy) -> std::uint8_t* {
+        const int bx = xx - (cx - kReach), by = yy - (cy - kReach);
+        return bx < 0 || by < 0 || bx >= kSide || by >= kSide ? nullptr : &in[std::size_t(by * kSide + bx)];
+    };
+    std::vector<std::pair<int, int>> todo{{seed_x, seed_y}};
+    *cell(seed_x, seed_y) = 1;
+    int x0 = seed_x, y0 = seed_y, x1 = seed_x, y1 = seed_y;
+    while (!todo.empty()) {
+        const auto [px0, py0] = todo.back();
+        todo.pop_back();
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                std::uint8_t* c = cell(px0 + dx, py0 + dy);
+                if (!c || *c || !fg(px0 + dx, py0 + dy)) continue;
+                *c = 1;
+                todo.push_back({px0 + dx, py0 + dy});
+                x0 = std::min(x0, px0 + dx);
+                y0 = std::min(y0, py0 + dy);
+                x1 = std::max(x1, px0 + dx);
+                y1 = std::max(y1, py0 + dy);
+            }
+    }
+    look.w = x1 - x0 + 1;
+    look.h = y1 - y0 + 1;
+    look.argb.assign(std::size_t(look.w) * std::size_t(look.h), 0);
+    for (int yy = y0; yy <= y1; ++yy)
+        for (int xx = x0; xx <= x1; ++xx)
+            if (const std::uint8_t* c = cell(xx, yy); c && *c)
+                look.argb[std::size_t((yy - y0) * look.w + (xx - x0))] =
+                    0xff000000u | fb.palette[fb.pens[std::size_t(yy * fb.width + xx)] & 0x3ff];
+    x = x0;
+    y = y0;
+    return true;
+}
+
 bool OffroadMachine::park_computer_trucks(bool keep_ironman) {
     using namespace offroad::leland::ram;
     const int last = keep_ironman ? kTrucks - 1 : kTrucks;

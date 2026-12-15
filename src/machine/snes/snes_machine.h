@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 
+#include "core/ghost.h"
 #include "machine/machine.h"
 #include "machine/snes/snes.h"
 
@@ -70,6 +71,9 @@ public:
     // The first race number that runs `layout` (0-15) that way round; -1 when none does
     // (Boulder Hill never runs in reverse).
     int race_for(int layout, bool reverse) const;
+    // Driver d's truck as the next frame draws it (its sprite), for Time Trial's ghost; false
+    // when it can't be found.
+    bool truck_picture(int d, GhostLook& look, int& x, int& y) const;
     std::uint8_t wram(int addr) const { return snes_->wram()[std::size_t(addr) & 0x1ffff]; }
 
 private:
