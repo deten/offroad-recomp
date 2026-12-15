@@ -669,6 +669,36 @@
       }
     },
     {
+      "id": "music_volume",
+      "label": "Music Volume",
+      "group": "Audio",
+      "slider": {
+        "key": "audio.music",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "audio.music": "100"
+      }
+    },
+    {
+      "id": "effects_volume",
+      "label": "Effects Volume",
+      "group": "Audio",
+      "slider": {
+        "key": "audio.effects",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "audio.effects": "100"
+      }
+    },
+    {
       "id": "sound",
       "label": "Sound",
       "group": "Audio",
