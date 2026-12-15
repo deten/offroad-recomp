@@ -35,7 +35,21 @@ constexpr int kWallContact = 0xaf;  // frames in contact with a wall (0 when cle
 constexpr int kLapsPerRace = 4;
 // The game plays its landing thud when a truck comes down faster than this.
 constexpr int kHardLanding = -64;
+// Time Trial (rev 4).
+constexpr int kLayout = 0x045;       // the track: layout 0-7, plus 8 for the reverse direction
+constexpr int kWinnerTime = 0x684;   // 16-bit: the winner's time in race clock ticks, written at the finish
+constexpr int kRoutine = 0x0e;       // a truck's 16-bit routine, run once per update
+constexpr std::uint16_t kTruckSetup = 0x515f;    // ...every truck's as a race loads: places it on the grid
+constexpr std::uint16_t kTruckRoutine = 0x521d;  // ...then, for the race
+constexpr std::uint16_t kReturn = 0x0328;        // a RET in the fixed ROM: a truck pointed here stands still
+constexpr int kX = 0x14, kY = 0x16, kHeight = 0x18;  // 16-bit position, in 1/32 pixel
 } // namespace ram
+
+// The race clock counts 33 ticks a second, as the game shows times: "1:31.76".
+std::string race_time_text(int ticks);
+// Layouts as RAM E045 numbers them (the SNES's first eight, in its order): "Blaster", ...
+constexpr int kLayoutCount = 8;
+const char* layout_name(int layout);
 
 struct TruckView {
     bool human = false;

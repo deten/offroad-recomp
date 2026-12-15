@@ -27,7 +27,7 @@ When RecompLauncher is added to Steam as a non-Steam game, Steam Input is on for
 | Original / Enhanced view | Left bumper (L1) |
 | Pause menu | Menu (the button with three lines) |
 | Start a game from the main menu | A (Play is picked when the menu appears), or View |
-| Main menu (Online Play, How to Play, Options, Mods, the other version, Exit) | D-pad Up/Down to move, A to choose, B to go back to it |
+| Main menu (Time Trial, Online Play, How to Play, Options, Mods, the other version, Exit) | D-pad Up/Down to move, A to choose, B to go back to it |
 | Add a mod from a USB stick, SD card or Downloads | Mods, Add Mods..., then A on the mod |
 
 On a Steam Deck or Steam Controller the hints at the bottom of the screen name the buttons as they're printed: View, Menu, L1, R2 and so on.

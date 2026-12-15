@@ -1,4 +1,5 @@
 #include "machine/leland/offroad_machine.h"
+#include "machine/leland/offroad_ram.h"
 
 #include "recomp/runtime.h"
 
@@ -197,6 +198,7 @@ void OffroadMachine::load_nvram(const std::filesystem::path& dir) {
 }
 
 void OffroadMachine::save_nvram(const std::filesystem::path& dir) {
+    if (trial_) return;  // a time trial's records are thrown away
     if (eeprom_.take_dirty()) {
         std::uint8_t e[128];
         eeprom_.save_image(e);
@@ -603,6 +605,52 @@ void OffroadMachine::run_cpus(std::uint64_t target) {
         io_step(master_, 0, target);     // the slave has caught up: run the master's I/O
     }
     sound_->run_until(target);
+}
+
+bool OffroadMachine::set_first_race(int track) {
+    // Rev 4's race order: 32 entries from 54CA (bank list entry 0, so ROM offset 54CA).
+    constexpr std::uint32_t kList = 0x54ca;
+    if (version_ != GameVersion::Rev4 || master_rom_.size() <= kList) return false;
+    if (first_race_original_ < 0) first_race_original_ = master_rom_[kList];
+    master_rom_[kList] = std::uint8_t(track < 0 ? first_race_original_ : (track & 0x0f));
+    return true;
+}
+
+bool OffroadMachine::begin_trial(int track) {
+    if (trial_ || !set_first_race(track)) return false;
+    trial_ = true;
+    trial_battery_ = battery_;
+    eeprom_.save_image(trial_eeprom_);
+    std::fill(battery_.begin(), battery_.end(), std::uint8_t(0));
+    return true;
+}
+
+void OffroadMachine::end_trial() {
+    if (!trial_) return;
+    trial_ = false;
+    battery_ = trial_battery_;
+    eeprom_.load_image(trial_eeprom_);
+    eeprom_.take_dirty();
+    battery_dirty_ = false;
+    set_first_race(-1);
+}
+
+bool OffroadMachine::park_computer_trucks(bool keep_ironman) {
+    using namespace offroad::leland::ram;
+    const int last = keep_ironman ? kTrucks - 1 : kTrucks;
+    int parked = 0;
+    for (int t = 1; t < last; ++t) {
+        std::uint8_t* r = &master_ram_[std::size_t(truck(t))];
+        const int routine = r[kRoutine] | (r[kRoutine + 1] << 8);
+        if (routine == kTruckSetup || routine == kTruckRoutine) {
+            r[kRoutine] = kReturn & 0xff;
+            r[kRoutine + 1] = kReturn >> 8;
+            for (const int f : {kX, kY}) { r[f] = 0x00; r[f + 1] = 0x7f; }
+            r[kHeight] = r[kHeight + 1] = 0;
+        }
+        if ((r[kRoutine] | (r[kRoutine + 1] << 8)) == kReturn) ++parked;
+    }
+    return parked == last - 1;
 }
 
 recomp::CpuLayout OffroadMachine::code_layout(int cpu) const {

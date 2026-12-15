@@ -62,6 +62,7 @@ add_library(offroad_core STATIC
     src/core/paths.cpp
     src/core/rewind.cpp
     src/core/mods.cpp
+    src/core/best_times.cpp
     src/core/romset.cpp
     src/core/sha1.cpp
     src/machine/test_machine.cpp

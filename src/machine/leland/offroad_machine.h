@@ -80,6 +80,24 @@ public:
     }
     const std::uint8_t* slave_ram() const { return slave_ram_.data(); }
     const std::vector<std::uint8_t>& master_rom() const { return master_rom_; }  // for research tools
+    // Time Trial: the first race of the next game runs on this track (layout 0-7, plus 8 for
+    // the reverse direction, as RAM E045 numbers them); -1 puts the game's own order back.
+    // It changes the first entry of the race order list (rev 4: 54CA), which is data the
+    // race loader reads, so recompiled code is unaffected. False if this version's list
+    // isn't known.
+    bool set_first_race(int track);
+    // Time Trial. begin_trial sets the player records and track records (battery RAM) and
+    // the EEPROM aside and runs on a cleared battery RAM, so every trial starts with a new
+    // player's stock truck and the game's own records are left alone; nothing is saved to
+    // disk until end_trial puts them back. The next game's first race is on `track`.
+    bool begin_trial(int track);
+    void end_trial();
+    bool in_trial() const { return trial_; }
+    // As a race loads, stops the three computer trucks before they are placed on the grid
+    // (their routine pointed at a RET), so they are never drawn, and parks them far off the
+    // track, where nothing touches them. True once all three are parked; call it each frame
+    // until then. keep_ironman leaves the grey truck racing (for tests: it finishes on its own).
+    bool park_computer_trucks(bool keep_ironman = false);
     audio::Mixer& mixer() { return mixer_; }
     GameVersion version() const { return version_; }
     const std::vector<std::uint8_t>& slave_rom() const { return slave_rom_; }
@@ -144,6 +162,10 @@ private:
 
     // RAM
     std::array<std::uint8_t, 0x1000> master_ram_{};
+    int first_race_original_ = -1;  // the race order's first entry, while set_first_race changes it
+    bool trial_ = false;
+    std::vector<std::uint8_t> trial_battery_;  // the records set aside during a trial
+    std::uint8_t trial_eeprom_[128] = {};
     std::array<std::uint8_t, 0x1000> slave_ram_{};
     std::array<std::uint8_t, 0x400> palette_ram_{};
     std::vector<std::uint8_t> battery_;      // 0x4000

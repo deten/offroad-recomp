@@ -49,6 +49,7 @@
 #include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
 #include "core/paths.h"
+#include "core/best_times.h"
 #include "core/mods.h"
 #include "net/netplay.h"
 #include "present/hd_pack.h"
@@ -2644,6 +2645,37 @@ static void test_mod_folders() {
 // down are found; a zip of something else, a plain folder and hidden ones aren't. Each is
 // copied into a mod folder that find_mods then reads; a name already taken gets " 2"; and a
 // mod zip dropped into the mods folder is unpacked once.
+// Time Trial's best times: five a track, best first, a tie after the earlier time, kept in a file.
+static void test_best_times() {
+    BestTimes b;
+    CHECK(b.add(4, 3000, "2026-12-01") == 0);
+    CHECK(b.add(4, 2900, "2026-12-02") == 0);
+    CHECK(b.add(4, 3000, "2026-12-03") == 2);  // after the equal time already there
+    CHECK(b.add(4, 3100, "") == 3 && b.add(4, 3200, "") == 4);
+    CHECK(b.add(4, 3300, "") == -1);  // a sixth, slower: not kept
+    CHECK(b.add(4, 2800, "") == 0 && b.list(4).size() == 5 && b.list(4).back().ticks == 3100);
+    CHECK(b.list(12).empty());
+    CHECK(b.add(12, 4000, "2026-12-04") == 0);
+    const auto file = std::filesystem::temp_directory_path() / "offroad_best_times_test" / "best-times.txt";
+    std::error_code ec;
+    std::filesystem::remove_all(file.parent_path(), ec);
+    CHECK(b.save(file));
+    BestTimes c;
+    c.load(file);
+    CHECK(c.list(4).size() == 5 && c.list(4)[1].ticks == 2900 && c.list(4)[1].date == "2026-12-02");
+    CHECK(c.list(12).size() == 1 && c.list(12)[0].date == "2026-12-04");
+    BestTimes none;
+    none.load(file.parent_path() / "missing.txt");
+    CHECK(none.empty());
+    std::filesystem::remove_all(file.parent_path(), ec);
+    // The game's results screen: 2,944 ticks is 89.21 s.
+    CHECK(leland::race_time_text(2944) == "1:29.21");
+    CHECK(leland::race_time_text(3028) == "1:31.75");
+    CHECK(leland::race_time_text(33) == "0:01.00");
+    CHECK(std::string(leland::layout_name(7)) == "Wipeout" && leland::layout_name(8) == nullptr);
+    CHECK(today_date().size() == 10);
+}
+
 static void test_mod_sources() {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "offroad-mod-sources";
@@ -3427,6 +3459,45 @@ static bool game_events_check(const Romset& r) {
     return ok;
 }
 
+// Time Trial with the real game: a coin and joining, then the race loads on the chosen track
+// with the computer trucks parked and the records set aside; end_trial puts them back.
+static bool time_trial_check(const Romset& r) {
+    namespace ram = leland::ram;
+    leland::OffroadMachine m(r);
+    std::vector<std::uint8_t> records(m.battery().size());
+    for (std::size_t i = 0; i < records.size(); ++i) records[i] = std::uint8_t(i * 7);
+    m.load_battery(records.data(), records.size());
+    const std::uint8_t first = m.master_rom()[0x54ca];
+    bool ok = m.begin_trial(7);
+    int parked_at = -1;
+    for (int f = 0; f < 4000 && parked_at < 0; ++f) {
+        MachineInputs in;
+        in.coin[0] = f >= 600 && f < 606;
+        in.player[0].nitro = f >= 700 && f < 706;
+        m.run_frame(in);
+        if (m.park_computer_trucks()) parked_at = f;
+    }
+    ok = ok && parked_at > 0;
+    for (int f = 0; f < 300; ++f) {
+        MachineInputs in;
+        in.player[0].pedal = 255;
+        m.run_frame(in);
+    }
+    const std::uint8_t* mr = m.master_ram();
+    ok = ok && mr[ram::kLayout] == 7 && mr[ram::truck(0) + ram::kHuman] == 1;
+    for (int t = 1; t < ram::kTrucks; ++t) {
+        const std::uint8_t* tr = mr + ram::truck(t);
+        ok = ok && (tr[ram::kRoutine] | (tr[ram::kRoutine + 1] << 8)) == ram::kReturn && tr[ram::kX + 1] == 0x7f &&
+             tr[ram::kY + 1] == 0x7f;
+    }
+    ok = ok && m.battery() != records;  // the game ran on cleared records
+    m.end_trial();
+    ok = ok && m.battery() == records && m.master_rom()[0x54ca] == first && !m.in_trial();
+    std::printf("Time Trial check (Wipeout, start line after %d frames, trucks parked, records kept): %s\n", parked_at,
+                ok ? "as expected" : "DIFFERENT");
+    return ok;
+}
+
 // The runtime path with no game files: a blank romset (all NOPs, with the scanline
 // interrupts going through RST 38h) must run identically recompiled and interpreted.
 static void test_leland_recompiled_blank() {
@@ -3581,7 +3652,7 @@ int main(int argc, char** argv) {
         const bool ok = save_state_check(m, 900, 1200);
         std::printf("Save state check (coin, start, 20 s of racing): %s\n", ok ? "identical" : "DIFFERENT");
         const bool rc_ok = recomp_check(r, 7200);
-        const bool ev_ok = game_events_check(r);
+        const bool ev_ok = game_events_check(r) && time_trial_check(r);
         const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
         const bool hd_ok = hd_pack_check(r);
         const bool net_ok = netplay_romset_check(r);
@@ -3634,6 +3705,7 @@ int main(int argc, char** argv) {
     test_patches();
     test_mod_folders();
     test_mod_sources();
+    test_best_times();
     test_game_watcher();
     test_snes_watcher();
     test_leland_recompiled_blank();

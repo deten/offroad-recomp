@@ -1,6 +1,7 @@
 #include "machine/leland/offroad_ram.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace offroad::leland {
 
@@ -17,6 +18,20 @@ const char* ordinal(int n) {
     return n >= 1 && n <= 4 ? s[n - 1] : "";
 }
 } // namespace
+
+const char* layout_name(int layout) {
+    static const char* names[kLayoutCount] = {"Blaster",  "Big Dukes",       "Sidewinder",    "Cliffhanger",
+                                              "Fandango", "Hurricane Gulch", "Huevos Grande", "Wipeout"};
+    return layout >= 0 && layout < kLayoutCount ? names[layout] : nullptr;
+}
+
+std::string race_time_text(int ticks) {
+    // Hundredths as the game's results screen shows them: 2,944 ticks is 89.21 s.
+    const long long cs = (long long)(ticks < 0 ? 0 : ticks) * 100 / 33;
+    char b[32];
+    std::snprintf(b, sizeof b, "%lld:%02lld.%02lld", cs / 6000, cs / 100 % 60, cs % 100);
+    return b;
+}
 
 const char* track_name(int track) { return track >= 0 && track < kTrackCount ? kTracks[track].name : nullptr; }
 

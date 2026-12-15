@@ -6,6 +6,9 @@
 // coin, service. Example: "600-605:coin,700-705:nitro,760-9999:pedal,800-860:steer=2".
 // OFFROAD_HD_DUMP=<folder> writes each background tile shown, for HD tile packs.
 // OFFROAD_POKE="frame:addr=value,..." writes master RAM bytes (hex) before that frame runs.
+// OFFROAD_FIRST_RACE=<hex> makes the first race of a game run on that track (E045's numbers).
+// OFFROAD_TRIAL=<hex> runs a Time Trial on that track: cleared records, the computer trucks
+// parked as the race loads (printed). Give it a coin and nitro as usual.
 // OFFROAD_FG=1 writes only the CPU-drawn foreground layer (trucks and text) in the pictures.
 #include <array>
 #include <algorithm>
@@ -189,6 +192,11 @@ int main(int argc, char** argv) {
             m.set_runtime(n, rt[n].get());
         }
     }
+    const bool trial = std::getenv("OFFROAD_TRIAL") != nullptr;
+    if (trial) std::printf("trial: %s\n", m.begin_trial(int(std::strtol(std::getenv("OFFROAD_TRIAL"), nullptr, 16))) ? "begun" : "not known");
+    bool parked = false;
+    if (const char* fr = std::getenv("OFFROAD_FIRST_RACE"))
+        std::printf("first race %s: %s\n", fr, m.set_first_race(int(std::strtol(fr, nullptr, 16))) ? "set" : "not known for this version");
     // OFFROAD_WATCH=e03e,e041,...: print each change of these master RAM bytes.
     std::vector<int> watch;
     if (const char* w = std::getenv("OFFROAD_WATCH")) {
@@ -231,8 +239,10 @@ int main(int argc, char** argv) {
         std::string list = p;
         for (std::size_t pos = 0; pos < list.size();) {
             const std::size_t end = std::min(list.find(',', pos), list.size());
-            Poke k{};
-            if (std::sscanf(list.substr(pos, end - pos).c_str(), "%d:%x=%x", &k.frame, &k.addr, &k.value) == 3) pokes.push_back(k);
+            int frame = 0;
+            unsigned addr = 0, value = 0;
+            if (std::sscanf(list.substr(pos, end - pos).c_str(), "%d:%x=%x", &frame, &addr, &value) == 3)
+                pokes.push_back(Poke{frame, int(addr), int(value)});
             pos = end + 1;
         }
     }
@@ -271,6 +281,10 @@ int main(int argc, char** argv) {
             m.io_trace = nullptr;
         }
         m.run_frame(in);
+        if (trial && !parked && m.park_computer_trucks()) {
+            parked = true;
+            std::printf("frame %5d  computer trucks parked\n", f);
+        }
         if (tile_dump && m.frame().has_spans)
             tile_dump->dump(m.frame().pens.data(), m.frame().palette.data(), *m.frame().tiles, m.frame().spans);
         m.drain_audio(audio);

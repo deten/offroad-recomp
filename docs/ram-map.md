@@ -37,6 +37,8 @@ E045's layouts are numbered as the SNES version numbers its first eight: 0 Blast
 
 The order of races is a list of these bytes at 54CA in the fixed ROM, 32 races long, ending with FF and a jump back to its start: 04 0E 0A 01 06 02 09 00 0A 01 08 0D 09 00 05 0B 08 0D 03 07 05 0B 0F 0C 03 07 04 0E 0F 0C 06 02. Each of the 16 values is in it. As a race loads, the routine at 5311 takes the entry E6E3 points to (an entry with bit 7 set is a jump, its next two bytes the new address) and the race runs it. The demo races walk the same list.
 
+Time Trial uses the list's first entry instead: it is data, read through the bank at 2000–9FFF while bank 0 is selected, so changing the byte at 54CA in the port's copy of the ROM picks the first race of the next game without touching any code (recompiled code is unaffected). The port puts the byte back after the trial.
+
 Pointing E6E3 at another entry between races picks the next race's track: set to 54DD (07) on the continue screen, the next race ran on Wipeout, named on screen. The first race of a game can't be picked that way: the routines at 0317 and 5510 put 54CA back in E6E3 in the same frame the list is read. A Time Trial would change those two `LD HL,54CA` instructions to point at a few bytes of RAM holding the chosen track, then FF and 54CA. E9E9–EF47 stayed 0 throughout a game and 45,000 frames of attract mode, so it is a candidate for those bytes.
 
 ## Menu cursor
@@ -90,13 +92,24 @@ Four records of 0x100 bytes from E100: red (player 1), yellow (player 2), blue (
 | +8F | Running order, 0 = leading | Always a permutation of 0–3 across the four trucks; ends matching +74 − 1 |
 | +AF | Frames in contact with a wall (0 when clear) | The game's collision code counts it up while a truck rubs a wall and frees the truck at 16 (B74F–B771); it starts within 2 frames of the wall sound (0x21) 207 times out of 234 |
 | +09 | Truck number, 0–3 | Constant |
-| +0E–0F | The truck's routine, called once per update by the race loop (50C6–50FB) | 521D for every truck in a race. Pointing the three computer trucks' routines at a RET (0328) froze them: the race went on with the player alone, but one frozen truck stayed drawn |
+| +0E–0F | The truck's routine, called once per update by the race loop (50C6–50FB) | 515F as the race loads (it places the truck on the grid), then 521D for every truck in a race. Pointing the three computer trucks' routines at a RET (0328) froze them: the race went on with the player alone, but one frozen truck stayed drawn |
 | +14–15, +16–17, +18–19 | Position: X, Y and height, in 1/32 pixel (height signed) | Updated every other frame. On screen, x ≈ X + 0.286 Y + 0.15 height − 68.8 and y ≈ 245 − 0.663 Y − 0.767 height (all in pixels): a least-squares fit to 365 trucks found in the foreground layer over a race, median error 2.4 pixels across and 1 down |
 | +1A–1B | Facing (+1B: 0–255 for a full turn) | Follows the direction of travel except in slides (agreement 0.91) |
 | +39 | Direction of travel, 0–255 for a full turn, 0 along +X | Agrees with the change in position at 0.98 over 1,893 samples |
 | +7B, +7C, +7D | Birth month (1–12), day and year (two digits, 0–99) from the entry screens; the record lookup takes month 0 as skipped | Set as each is picked; the year screen's cursor starts on 57 |
 | +94–95 | The winner's time in clock ticks, set for every truck as the race ends | Same as E684 |
 | +34–35 | Vertical speed (16-bit signed, negative while falling) | Copied into the physics workspace at E6A8 while the truck is worked on; the game sends its landing thud (sound 0x20) when this is below −64 and the truck hits the ground (code at B881–B893). The port's landing event uses the same threshold: 8 landings in the test race, each on a 0x20 thud |
+
+## Time Trial
+
+How the port races one truck alone (rev 4), from a reset with the battery RAM cleared, a coin at frame 600 and nitro at 700 to join; the entry screens time out and the race loads about 2,650 frames in:
+
+| What | How | How it was confirmed |
+|---|---|---|
+| The track | The race order's first entry (54CA) changed to the chosen track, as above | E045 took the chosen value as the race loaded, for Wipeout and Fandango, and the track drawn was that one |
+| A stock truck | The battery RAM cleared for the trial, so no player record is found and the player starts as a new one; the real records are set aside and put back afterwards, and nothing is saved meanwhile | A unit test fills the records with a pattern, runs a trial and finds them unchanged after |
+| The computer trucks | As the race loads, each truck's routine (+0E) is first 515F, which places it on the grid, then 521D for the race. Pointing the three computer trucks' routine at the RET at 0328 while it is still 515F means they are never placed or drawn; their X and Y are set to 7F00, far off any track, so nothing touches them | Frames over a whole race show only the red truck; frozen at 521D instead, a truck was placed and drawn on the grid as it stood |
+| The finish | E684 (the winner's time), cleared on the start line, is written as the winner crosses the line for the fourth time; alone, that is the player | With Ironman left racing and the others parked, E684 took 3,028 ticks as he finished, the same frame his laps (+86) reached 4, two frames before the places were set |
 
 ## Truck against truck
 
@@ -134,5 +147,4 @@ Rev 3 and the Track-Pak load and run with the machine differences MAME lists, bu
 - Upgrade levels bought in the Speed Shop (tyres, shocks, acceleration, top speed).
 - Each truck's own finishing time: the race ends when the winner finishes, so the others may not have one. Lap times can be read off the race clock (E515) as each truck's laps (+86) step.
 - The track records and players' best and average times the results screen shows ("Record (XXX): 99.99", "Avg", "Best"). E984–E994 held BCD 99 99 … through a race, the default record for each track.
-- Whether a frozen computer truck can be moved off the track, or kept from being drawn.
 - The Track-Pak and rev 3 sets, once those romsets are supported.

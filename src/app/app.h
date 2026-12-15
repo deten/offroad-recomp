@@ -20,6 +20,7 @@
 #include "core/sim_clock.h"
 #include "input/input.h"
 #include "machine/machine.h"
+#include "core/best_times.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/snes/snes_ram.h"
 #include "core/mods.h"
@@ -104,7 +105,7 @@ private:
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
@@ -114,7 +115,8 @@ private:
                       GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles, ShaderFolder, ShaderPreset, ToRa, RaEnable, RaUser, RaPassword, RaSignIn, RaSignOut,
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
                       ToMods, Mod, OpenModsFolder, AddMods, AddModSource, RescanSources,
-                      BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds, Back };
+                      BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds,
+                      TrialTrack, TrialDirection, TrialStart, ToBestTimes, TrialAgain, TrialNewTrack, TrialQuit, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -134,14 +136,44 @@ private:
     bool launch_screen() const;     // attract mode, no menu, offline
     bool launch_visible() const;    // ... and not resting: the menu is shown
     bool board() const;             // the main menu or a page it opened is on screen
+    enum class Launch { Play, TimeTrial, Online, HowTo, Options, Mods, Switch, Exit };
+    std::vector<Launch> launch_ids() const;  // the main menu's lines, in order
     void launch_press(int i);
     std::vector<MenuLine> launch_lines() const;
+
+    // Time Trial (arcade, rev 4): a new game's first race on a chosen track, the player alone
+    // in a new player's stock truck, timed by the game's own race clock. Starting runs the
+    // game unseen from a reset (a coin, joining, the entry screens left to time out) until the
+    // race loads, parks the computer trucks and keeps a state of the start line for Race
+    // Again. The game's own player and track records are set aside meanwhile. The finish
+    // opens the results; the five best times on each track go in best-times.txt.
+    enum class TrialStage { Off, Loading, Racing, Done };
+    TrialStage trial_ = TrialStage::Off;
+    int trial_layout_ = 4;  // the Time Trial page's choice: Fandango
+    bool trial_reverse_ = false;
+    int trial_frames_ = 0;   // frames run while loading
+    int trial_ticks_ = 0;    // the finished run's time
+    int trial_place_ = -1;   // its place among the best times; -1 when not among them
+    std::vector<std::uint8_t> trial_start_;
+    BestTimes best_times_;
+    int trial_track() const { return trial_layout_ + (trial_reverse_ ? 8 : 0); }
+    std::string trial_track_name(int track) const;
+    bool trial_available() const;
+    std::filesystem::path best_times_path() const { return arcade_dir_ / "best-times.txt"; }
+    void start_trial();
+    void restart_trial();
+    void end_trial(Page then);
+    void drop_trial();  // before the version, the romset or the mods change, or going online
+    void trial_loading();
+    void trial_check_finish();
     BoardView board_view(const std::vector<std::pair<Item, MenuLine>>& items) const;
     std::string item_help(Item it, int mod_index) const;
     float item_level(Item it) const;
     void handle_mouse(const SDL_Event& e);
 
 
+    // OFFROAD_TRIAL_RIVAL=1: Time Trial leaves Ironman's truck racing, so a scripted check
+    // reaches the finish and the results without anyone driving.
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
     // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),
     // rewind=N (held for N displayed frames), click=X/Y (render pixels), size=WxH (window size),

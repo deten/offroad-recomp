@@ -299,6 +299,7 @@ bool App::load_romset_from(const std::filesystem::path& p) {
     if (rep.ok() || !arcade_) report_ = rep;
     if (!rep.ok()) return false;
 
+    drop_trial();
     const bool playing = machine_ && machine_ == arcade_.get();
     if (arcade_) arcade_->save_nvram(arcade_dir_);
     stop_recompile();
@@ -408,6 +409,7 @@ bool App::attract_mode() const {
 }
 
 double App::effective_speed() const {
+    if (trial_ != TrialStage::Off) return 100.0;  // times are only fair at the game's own speed
     const double s = settings_.speed_percent;
     // 60 Hz Lock runs the playing machine at 60 frames a second, whatever its own rate.
     if (s > 60.0 && s < 100.0 && machine_) return 60.0 / machine_->frame_rate_hz() * 100.0;
@@ -417,6 +419,7 @@ double App::effective_speed() const {
 void App::set_edition(Edition e) {
     Machine* next = e == Edition::Snes ? static_cast<Machine*>(snes_.get()) : arcade_.get();
     if (!next) return;
+    if (machine_ != next) drop_trial();
     if (machine_ && machine_ != next) machine_->save_nvram(game_dir_);
     const bool changed = machine_ != next;
     edition_ = e;
@@ -683,16 +686,18 @@ void App::handle(Action a) {
             else if (!machine_) open_romset_dialog();
             break;
         case Action::Menu:
-            if (page_ != Page::Closed) close_menu();
+            if (trial_ == TrialStage::Loading) break;
+            if (page_ == Page::TrialDone) menu_back();  // the finished race doesn't go on
+            else if (page_ != Page::Closed) close_menu();
             else if (show_pads_) show_pads_ = false;
-            else if (launch_visible()) title_hover_ = 6;  // the main menu has no pause: on to Exit
+            else if (launch_visible()) title_hover_ = int(launch_ids().size()) - 1;  // the main menu has no pause: on to Exit
             else if (machine_) open_menu(Page::Pause);
             else running_ = false;  // nothing to pause on the romset screen
             break;
         case Action::Back:
             if (page_ != Page::Closed) menu_back();
             else if (show_pads_) show_pads_ = false;
-            else if (launch_visible()) title_hover_ = 6;
+            else if (launch_visible()) title_hover_ = int(launch_ids().size()) - 1;
             break;
         case Action::Up:
             if (page_ != Page::Closed) menu_move(-1);
@@ -700,7 +705,7 @@ void App::handle(Action a) {
             break;
         case Action::Down:
             if (page_ != Page::Closed) menu_move(1);
-            else if (launch_visible()) title_hover_ = std::min(6, title_hover_ + 1);
+            else if (launch_visible()) title_hover_ = std::min(int(launch_ids().size()) - 1, title_hover_ + 1);
             break;
         case Action::Left: if (page_ != Page::Closed) menu_activate(-1); break;
         case Action::Right: if (page_ != Page::Closed) menu_activate(1); break;
@@ -742,7 +747,60 @@ void App::close_menu() {
 
 std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
     std::vector<std::pair<Item, MenuLine>> v;
-    if (page_ == Page::Pause) {
+    if (page_ == Page::Pause && trial_ != TrialStage::Off) {
+        v.push_back({Item::Resume, {"Resume"}});
+        v.push_back({Item::TrialAgain, {"Restart Run"}});
+        v.push_back({Item::Options, {"Options"}});
+        v.push_back({Item::ToHowTo, {"How to Play"}});
+        v.push_back({Item::TrialNewTrack, {"Choose Another Track"}});
+        v.push_back({Item::TrialQuit, {"End Time Trial"}});
+        v.push_back({Item::Exit, {"Exit Game"}});
+    } else if (page_ == Page::TimeTrial) {
+        const auto& times = best_times_.list(trial_track());
+        auto note = [&](const std::string& text) {
+            MenuLine l{text};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        };
+        v.push_back({Item::TrialTrack, {"Track", leland::layout_name(trial_layout_), true}});
+        v.push_back({Item::TrialDirection, {"Direction", trial_reverse_ ? "Reverse" : "Forward", true}});
+        v.push_back({Item::TrialStart, {"Start"}});
+        v.push_back({Item::ToBestTimes, {"Best Times"}});
+        v.push_back({Item::Back, {"Back"}});
+        if (times.empty()) {
+            note("No times on " + trial_track_name(trial_track()) + " yet.");
+            note("Four laps alone in a new player's stock truck, so times can be compared.");
+        } else {
+            note("Best on " + trial_track_name(trial_track()) + ":");
+            for (std::size_t i = 0; i < times.size(); ++i)
+                note(std::to_string(i + 1) + ".  " + leland::race_time_text(times[i].ticks) + "   " + times[i].date);
+        }
+    } else if (page_ == Page::TrialDone) {
+        auto info = [&](const std::string& label, const std::string& value) {
+            MenuLine l{label, value};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        };
+        const auto& times = best_times_.list(trial_track());
+        info(trial_track_name(trial_track()), leland::race_time_text(trial_ticks_));
+        if (trial_place_ == 0) info("A new best time!", "");
+        else if (!times.empty()) info("Best", leland::race_time_text(times.front().ticks));
+        if (trial_place_ > 0) info("Among your best times:", std::to_string(trial_place_ + 1) + " of " + std::to_string(times.size()));
+        v.push_back({Item::TrialAgain, {"Race Again"}});
+        v.push_back({Item::TrialNewTrack, {"Choose Another Track"}});
+        v.push_back({Item::TrialQuit, {"Main Menu"}});
+    } else if (page_ == Page::BestTimes) {
+        for (int layout = 0; layout < leland::kLayoutCount; ++layout) {
+            auto best = [&](int track) {
+                const auto& t = best_times_.list(track);
+                return t.empty() ? std::string("--:--.--") : leland::race_time_text(t.front().ticks);
+            };
+            MenuLine l{leland::layout_name(layout), best(layout) + "   R " + best(layout + 8)};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        }
+        v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::Pause) {
         v.push_back({Item::Resume, {"Resume"}});
         v.push_back({Item::SaveState, {"Save State", "Slot " + std::to_string(slot_), true}});
         const bool have = std::filesystem::exists(slot_path(slot_));
@@ -1062,6 +1120,15 @@ void App::menu_back() {
         close_menu();
         return;
     }
+    if (page_ == Page::TrialDone) {
+        end_trial(Page::TimeTrial);
+        return;
+    }
+    if (page_ == Page::BestTimes) {
+        page_ = Page::TimeTrial;
+        menu_sel_ = 3;  // Best Times
+        return;
+    }
     if (page_ == Page::AddMods) {
         page_ = Page::Mods;
         menu_sel_ = 0;
@@ -1073,7 +1140,9 @@ void App::menu_back() {
     if (page_ == Page::HowTo && howto_from_ != Page::Options) {
         if (howto_from_ == Page::Pause) {
             page_ = Page::Pause;
-            menu_sel_ = 4;  // back on "How to Play"
+            const auto items = menu_items();  // back on "How to Play"
+            for (std::size_t i = 0; i < items.size(); ++i)
+                if (items[i].first == Item::ToHowTo) menu_sel_ = int(i);
         } else {
             close_menu();  // opened from the title screen
         }
@@ -1109,6 +1178,20 @@ void App::menu_activate(int dir) {
     auto cycle = [&](int v, int n) { return ((v + step) % n + n) % n; };
     switch (item) {
         case Item::Resume: if (dir == 0) close_menu(); return;
+        case Item::TrialTrack:
+            trial_layout_ = (trial_layout_ + (dir < 0 ? -1 : 1) + leland::kLayoutCount) % leland::kLayoutCount;
+            return;
+        case Item::TrialDirection: trial_reverse_ = !trial_reverse_; return;
+        case Item::TrialStart: if (dir == 0) start_trial(); return;
+        case Item::ToBestTimes:
+            if (dir == 0) {
+                page_ = Page::BestTimes;
+                menu_sel_ = int(menu_items().size()) - 1;
+            }
+            return;
+        case Item::TrialAgain: if (dir == 0) restart_trial(); return;
+        case Item::TrialNewTrack: if (dir == 0) end_trial(Page::TimeTrial); return;
+        case Item::TrialQuit: if (dir == 0) end_trial(Page::Closed); return;
         case Item::SaveState:
             if (dir == 0) save_slot(slot_); else slot_ = cycle(slot_ - 1, 4) + 1;
             return;
@@ -1483,7 +1566,8 @@ void App::watch_game() {
     events_.clear();
     watcher_.update(arcade->master_ram(), events_);
     for (const auto& e : events_) on_game_event(e);
-    ach_.presence(leland::presence_text(watcher_.view()));
+    if (trial_ != TrialStage::Off) ach_.presence("Time Trial on " + trial_track_name(trial_track()));
+    else ach_.presence(leland::presence_text(watcher_.view()));
 }
 
 // Up and Down on the arcade's menus, which the game itself steers only left and right: a
@@ -1599,6 +1683,7 @@ std::uint32_t App::net_game_id() const {
 
 // Hosts (port 0: the saved one) or joins the saved address.
 void App::net_start(bool host, int port) {
+    drop_trial();
     if (net_ || !machine_) return;
     if (!host && settings_.net_address.empty()) {
         show_toast("Type the host's address first");
@@ -1874,6 +1959,7 @@ void App::on_game_event(const GameEvent& e) {
             break;
         }
         case K::RaceResult: {
+            if (trial_ != TrialStage::Off) break;  // alone on the track: no race to win
             const std::string pre = snes ? "snes_" : "";
             const int humans = snes ? snes_watcher_.view().humans() : watcher_.view().humans();
             const int used = snes ? snes_watcher_.nitros_used(e.truck) : watcher_.nitros_used(e.truck);
@@ -2059,37 +2145,56 @@ bool App::board() const {
     return page_ == Page::Closed ? !net_ : options_from_title_;
 }
 
+std::vector<App::Launch> App::launch_ids() const {
+    std::vector<Launch> v{Launch::Play};
+    if (edition_ == Edition::Arcade) v.push_back(Launch::TimeTrial);
+    for (Launch l : {Launch::Online, Launch::HowTo, Launch::Options, Launch::Mods, Launch::Switch, Launch::Exit}) v.push_back(l);
+    return v;
+}
+
 void App::launch_press(int i) {
-    switch (i) {
-        case 0:  // a coin for player 1, as the coin button gives (the SNES takes it as Start)
+    const auto ids = launch_ids();
+    if (i < 0 || i >= int(ids.size())) return;
+    switch (ids[std::size_t(i)]) {
+        case Launch::Play:  // a coin for player 1, as the coin button gives (the SNES takes it as Start)
             play_frames_ = 1980;
             SDL_Log("Play chosen on the launch screen");
             break;
-        case 1:
+        case Launch::TimeTrial:
+            if (!trial_available()) {
+                show_toast(romset_.version == GameVersion::Rev4 ? "Time Trial isn't available online"
+                                                                : "Time Trial needs the rev 4 romset (offroad.zip) for now");
+                break;
+            }
+            best_times_.load(best_times_path());
+            open_menu(Page::TimeTrial, true);
+            launch_page_ = Page::TimeTrial;
+            menu_sel_ = 2;  // Start
+            break;
+        case Launch::Online:
             open_menu(Page::Online, true);
             launch_page_ = Page::Online;
             menu_sel_ = -1;
             menu_move(1);  // past the lines to read
             break;
-        case 2:
+        case Launch::HowTo:
             open_menu(Page::HowTo, true);
             howto_from_ = Page::Closed;
             menu_sel_ = int(menu_items().size()) - 1;
             break;
-        case 3: open_menu(Page::Options, true); break;
-        case 4:
+        case Launch::Options: open_menu(Page::Options, true); break;
+        case Launch::Mods:
             rescan_mods();  // pick up folders added since
             open_menu(Page::Mods, true);
             launch_page_ = Page::Mods;
             menu_sel_ = -1;
             menu_move(1);
             break;
-        case 5:
+        case Launch::Switch:
             toggle_edition();
             title_hover_ = 0;  // Play, in the other version too
             break;
-        case 6: running_ = false; break;
-        default: break;
+        case Launch::Exit: running_ = false; break;
     }
 }
 
@@ -2103,17 +2208,148 @@ std::vector<MenuLine> App::launch_lines() const {
         return l;
     };
     const bool other = snes ? arcade_ != nullptr : snes_ != nullptr;
-    return {
-        line(">", "Play", snes ? "Start the 1990 home version: one or two players" : "Insert a coin and race: up to three players"),
-        line("@", "Online Play", "Race a friend over the internet or a home network"),
-        line("?", "How to Play", "The controls for this version, on the keyboard and a controller"),
-        line("=", "Options", "Display, sound, controls, players and gameplay"),
-        line("+", "Mods", "Switch mods on and off, or add new ones"),
-        line("~", other ? (snes ? "Switch to Arcade" : "Switch to SNES") : (snes ? "Add Arcade Version" : "Add SNES Version"),
-             other ? (snes ? "The 1989 arcade game: same settings, same controls" : "The 1990 home version: same settings, same controls")
-                   : (snes ? "Choose your arcade romset (offroad.zip) to add it" : "Choose your Super Off Road (USA) dump to add it")),
-        line("x", "Exit", "Close Super Off Road"),
-    };
+    std::vector<MenuLine> v;
+    for (const Launch id : launch_ids()) switch (id) {
+        case Launch::Play:
+            v.push_back(line(">", "Play", snes ? "Start the 1990 home version: one or two players" : "Insert a coin and race: up to three players"));
+            break;
+        case Launch::TimeTrial:
+            v.push_back(line("%", "Time Trial", "Race alone against the clock in a stock truck, on the track you choose"));
+            break;
+        case Launch::Online: v.push_back(line("@", "Online Play", "Race a friend over the internet or a home network")); break;
+        case Launch::HowTo: v.push_back(line("?", "How to Play", "The controls for this version, on the keyboard and a controller")); break;
+        case Launch::Options: v.push_back(line("=", "Options", "Display, sound, controls, players and gameplay")); break;
+        case Launch::Mods: v.push_back(line("+", "Mods", "Switch mods on and off, or add new ones")); break;
+        case Launch::Switch:
+            v.push_back(line("~", other ? (snes ? "Switch to Arcade" : "Switch to SNES") : (snes ? "Add Arcade Version" : "Add SNES Version"),
+                             other ? (snes ? "The 1989 arcade game: same settings, same controls" : "The 1990 home version: same settings, same controls")
+                                   : (snes ? "Choose your arcade romset (offroad.zip) to add it" : "Choose your Super Off Road (USA) dump to add it")));
+            break;
+        case Launch::Exit: v.push_back(line("x", "Exit", "Close Super Off Road")); break;
+    }
+    return v;
+}
+
+// --- Time Trial ---------------------------------------------------------------------------
+
+bool App::trial_available() const {
+    return arcade_playing() && romset_.version == GameVersion::Rev4 && !net_;
+}
+
+std::string App::trial_track_name(int track) const {
+    const char* name = leland::layout_name(track & 7);
+    return std::string(name ? name : "?") + (track & 8 ? " (reverse)" : "");
+}
+
+void App::start_trial() {
+    if (!trial_available()) return;
+    offroad_->save_nvram(arcade_dir_);  // the records on disk are up to date before they're set aside
+    if (!offroad_->begin_trial(trial_track())) {
+        show_toast("Time Trial couldn't start");
+        return;
+    }
+    offroad_->reset();
+    trial_ = TrialStage::Loading;
+    trial_frames_ = 0;
+    play_frames_ = coin_frames_ = nitro_frames_ = 0;
+    rewind_.clear();
+    close_menu();
+    SDL_Log("Time Trial: %s", trial_track_name(trial_track()).c_str());
+}
+
+// The game from a reset to the start line, unseen and unheard: the boot, a coin at frame
+// 600, joining at 700, the entry screens left to time out, then the race loading (about
+// 2,650 frames in all). Run in batches, a fraction of a second each.
+void App::trial_loading() {
+    for (int k = 0; k < 500 && trial_ == TrialStage::Loading; ++k, ++trial_frames_) {
+        MachineInputs in;
+        if (trial_frames_ >= 600 && trial_frames_ < 606) in.coin[0] = true;
+        if (trial_frames_ >= 700 && trial_frames_ < 706) in.player[0].nitro = true;
+        offroad_->run_frame(in);
+        if (offroad_->park_computer_trucks(env_set("OFFROAD_TRIAL_RIVAL"))) {
+            offroad_->poke_master(0xe000 + leland::ram::kWinnerTime, 0);  // a demo race's winner may be there
+            offroad_->poke_master(0xe000 + leland::ram::kWinnerTime + 1, 0);
+            offroad_->save_state(trial_start_);
+            trial_ = TrialStage::Racing;
+            resync_watchers();
+            clock_.reset();
+            presenter_->submit(offroad_->frame());
+            SDL_Log("Time Trial: on the start line after %d frames", trial_frames_);
+        } else if (trial_frames_ > 6000) {
+            SDL_Log("Time Trial: the race didn't load");
+            show_toast("Time Trial couldn't start");
+            end_trial(Page::Closed);
+        }
+    }
+    audio_buf_.clear();
+    offroad_->drain_audio(audio_buf_);
+    audio_buf_.clear();
+}
+
+void App::trial_check_finish() {
+    // The game writes the winner's time as the winner crosses the line for the last time
+    // (cleared on the start line): alone on the track, the winner is the player.
+    const std::uint8_t* r = offroad_->master_ram();
+    const int ticks = r[leland::ram::kWinnerTime] | (r[leland::ram::kWinnerTime + 1] << 8);
+    if (ticks == 0) return;
+    trial_ticks_ = ticks;
+    trial_ = TrialStage::Done;
+    trial_place_ = best_times_.add(trial_track(), ticks, today_date());
+    if (trial_place_ >= 0 && !best_times_.save(best_times_path())) show_toast("Couldn't save the best times");
+    SDL_Log("Time Trial: %s in %s (%d ticks)%s", trial_track_name(trial_track()).c_str(),
+            leland::race_time_text(ticks).c_str(), ticks, trial_place_ == 0 ? ", a new best" : "");
+    open_menu(Page::TrialDone);
+    const auto items = menu_items();
+    for (std::size_t i = 0; i < items.size(); ++i)
+        if (items[i].first == Item::TrialAgain) menu_sel_ = int(i);
+}
+
+void App::restart_trial() {
+    if (trial_ == TrialStage::Off || trial_start_.empty()) return;
+    machine_->load_state(trial_start_.data(), trial_start_.size());
+    trial_ = TrialStage::Racing;
+    rewind_.clear();
+    resync_watchers();
+    close_menu();
+}
+
+void App::drop_trial() {
+    if (trial_ == TrialStage::Off) return;
+    trial_ = TrialStage::Off;
+    trial_start_.clear();
+    rewind_.clear();
+    if (offroad_) {
+        offroad_->end_trial();
+        offroad_->reset();
+    }
+    resync_watchers();
+}
+
+// Back to the game as it was: the records put back, a fresh boot into attract mode.
+void App::end_trial(Page then) {
+    trial_ = TrialStage::Off;
+    trial_start_.clear();
+    rewind_.clear();
+    if (offroad_) {
+        offroad_->end_trial();
+        offroad_->reset();
+        MachineInputs none;
+        for (int k = 0; k < 30; ++k) offroad_->run_frame(none);  // into attract mode, for the main menu
+        audio_buf_.clear();
+        offroad_->drain_audio(audio_buf_);
+        audio_buf_.clear();
+        presenter_->submit(offroad_->frame());
+    }
+    resync_watchers();
+    if (then == Page::Closed) {
+        close_menu();
+    } else {
+        open_menu(then, true);
+        launch_page_ = then;
+        const auto items = menu_items();
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (items[i].first == Item::TrialStart) menu_sel_ = int(i);
+    }
 }
 
 std::string App::item_help(Item it, int mod_index) const {
@@ -2193,6 +2429,13 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::BindLeft: case Item::BindRight: case Item::BindGas: case Item::BindNitro: case Item::BindCoin:
         case Item::BindRewind: case Item::BindView: return "Choose, then press the new key or button";
         case Item::ResetBinds: return "Put every key or button back as it was";
+        case Item::TrialTrack: return "The eight tracks of the arcade game";
+        case Item::TrialDirection: return "Reverse runs the track the other way round";
+        case Item::TrialStart: return "Four laps alone in a stock truck: the clock starts at the green light";
+        case Item::ToBestTimes: return "Your best time on every track, each way";
+        case Item::TrialAgain: return "The same track again, from the start line";
+        case Item::TrialNewTrack: return "Back to the Time Trial page";
+        case Item::TrialQuit: return "Back to the main menu";
         case Item::Back: return "Back to the page before";
         default: return {};
     }
@@ -2226,7 +2469,7 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
     } else {
         static const char* names[] = {"", "Paused", "Options", "Display", "Sound", "Controls", "Players", "Gameplay",
                                       "How to Play", "Keyboard Keys", "Controller Buttons", "Online Play", "Mods",
-                                      "RetroAchievements", "Add Mods"};
+                                      "RetroAchievements", "Add Mods", "Time Trial", "Time Trial", "Best Times"};
         v.crumb = names[int(page_)];
         int mod_index = 0;
         for (const auto& [it, line] : items) {
@@ -2406,9 +2649,14 @@ void App::tick() {
         steps = clock_.advance(std::int64_t(now - last_ns_));
     }
     last_ns_ = now;
+    if (trial_ == TrialStage::Loading) {
+        trial_loading();
+        steps = 0;
+    }
     // Rewind: while held, each game step goes back one snapshot (two frames), so time
     // runs backwards at twice the speed it was played. No sound while rewinding.
-    const bool rewinding = steps > 0 && settings_.rewind && !net_ && !board() && (input_.rewind_held() || rewind_ticks_ > 0);
+    const bool rewinding = steps > 0 && settings_.rewind && !net_ && !board() && trial_ == TrialStage::Off &&
+                           (input_.rewind_held() || rewind_ticks_ > 0);
     if (rewind_ticks_ > 0) --rewind_ticks_;
     if (rewinding) {
         for (int i = 0; i < steps; ++i)
@@ -2434,6 +2682,10 @@ void App::tick() {
             MachineInputs quiet;
             if (page_ == Page::Closed) std::copy(std::begin(in.coin), std::end(in.coin), std::begin(quiet.coin));
             in = quiet;
+        }
+        if (trial_ != TrialStage::Off) {  // alone: no coins, no other players
+            std::fill(std::begin(in.coin), std::end(in.coin), false);
+            in.player[1] = in.player[2] = PlayerInput{};
         }
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         if (play_frames_ > 0) {
@@ -2471,6 +2723,13 @@ void App::tick() {
         }
         if (dumper_ && machine_->frame().pixel_tiles) dumper_->dump_pixels(*machine_->frame().pixel_tiles);
         watch_game();
+        if (trial_ == TrialStage::Racing) {
+            trial_check_finish();
+            if (trial_ == TrialStage::Done) {
+                presenter_->submit(machine_->frame());
+                break;
+            }
+        }
         // Up and Down on the game's own menus: the game moves its cursor one place at a
         // time, so the walk to the place above or below would show the cursor sliding along
         // the row. Run the rest of the walk now, so the cursor lands in the next picture as
@@ -2491,7 +2750,7 @@ void App::tick() {
             machine_->drain_audio(audio_buf_);
             audio_buf_.clear();
         }
-        if (settings_.rewind && (machine_->frame_number() & 1) == 0) {
+        if (settings_.rewind && trial_ == TrialStage::Off && (machine_->frame_number() & 1) == 0) {
             machine_->save_state(state_buf_);
             rewind_.push(state_buf_);
         }
@@ -2578,7 +2837,7 @@ void App::render() {
     SDL_RenderClear(renderer_);
     const bool on_board = board();
 
-    if (machine_) {
+    if (machine_ && trial_ != TrialStage::Loading) {
         PresentSettings active = settings_.original_view ? PresentSettings::original() : settings_.enhanced;
         active.colour_filter = settings_.colour_filter;
         active.hd_tiles = !settings_.original_view && !hd_loaded_.empty();
@@ -2660,7 +2919,7 @@ void App::render() {
         for (auto& it : menu_items()) lines.push_back(it.second);
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
                                        "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS",
-                                       "RETROACHIEVEMENTS", "ADD MODS"};
+                                       "RETROACHIEVEMENTS", "ADD MODS", "TIME TRIAL", "TIME TRIAL", "BEST TIMES"};
         const auto b = input_.button_names();
         std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)
@@ -2679,6 +2938,18 @@ void App::render() {
     } else {
         menu_rects_.clear();
         title_rects_.clear();
+    }
+    if (trial_ == TrialStage::Loading) {  // the board, with the TV dark until the start line
+        overlay_->board_back(false);
+        BoardView v;
+        v.crumb = "Time Trial";
+        v.version = "ARCADE";
+        MenuLine note{"Taking a stock truck to the start line of " + trial_track_name(trial_track()) + "..."};
+        note.info = true;
+        v.lines.push_back(note);
+        v.help = trial_track_name(trial_track());
+        v.corner = std::string("v") + OFFROAD_VERSION;
+        overlay_->board(v);
     }
     overlay_->toast(toast_, double(SDL_GetTicksNS() - toast_ns_) / 1e9);
     if (!ui_shot_.empty()) ui_script_shot();
