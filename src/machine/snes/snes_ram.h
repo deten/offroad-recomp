@@ -25,6 +25,13 @@ constexpr int kMoneyStride = 6;   // (a prize is added into a digit and carried 
 constexpr int kNitro = 0x061b;    // per driver: nitros, two BCD digits (99 each in the demo)
 constexpr int kOrder = 0x062f;    // the four drivers in running order, leader first
 constexpr int kLapsPerRace = 4;
+// Time Trial.
+constexpr int kRaceTable = 0x8216;  // in bank $00: 64 races, each the layout, plus bit 7 for reverse
+constexpr int kX = 0x04e9, kY = 0x04f1;  // per driver, 16 bits: position on the track
+constexpr int kSpeed = 0x0501;       // per driver, 16 bits
+constexpr int kClock = 0x06c3;       // the race clock: three BCD bytes, low first, in tenths of a
+                                     // second with two more digits (0684.96 is 68.496 s); it stops
+                                     // when the winner finishes
 // The finished race's prize is in the money two frames after the race ends: the results
 // are read this many frames after it.
 constexpr int kResultDelay = 30;
@@ -70,6 +77,11 @@ private:
     int result_in_ = 0;  // frames until the last race's results are reported; 0 when none
     int finish_place_[ram::kDrivers] = {};  // 1-4 for players' drivers, 0 for the others
 };
+
+// The race clock in thousandths of a second.
+int race_time_ms(const std::uint8_t* wram);
+// "1:08.49": minutes, seconds and hundredths.
+std::string race_time_text(int ms);
 
 // One line for rich presence, e.g. "Fandango, lap 2 of 4, 1st place".
 std::string presence_text(const RaceView& v);

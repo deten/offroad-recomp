@@ -10,6 +10,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1957,6 +1958,34 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
     if (trace_from >= 0 && !shots.empty()) trace.open(shots / "trace.bin", std::ios::binary | std::ios::trunc);
     // OFFROAD_SNES_RECORD=1: record each pixel's tile, as for HD packs (the pictures must not change).
     if (std::getenv("OFFROAD_SNES_RECORD")) m.record_tiles(true);
+    // OFFROAD_SNES_WATCH=addr,addr:from:to prints each write to those WRAM bytes in frames
+    // from..to, with the instruction that made it (bank:address).
+    // OFFROAD_SNES_PCS=from:to prints how often each instruction ran in those frames.
+    struct Research {
+        std::uint32_t pc = 0;
+        int frame = 0, from = 0, to = -1, pcs_from = 0, pcs_to = -1;
+        std::set<std::uint32_t> watch;
+        std::map<std::uint32_t, long> runs;
+    };
+    static Research rs;
+    if (const char* w = std::getenv("OFFROAD_SNES_WATCH")) {
+        std::string s = w;
+        const auto colon = s.find(':');
+        if (colon != std::string::npos) std::sscanf(s.c_str() + colon + 1, "%d:%d", &rs.from, &rs.to);
+        std::stringstream list(s.substr(0, colon));
+        for (std::string a; std::getline(list, a, ',');) rs.watch.insert(std::uint32_t(std::strtoul(a.c_str(), nullptr, 16)));
+    }
+    if (const char* p = std::getenv("OFFROAD_SNES_PCS")) std::sscanf(p, "%d:%d", &rs.pcs_from, &rs.pcs_to);
+    if (!rs.watch.empty() || rs.pcs_to >= 0) {
+        m.step_hook = [](void*, const w65816::Cpu& c) {
+            rs.pc = (std::uint32_t(c.pb) << 16) | c.pc;
+            if (rs.frame >= rs.pcs_from && rs.frame <= rs.pcs_to) ++rs.runs[rs.pc];
+        };
+        m.wram_write_hook = [](void*, std::uint32_t a, std::uint8_t v, const w65816::Cpu&) {
+            if (rs.frame >= rs.from && rs.frame <= rs.to && rs.watch.count(a))
+                std::printf("frame %d  %04X = %02X  by %02X:%04X\n", rs.frame, a, v, rs.pc >> 16, rs.pc & 0xffff);
+        };
+    }
     std::vector<int> checkpoints = {1, 2, 5, 10, 30, 60, 120, 300, 600};
     for (int f = 660; f <= frames; f += 60) checkpoints.push_back(f);
     int done = 0;
@@ -1978,6 +2007,7 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
                     if (twin) twin->poke_wram(k.addr, std::uint8_t(k.value));
                 }
             const auto t0 = std::chrono::steady_clock::now();
+            rs.frame = done + 1;
             m.run_frame();
             const auto t1 = std::chrono::steady_clock::now();
             ms_interp += std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -1986,6 +2016,8 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
             const std::size_t had = sound.size();
             m.drain_audio(sound);
             ++done;
+            if (done == rs.pcs_to)
+                for (const auto& [pc, n] : rs.runs) std::printf("pc %02X:%04X  %ld\n", pc >> 16, pc & 0xffff, n);
             events.clear();
             watcher.update(m.wram().data(), events);
             for (const GameEvent& e : events) {
@@ -3498,6 +3530,41 @@ static bool time_trial_check(const Romset& r) {
     return ok;
 }
 
+// Time Trial on the SNES: from the reset button to Wipeout's start line, the other trucks
+// parked off the track and red given to the computer; red finishes the race and the race
+// clock stops with it.
+static bool snes_time_trial_check(const snes::Cartridge& c) {
+    namespace ram = snes::ram;
+    snes::SnesMachine m(c);
+    bool ok = m.race_for(4, false) == 0 && m.race_for(7, true) == 16 && m.race_for(9, true) == -1;
+    m.trial_begin(7, false, true);  // red on autopilot
+    int start = -1;
+    for (int f = 0; f < 3000 && start < 0; ++f)
+        if (m.trial_frame()) start = f;
+    ok = ok && start > 0 && m.wram(ram::kTrack) == 7 && m.wram(ram::kRacers) == 0x0e;
+    int finish = -1, ms = 0;
+    for (int f = 0; f < 12000 && finish < 0; ++f) {
+        m.run_frame(MachineInputs{});
+        m.trial_park();
+        for (int d = 0; d < ram::kDrivers; ++d)
+            if (m.wram(ram::kLap + d) > ram::kLapsPerRace) finish = f;
+    }
+    if (finish >= 0) {
+        ms = snes::race_time_ms(m.console().wram().data());
+        for (int f = 0; f < 3; ++f) m.run_frame(MachineInputs{});
+        ok = ok && ms > 0 && snes::race_time_ms(m.console().wram().data()) == ms;
+    }
+    ok = ok && finish > 0 && m.wram(ram::kLap) > ram::kLapsPerRace;
+    for (int d = 1; d < ram::kDrivers; ++d) ok = ok && m.wram(ram::kLap + d) == 1 && m.wram(ram::kX + 2 * d + 1) >= 0x58;
+    if (!ok)
+        std::printf("  race_for %d %d %d, track %d racers %02X, laps %d %d %d %d, X hi %02X %02X\n", m.race_for(4, false),
+                    m.race_for(7, true), m.race_for(9, true), m.wram(ram::kTrack), m.wram(ram::kRacers), m.wram(ram::kLap),
+                    m.wram(ram::kLap + 1), m.wram(ram::kLap + 2), m.wram(ram::kLap + 3), m.wram(ram::kX + 3), m.wram(ram::kX + 5));
+    std::printf("SNES Time Trial check (Wipeout, start line after %d frames, red finished in %s, others parked): %s\n",
+                start, snes::race_time_text(ms).c_str(), ok ? "as expected" : "DIFFERENT");
+    return ok;
+}
+
 // The runtime path with no game files: a blank romset (all NOPs, with the scanline
 // interrupts going through RST 38h) must run identically recompiled and interpreted.
 static void test_leland_recompiled_blank() {
@@ -3640,7 +3707,8 @@ int main(int argc, char** argv) {
         if (!snes::load_cart(file, &c, &err)) return 1;
         const bool hd_ok = snes_hd_check(c);
         const bool net_ok = netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600);
-        return hd_ok && net_ok ? 0 : 1;
+        const bool trial_ok = snes_time_trial_check(c);
+        return hd_ok && net_ok && trial_ok ? 0 : 1;
     }
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;

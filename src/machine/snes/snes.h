@@ -36,6 +36,11 @@ public:
     // Recompiled code for the CPU (recomp/w65816_runtime.h), or nullptr for the interpreter.
     // Either runs the game the same; the runtime must outlive its use here.
     void set_runtime(recomp::w65::Runtime* rt) { runtime_ = rt; }
+    // Research hooks, for the interpreter only (no runtime set): before each instruction, and
+    // on each write to WRAM (its 17-bit address), with the CPU as it is then.
+    void (*step_hook)(void* ctx, const w65816::Cpu& c) = nullptr;
+    void (*wram_write_hook)(void* ctx, std::uint32_t addr, std::uint8_t v, const w65816::Cpu& c) = nullptr;
+    void* hook_ctx = nullptr;
 
     // Controllers in the SNES's own bit order: B Y Select Start Up Down Left Right in the
     // high byte, A X L R in the top half of the low byte.
@@ -44,6 +49,11 @@ public:
     const Ppu& ppu() const { return ppu_; }
     void record_tiles(bool on) { ppu_.record_tiles = on; }
     const std::vector<std::uint8_t>& rom() const { return cart_.rom; }
+    // Changes a byte of the port's copy of the ROM. Only for data the game reads: recompiled
+    // code keeps its instructions' own bytes.
+    void patch_rom(std::size_t offset, std::uint8_t v) {
+        if (offset < cart_.rom.size()) cart_.rom[offset] = v;
+    }
     const std::array<std::uint8_t, 0x20000>& wram() const { return wram_; }
     // Writes one byte of WRAM, as the tests do to set up a situation.
     void poke_wram(std::uint32_t addr, std::uint8_t value) { wram_[addr & 0x1ffff] = value; }

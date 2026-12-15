@@ -28,7 +28,7 @@ port	Play	Save states: four slots in the pause menu	available
 port	Play	Rewind (hold R or the left trigger), about 18 seconds	available	
 port	Play	Run-ahead of one or two frames for lower input lag	available	Off by default; in Options and the launcher.
 port	Play	Main menu: slanted bars (Play, Time Trial, Online Play, How to Play, Options, Mods, the other version, Exit) beside a TV playing the game's own title and demo, and a pause menu	available	The pages it opens keep its layout; after a minute untouched the demo fills the screen. Options has Display, Sound, Controls, Players and Gameplay pages; a Menu Size setting; hints name your controller's buttons.
-port	Play	Time Trial: a chosen track, alone, in a stock truck, with the best times kept	available	Phase 9c. Arcade (rev 4): eight tracks each way, timed by the game's race clock, five best times per track in {data}/best-times.txt. The SNES version is next.
+port	Play	Time Trial: a chosen track, alone, in a stock truck, with the best times kept	available	Phase 9c. Arcade (rev 4): eight tracks each way. SNES: sixteen tracks, each way but Boulder Hill. Timed by the game's own race clock; five best times per track in each version's best-times.txt.
 port	Play	Control hints for the screen you are on, and a How to Play page	available	Keyboard keys or the controller's buttons, whichever you used last.
 port	Play	Recomp Achievements, leaderboards and rich presence	available	The list is a draft awaiting RecompLauncher review (docs/achievements.md).
 port	Play	Track-Pak and rev 3 romsets, with a version picker	available	Rev 4 is tested; rev 3 and Track-Pak are built from MAME's description and wait for a test with those romsets. Rumble and achievements are rev 4 only for now.

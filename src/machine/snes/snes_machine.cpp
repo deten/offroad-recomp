@@ -1,4 +1,5 @@
 #include "machine/snes/snes_machine.h"
+#include "machine/snes/snes_ram.h"
 
 #include <cstring>
 #include <utility>
@@ -37,6 +38,88 @@ void SnesMachine::run_frame(const MachineInputs& in) {
     snes_->run_frame();
     snes_->drain_audio(pcm_);
     update_frame();
+}
+
+namespace {
+std::size_t race_table(const std::vector<std::uint8_t>& rom) {
+    const std::int64_t at = lorom_offset(std::uint32_t(ram::kRaceTable), rom.size());  // $00:8216
+    return at < 0 || std::size_t(at) + 64 > rom.size() ? 0 : std::size_t(at);
+}
+} // namespace
+
+void SnesMachine::trial_begin(int layout, bool reverse, bool autopilot) {
+    trial_end();
+    trial_ = Trial{};
+    trial_.autopilot = autopilot;
+    if (const std::size_t at = race_table(snes_->rom())) {
+        trial_.table_byte = snes_->rom()[at];
+        snes_->patch_rom(at, std::uint8_t((layout & 0x0f) | (reverse ? 0x80 : 0)));
+    }
+    snes_->reset();
+}
+
+void SnesMachine::trial_end() {
+    if (trial_.table_byte < 0) return;
+    if (const std::size_t at = race_table(snes_->rom())) snes_->patch_rom(at, std::uint8_t(trial_.table_byte));
+    trial_.table_byte = -1;
+}
+
+bool SnesMachine::trial_frame() {
+    const auto& w = snes_->wram();
+    std::uint16_t pad = 0;
+    const int f = trial_.frame++;
+    if (trial_.joined < 0) {
+        // Start past the title, then Select for driver 1 to join, until it has.
+        if (f % 120 < 6) pad = 0x1000;
+        else if (f % 120 >= 60 && f % 120 < 66) pad = 0x2000;
+    } else {
+        static constexpr struct { int at, buttons; } kAfterJoin[] = {
+            {100, 0x8000}, {140, 0x8000}, {180, 0x8000},  // B three times: a name of A A A
+            {240, 0x0800},                                // Up: round to EXIT
+            {300, 0x8000},                                // B: done
+            {600, 0x0100}, {640, 0x0400}, {680, 0x0400},  // the Speed Shop: right, down, down
+            {740, 0x8000},                                // B: on to the race
+        };
+        const int rel = f - trial_.joined;
+        for (const auto& p : kAfterJoin)
+            if (rel >= p.at && rel < p.at + 6) pad |= std::uint16_t(p.buttons);
+    }
+    snes_->set_pad(0, pad);
+    snes_->set_pad(1, 0);
+    snes_->run_frame();
+    snes_->drain_audio(pcm_);
+    update_frame();
+    if (trial_.joined < 0 && w[ram::kPlayers] != 0) trial_.joined = f;
+    if (trial_.joined < 0 || w[ram::kMode] != ram::kRacing) return false;
+    trial_end();
+    trial_park();
+    return true;
+}
+
+void SnesMachine::trial_park() {
+    snes_->poke_wram(ram::kRacers, trial_.autopilot ? 0x0e : 0x0f);
+    const auto put16 = [&](int a, int v) {
+        snes_->poke_wram(std::uint32_t(a), std::uint8_t(v));
+        snes_->poke_wram(std::uint32_t(a + 1), std::uint8_t(v >> 8));
+    };
+    for (int d = 1; d < ram::kDrivers; ++d) {
+        // Apart, so they don't push each other; at these X the sprite lands at screen X
+        // 290-380 (measured on the USA dump, on every track: the view doesn't scroll).
+        put16(ram::kX + 2 * d, 0x5800 + 0x800 * d);
+        put16(ram::kY + 2 * d, 0x7700);
+        put16(ram::kSpeed + 2 * d, 0);
+    }
+}
+
+int SnesMachine::race_for(int layout, bool reverse) const {
+    const auto& rom = snes_->rom();
+    const std::size_t at = race_table(rom);
+    if (at == 0) return -1;
+    for (int i = 0; i < 64; ++i) {
+        const std::uint8_t e = rom[at + std::size_t(i)];
+        if ((e & 0x0f) == layout && ((e & 0x80) != 0) == reverse) return i;
+    }
+    return -1;
 }
 
 void SnesMachine::update_frame() {

@@ -49,10 +49,38 @@ public:
     // Coin presses Start and Select: Start begins at the title and pauses, Select joins.
     static std::uint16_t pad_bits(const PlayerInput& p, bool coin);
 
+    // Time Trial: the console from its reset button to the start line of a new game's first
+    // race, run on `layout` (0-15) that way round, driver 1 alone. trial_begin resets the
+    // console and sets the race table's first entry (data at $00:8216: the game zeroes the
+    // race number and looks it up in the same frame, so RAM can't pick the first race);
+    // each trial_frame runs a frame with the presses that get there (joining, a name, the
+    // Speed Shop) and returns true on the start line, with the table put back and the other
+    // trucks parked. trial_park, after each frame of the race, keeps them parked: taken as
+    // players, so the computer's steering skips them, and held still far off the track,
+    // where nothing meets them and they're drawn past the screen's right edge. autopilot
+    // gives driver 1's truck to the computer instead (for tests: it finishes on its own).
+    void trial_begin(int layout, bool reverse, bool autopilot = false);
+    bool trial_frame();
+    void trial_park();
+    void trial_end();  // puts the table back if the start line wasn't reached
+    void trial_reset() {  // out of a trial: the table put back, the reset button pressed
+        trial_end();
+        snes_->reset();
+    }
+    // The first race number that runs `layout` (0-15) that way round; -1 when none does
+    // (Boulder Hill never runs in reverse).
+    int race_for(int layout, bool reverse) const;
+    std::uint8_t wram(int addr) const { return snes_->wram()[std::size_t(addr) & 0x1ffff]; }
+
 private:
     void update_frame();
 
     std::unique_ptr<Snes> snes_;
+    struct Trial {
+        int frame = 0, joined = -1;
+        int table_byte = -1;  // the table's first entry, while it is changed
+        bool autopilot = false;
+    } trial_;
     std::string title_;
     std::string sha1_;
     FrameBuffer fb_;

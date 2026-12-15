@@ -762,18 +762,20 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             l.info = true;
             v.push_back({Item::Info, l});
         };
-        v.push_back({Item::TrialTrack, {"Track", leland::layout_name(trial_layout_), true}});
-        v.push_back({Item::TrialDirection, {"Direction", trial_reverse_ ? "Reverse" : "Forward", true}});
+        v.push_back({Item::TrialTrack, {"Track", trial_layout_name(trial_layout_), true}});
+        v.push_back({Item::TrialDirection,
+                     {"Direction", !trial_has_reverse() ? "Forward only" : trial_reverse_ ? "Reverse" : "Forward", true}});
         v.push_back({Item::TrialStart, {"Start"}});
         v.push_back({Item::ToBestTimes, {"Best Times"}});
         v.push_back({Item::Back, {"Back"}});
         if (times.empty()) {
             note("No times on " + trial_track_name(trial_track()) + " yet.");
-            note("Four laps alone in a new player's stock truck, so times can be compared.");
+            note("Four laps alone in a new player's stock truck,");
+            note("so times can be compared.");
         } else {
             note("Best on " + trial_track_name(trial_track()) + ":");
             for (std::size_t i = 0; i < times.size(); ++i)
-                note(std::to_string(i + 1) + ".  " + leland::race_time_text(times[i].ticks) + "   " + times[i].date);
+                note(std::to_string(i + 1) + ".  " + trial_time_text(times[i].ticks) + "   " + times[i].date);
         }
     } else if (page_ == Page::TrialDone) {
         auto info = [&](const std::string& label, const std::string& value) {
@@ -782,20 +784,23 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::Info, l});
         };
         const auto& times = best_times_.list(trial_track());
-        info(trial_track_name(trial_track()), leland::race_time_text(trial_ticks_));
+        info(trial_track_name(trial_track()), trial_time_text(trial_ticks_));
         if (trial_place_ == 0) info("A new best time!", "");
-        else if (!times.empty()) info("Best", leland::race_time_text(times.front().ticks));
+        else if (!times.empty()) info("Best", trial_time_text(times.front().ticks));
         if (trial_place_ > 0) info("Among your best times:", std::to_string(trial_place_ + 1) + " of " + std::to_string(times.size()));
         v.push_back({Item::TrialAgain, {"Race Again"}});
         v.push_back({Item::TrialNewTrack, {"Choose Another Track"}});
         v.push_back({Item::TrialQuit, {"Main Menu"}});
     } else if (page_ == Page::BestTimes) {
-        for (int layout = 0; layout < leland::kLayoutCount; ++layout) {
+        const int n = trial_layouts();
+        const bool snes = edition_ == Edition::Snes;
+        for (int layout = 0; layout < n; ++layout) {
             auto best = [&](int track) {
                 const auto& t = best_times_.list(track);
-                return t.empty() ? std::string("--:--.--") : leland::race_time_text(t.front().ticks);
+                return t.empty() ? std::string("--:--.--") : trial_time_text(t.front().ticks);
             };
-            MenuLine l{leland::layout_name(layout), best(layout) + "   R " + best(layout + 8)};
+            const bool reverse = !snes || !snes_ || snes_->race_for(layout, true) >= 0;
+            MenuLine l{trial_layout_name(layout), best(layout) + "   R " + (reverse ? best(layout + n) : std::string("        "))};
             l.info = true;
             v.push_back({Item::Info, l});
         }
@@ -1179,9 +1184,11 @@ void App::menu_activate(int dir) {
     switch (item) {
         case Item::Resume: if (dir == 0) close_menu(); return;
         case Item::TrialTrack:
-            trial_layout_ = (trial_layout_ + (dir < 0 ? -1 : 1) + leland::kLayoutCount) % leland::kLayoutCount;
+            trial_layout_ = (trial_layout_ + (dir < 0 ? -1 : 1) + trial_layouts()) % trial_layouts();
             return;
-        case Item::TrialDirection: trial_reverse_ = !trial_reverse_; return;
+        case Item::TrialDirection:
+            if (trial_has_reverse()) trial_reverse_ = !trial_reverse_;
+            return;
         case Item::TrialStart: if (dir == 0) start_trial(); return;
         case Item::ToBestTimes:
             if (dir == 0) {
@@ -2147,7 +2154,7 @@ bool App::board() const {
 
 std::vector<App::Launch> App::launch_ids() const {
     std::vector<Launch> v{Launch::Play};
-    if (edition_ == Edition::Arcade) v.push_back(Launch::TimeTrial);
+    v.push_back(Launch::TimeTrial);
     for (Launch l : {Launch::Online, Launch::HowTo, Launch::Options, Launch::Mods, Launch::Switch, Launch::Exit}) v.push_back(l);
     return v;
 }
@@ -2162,11 +2169,12 @@ void App::launch_press(int i) {
             break;
         case Launch::TimeTrial:
             if (!trial_available()) {
-                show_toast(romset_.version == GameVersion::Rev4 ? "Time Trial isn't available online"
+                show_toast(net_ || snes_playing() || romset_.version == GameVersion::Rev4 ? "Time Trial isn't available online"
                                                                 : "Time Trial needs the rev 4 romset (offroad.zip) for now");
                 break;
             }
             best_times_.load(best_times_path());
+            trial_layout_ %= trial_layouts();
             open_menu(Page::TimeTrial, true);
             launch_page_ = Page::TimeTrial;
             menu_sel_ = 2;  // Start
@@ -2233,22 +2241,41 @@ std::vector<MenuLine> App::launch_lines() const {
 // --- Time Trial ---------------------------------------------------------------------------
 
 bool App::trial_available() const {
-    return arcade_playing() && romset_.version == GameVersion::Rev4 && !net_;
+    return ((arcade_playing() && romset_.version == GameVersion::Rev4) || snes_playing()) && !net_;
+}
+
+int App::trial_layouts() const { return edition_ == Edition::Snes ? snes::kTrackCount : leland::kLayoutCount; }
+
+bool App::trial_has_reverse() const {
+    return edition_ != Edition::Snes || !snes_ || snes_->race_for(trial_layout_, true) >= 0;
+}
+
+std::string App::trial_layout_name(int layout) const {
+    const char* name = edition_ == Edition::Snes ? snes::track_name(layout) : leland::layout_name(layout);
+    return name ? name : "?";
 }
 
 std::string App::trial_track_name(int track) const {
-    const char* name = leland::layout_name(track & 7);
-    return std::string(name ? name : "?") + (track & 8 ? " (reverse)" : "");
+    const int n = trial_layouts();
+    return trial_layout_name(track % n) + (track >= n ? " (reverse)" : "");
+}
+
+std::string App::trial_time_text(int time) const {
+    return edition_ == Edition::Snes ? snes::race_time_text(time) : leland::race_time_text(time);
 }
 
 void App::start_trial() {
     if (!trial_available()) return;
-    offroad_->save_nvram(arcade_dir_);  // the records on disk are up to date before they're set aside
-    if (!offroad_->begin_trial(trial_track())) {
-        show_toast("Time Trial couldn't start");
-        return;
+    if (snes_playing()) {
+        snes_->trial_begin(trial_layout_, trial_reverse_ && trial_has_reverse(), env_set("OFFROAD_TRIAL_RIVAL"));
+    } else {
+        offroad_->save_nvram(arcade_dir_);  // the records on disk are up to date before they're set aside
+        if (!offroad_->begin_trial(trial_track())) {
+            show_toast("Time Trial couldn't start");
+            return;
+        }
+        offroad_->reset();
     }
-    offroad_->reset();
     trial_ = TrialStage::Loading;
     trial_frames_ = 0;
     play_frames_ = coin_frames_ = nitro_frames_ = 0;
@@ -2257,23 +2284,32 @@ void App::start_trial() {
     SDL_Log("Time Trial: %s", trial_track_name(trial_track()).c_str());
 }
 
-// The game from a reset to the start line, unseen and unheard: the boot, a coin at frame
-// 600, joining at 700, the entry screens left to time out, then the race loading (about
-// 2,650 frames in all). Run in batches, a fraction of a second each.
+// The game from a reset to the start line, unseen and unheard. The arcade: the boot, a
+// coin at frame 600, joining at 700, the entry screens left to time out, then the race
+// loading (about 2,650 frames in all). The SNES: SnesMachine::trial_frame's presses (about
+// 1,400 frames). Run in batches, a fraction of a second each.
 void App::trial_loading() {
     for (int k = 0; k < 500 && trial_ == TrialStage::Loading; ++k, ++trial_frames_) {
-        MachineInputs in;
-        if (trial_frames_ >= 600 && trial_frames_ < 606) in.coin[0] = true;
-        if (trial_frames_ >= 700 && trial_frames_ < 706) in.player[0].nitro = true;
-        offroad_->run_frame(in);
-        if (offroad_->park_computer_trucks(env_set("OFFROAD_TRIAL_RIVAL"))) {
-            offroad_->poke_master(0xe000 + leland::ram::kWinnerTime, 0);  // a demo race's winner may be there
-            offroad_->poke_master(0xe000 + leland::ram::kWinnerTime + 1, 0);
-            offroad_->save_state(trial_start_);
+        bool on_line;
+        if (snes_playing()) {
+            on_line = snes_->trial_frame();
+        } else {
+            MachineInputs in;
+            if (trial_frames_ >= 600 && trial_frames_ < 606) in.coin[0] = true;
+            if (trial_frames_ >= 700 && trial_frames_ < 706) in.player[0].nitro = true;
+            offroad_->run_frame(in);
+            on_line = offroad_->park_computer_trucks(env_set("OFFROAD_TRIAL_RIVAL"));
+            if (on_line) {
+                offroad_->poke_master(0xe000 + leland::ram::kWinnerTime, 0);  // a demo race's winner may be there
+                offroad_->poke_master(0xe000 + leland::ram::kWinnerTime + 1, 0);
+            }
+        }
+        if (on_line) {
+            machine_->save_state(trial_start_);
             trial_ = TrialStage::Racing;
             resync_watchers();
             clock_.reset();
-            presenter_->submit(offroad_->frame());
+            presenter_->submit(machine_->frame());
             SDL_Log("Time Trial: on the start line after %d frames", trial_frames_);
         } else if (trial_frames_ > 6000) {
             SDL_Log("Time Trial: the race didn't load");
@@ -2282,22 +2318,33 @@ void App::trial_loading() {
         }
     }
     audio_buf_.clear();
-    offroad_->drain_audio(audio_buf_);
+    machine_->drain_audio(audio_buf_);
     audio_buf_.clear();
 }
 
 void App::trial_check_finish() {
-    // The game writes the winner's time as the winner crosses the line for the last time
-    // (cleared on the start line): alone on the track, the winner is the player.
-    const std::uint8_t* r = offroad_->master_ram();
-    const int ticks = r[leland::ram::kWinnerTime] | (r[leland::ram::kWinnerTime + 1] << 8);
-    if (ticks == 0) return;
+    int ticks = 0;
+    if (snes_playing()) {
+        // The SNES: the lap count goes past four as a truck finishes, and the race clock
+        // stops with the winner (with OFFROAD_TRIAL_RIVAL, the grey truck may win).
+        const auto& w = snes_->console().wram();
+        bool done = false;
+        for (int d = 0; d < snes::ram::kDrivers; ++d) done = done || w[std::size_t(snes::ram::kLap + d)] > snes::ram::kLapsPerRace;
+        if (!done) return;
+        ticks = snes::race_time_ms(w.data());
+    } else {
+        // The game writes the winner's time as the winner crosses the line for the last
+        // time (cleared on the start line): alone on the track, the winner is the player.
+        const std::uint8_t* r = offroad_->master_ram();
+        ticks = r[leland::ram::kWinnerTime] | (r[leland::ram::kWinnerTime + 1] << 8);
+    }
+    if (ticks <= 0) return;
     trial_ticks_ = ticks;
     trial_ = TrialStage::Done;
     trial_place_ = best_times_.add(trial_track(), ticks, today_date());
     if (trial_place_ >= 0 && !best_times_.save(best_times_path())) show_toast("Couldn't save the best times");
-    SDL_Log("Time Trial: %s in %s (%d ticks)%s", trial_track_name(trial_track()).c_str(),
-            leland::race_time_text(ticks).c_str(), ticks, trial_place_ == 0 ? ", a new best" : "");
+    SDL_Log("Time Trial: %s in %s (%d)%s", trial_track_name(trial_track()).c_str(), trial_time_text(ticks).c_str(), ticks,
+            trial_place_ == 0 ? ", a new best" : "");
     open_menu(Page::TrialDone);
     const auto items = menu_items();
     for (std::size_t i = 0; i < items.size(); ++i)
@@ -2322,6 +2369,7 @@ void App::drop_trial() {
         offroad_->end_trial();
         offroad_->reset();
     }
+    if (snes_) snes_->trial_reset();
     resync_watchers();
 }
 
@@ -2333,12 +2381,15 @@ void App::end_trial(Page then) {
     if (offroad_) {
         offroad_->end_trial();
         offroad_->reset();
+    }
+    if (snes_) snes_->trial_reset();
+    if (machine_) {
         MachineInputs none;
-        for (int k = 0; k < 30; ++k) offroad_->run_frame(none);  // into attract mode, for the main menu
+        for (int k = 0; k < 30; ++k) machine_->run_frame(none);  // into attract mode, for the main menu
         audio_buf_.clear();
-        offroad_->drain_audio(audio_buf_);
+        machine_->drain_audio(audio_buf_);
         audio_buf_.clear();
-        presenter_->submit(offroad_->frame());
+        presenter_->submit(machine_->frame());
     }
     resync_watchers();
     if (then == Page::Closed) {
@@ -2429,8 +2480,10 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::BindLeft: case Item::BindRight: case Item::BindGas: case Item::BindNitro: case Item::BindCoin:
         case Item::BindRewind: case Item::BindView: return "Choose, then press the new key or button";
         case Item::ResetBinds: return "Put every key or button back as it was";
-        case Item::TrialTrack: return "The eight tracks of the arcade game";
-        case Item::TrialDirection: return "Reverse runs the track the other way round";
+        case Item::TrialTrack:
+            return edition_ == Edition::Snes ? "The sixteen tracks of the home version" : "The eight tracks of the arcade game";
+        case Item::TrialDirection:
+            return trial_has_reverse() ? "Reverse runs the track the other way round" : "This track only runs one way";
         case Item::TrialStart: return "Four laps alone in a stock truck: the clock starts at the green light";
         case Item::ToBestTimes: return "Your best time on every track, each way";
         case Item::TrialAgain: return "The same track again, from the start line";
@@ -2722,6 +2775,7 @@ void App::tick() {
             dumper_->dump(fb.pens.data(), fb.palette.data(), *fb.tiles, fb.spans);
         }
         if (dumper_ && machine_->frame().pixel_tiles) dumper_->dump_pixels(*machine_->frame().pixel_tiles);
+        if (trial_ != TrialStage::Off && snes_playing()) snes_->trial_park();
         watch_game();
         if (trial_ == TrialStage::Racing) {
             trial_check_finish();
@@ -2943,7 +2997,8 @@ void App::render() {
         overlay_->board_back(false);
         BoardView v;
         v.crumb = "Time Trial";
-        v.version = "ARCADE";
+        v.snes = edition_ == Edition::Snes;
+        v.version = v.snes ? "SNES" : "ARCADE";
         MenuLine note{"Taking a stock truck to the start line of " + trial_track_name(trial_track()) + "..."};
         note.info = true;
         v.lines.push_back(note);

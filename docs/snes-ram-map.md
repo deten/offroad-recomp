@@ -2,7 +2,7 @@
 
 What the SNES game keeps in WRAM (bank $7E), as far as the port uses it. Each field was found by recording WRAM over scripted games, comparing it with the screen at the same frames, and then reading the code that writes it. The scripted games covered one and two players, a nitro fired and bought, a lost race with its continue screen, game over, eleven minutes of the title's demo races, and races forced onto each track. The code is in `src/machine/snes/snes_ram.*`, and `offroad_tests --snes <dump>` prints the events it reads over its scripted game.
 
-The test runner does the recording. `OFFROAD_SNES_PRESSES` scripts both pads (`frame:buttons:frames[:pad]`), and `OFFROAD_SNES_NOGAS` leaves out its usual held accelerator. `OFFROAD_SNES_FRAMES` sets the length, `OFFROAD_SNES_TRACE` writes WRAM after every frame, `OFFROAD_SNES_WRAM` writes it at each checkpoint, and `OFFROAD_SNES_POKE` writes bytes at chosen frames.
+The test runner does the recording. `OFFROAD_SNES_PRESSES` scripts both pads (`frame:buttons:frames[:pad]`), and `OFFROAD_SNES_NOGAS` leaves out its usual held accelerator. `OFFROAD_SNES_FRAMES` sets the length, `OFFROAD_SNES_TRACE` writes WRAM after every frame, `OFFROAD_SNES_WRAM` writes it at each checkpoint, `OFFROAD_SNES_POKE` writes bytes at chosen frames, `OFFROAD_SNES_WATCH` prints each write to chosen bytes with the instruction that made it, and `OFFROAD_SNES_PCS` counts how often each instruction runs over chosen frames.
 
 ## Game state
 
@@ -14,6 +14,7 @@ The test runner does the recording. `OFFROAD_SNES_PRESSES` scripts both pads (`f
 | 001C | Race number in the championship, from 0 (up to 63) | The code after each race adds 1 and looks up the track |
 | 001B | Track layout, 0–15, from a 64-entry table at $00:8216 indexed by the race number | Writing the race number before a race loads gives the table's track, checked for all 16 |
 | 00D0 | 1 when the race runs the track the other way (bit 7 of the table entry) | Race 8 starts on Blaster from the other side of the line, trucks facing the other way |
+| 06C3–06C5 | The race clock: three BCD bytes, lowest first, read as 06C5 06C4 . 06C3 in tenths of a second (0684.96 is 68.496 s). It counts from the race loading and **stops when the winner finishes** | At the finish it read 0684.96 and the results screen showed "Finish Time: 68.4"; the HUD's clock shows the same tenths |
 
 The demo cycles through Fandango, Huevos Grande, Sidewinder and Big Dukes with its own counter ($0637), gives every truck 99 nitros, and leaves 0006 at 0.
 
@@ -48,10 +49,22 @@ Positions, per driver d:
 | 0439 + 2d | X on screen, 16 bits | Equal to the x of the driver's sprite in the sprite table copy (0340 + 4d) through a race (correlation 1.0) |
 | 0479 + d | Y of the truck on the ground | The sprite's y (0341 + 4d) is this plus or minus up to 7 as the truck bounces and jumps (correlation 1.0) |
 | 0340 + 4d | The driver's sprite in the copy of the sprite table: x, y, tile, attributes | The tile and attributes give the picture for its facing |
+| 04E9 + 2d | X on the track, 16 bits | Changes as the truck drives and holds while it waits on the grid; writing it moves the truck, and the screen x (0439) follows |
+| 04F1 + 2d | Y on the track, 16 bits | As for X |
+| 0501 + 2d | Speed, 16 bits | 0 on the grid, rising as the gas is held |
 
 ## When a race ends
 
 0083 leaves $1F when the first truck finishes its fourth lap and the checkered flag has shown. The running order is then the finishing order. Two frames later each prize is added into one digit of the money without carrying (15 in the hundred-thousands for +$150,000), and the digits are carried over the following frames. About two seconds later the computer drivers' money is cleared. The port reads the results 30 frames after the race ends, so the money includes the prize. A digit borrowing during a purchase reads as −1 for a frame, and counting it signed keeps the total right.
+
+## Time Trial
+
+The port's Time Trial (see `SnesMachine::trial_begin`) races driver 1 alone on a chosen track:
+
+- **The track.** A new game's first race is race 0, so its track is the first entry of the table at $00:8216. The code that starts a new game zeroes 001C and looks the track up within the same frame ($00:A123, then $00:8200), so writing 001C cannot pick it; the port writes the chosen layout (plus bit 7 for reverse) into that entry of its own copy of the ROM, and puts the byte back on the start line. Boulder Hill (9) never runs the other way in the table, so its reverse is not offered.
+- **Getting to the start line.** From the reset button: Start at the title, Select to join, B three times for the name AAA, Up to EXIT and B, then Right, Down, Down and B in the Speed Shop to go to the race with the stock truck. It takes about 1,400 frames.
+- **The computer drivers.** The computer's steering ($00:8885) runs once a frame for each driver whose bit is clear in 0006, so setting the three other bits takes them away from the computer; with no pad of their own they sit still. Each frame of the race they are also held at X 6000, 6800 and 7000, Y 7700 with speed 0: off the track, apart so they don't push each other, and drawn at screen x 290–380, past the right edge (at X 5000 the sprite's x wraps back onto the screen). Clearing red's bit as well gives red to the computer, which tests use to reach the finish.
+- **The time.** 04E5 for red goes to 5 as it finishes, and the race clock stops at the same moment: that is the time, shown in minutes, seconds and hundredths.
 
 ## Not mapped
 

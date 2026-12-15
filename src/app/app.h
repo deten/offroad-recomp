@@ -141,12 +141,15 @@ private:
     void launch_press(int i);
     std::vector<MenuLine> launch_lines() const;
 
-    // Time Trial (arcade, rev 4): a new game's first race on a chosen track, the player alone
-    // in a new player's stock truck, timed by the game's own race clock. Starting runs the
-    // game unseen from a reset (a coin, joining, the entry screens left to time out) until the
-    // race loads, parks the computer trucks and keeps a state of the start line for Race
-    // Again. The game's own player and track records are set aside meanwhile. The finish
-    // opens the results; the five best times on each track go in best-times.txt.
+    // Time Trial (the arcade's rev 4, and the SNES): a new game's first race on a chosen
+    // track, the player alone in a new player's stock truck, timed by the game's own race
+    // clock. Starting runs the game unseen from a reset (joining, a name or the entry
+    // screens, the SNES Speed Shop left) until the race loads, parks the computer trucks and
+    // keeps a state of the start line for Race Again. The arcade's own player and track
+    // records are set aside meanwhile. The finish opens the results; the five best times on
+    // each track go in best-times.txt in each version's folder. A time is the arcade's
+    // ticks (33 a second) or the SNES's milliseconds; a track is the layout, plus 8 (arcade)
+    // or 16 (SNES) the other way round.
     enum class TrialStage { Off, Loading, Racing, Done };
     TrialStage trial_ = TrialStage::Off;
     int trial_layout_ = 4;  // the Time Trial page's choice: Fandango
@@ -156,10 +159,14 @@ private:
     int trial_place_ = -1;   // its place among the best times; -1 when not among them
     std::vector<std::uint8_t> trial_start_;
     BestTimes best_times_;
-    int trial_track() const { return trial_layout_ + (trial_reverse_ ? 8 : 0); }
+    int trial_layouts() const;     // 8 on the arcade, 16 on the SNES
+    bool trial_has_reverse() const;  // the chosen layout runs the other way (not the SNES Boulder Hill)
+    int trial_track() const { return trial_layout_ + (trial_reverse_ && trial_has_reverse() ? trial_layouts() : 0); }
+    std::string trial_layout_name(int layout) const;
     std::string trial_track_name(int track) const;
+    std::string trial_time_text(int time) const;
     bool trial_available() const;
-    std::filesystem::path best_times_path() const { return arcade_dir_ / "best-times.txt"; }
+    std::filesystem::path best_times_path() const { return game_dir_ / "best-times.txt"; }
     void start_trial();
     void restart_trial();
     void end_trial(Page then);
@@ -172,8 +179,9 @@ private:
     void handle_mouse(const SDL_Event& e);
 
 
-    // OFFROAD_TRIAL_RIVAL=1: Time Trial leaves Ironman's truck racing, so a scripted check
-    // reaches the finish and the results without anyone driving.
+    // OFFROAD_TRIAL_RIVAL=1: Time Trial leaves Ironman's truck racing (the arcade) or gives
+    // the player's truck to the computer (the SNES), so a scripted check reaches the finish
+    // and the results without anyone driving.
     // OFFROAD_UI_SCRIPT: timed UI steps for automated checks, "frame:step,frame:step,...".
     // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),
     // rewind=N (held for N displayed frames), click=X/Y (render pixels), size=WxH (window size),

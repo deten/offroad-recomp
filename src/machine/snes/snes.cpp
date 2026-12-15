@@ -47,6 +47,11 @@ void Snes::reset() {
 void Snes::run_frame() {
     frame_done_ = false;
     if (runtime_) runtime_->run(cpu_, &frame_done_);
+    else if (step_hook)
+        while (!frame_done_) {
+            step_hook(hook_ctx, cpu_);
+            cpu_.step();
+        }
     else while (!frame_done_) cpu_.step();
     sync_apu();
 }
@@ -142,6 +147,11 @@ std::uint8_t Snes::read(std::uint32_t a) {
 }
 
 void Snes::write(std::uint32_t a, std::uint8_t v) {
+    if (wram_write_hook) {
+        const std::uint32_t bank = (a >> 16) & 0xff, off = a & 0xffff;
+        if (bank == 0x7e || bank == 0x7f) wram_write_hook(hook_ctx, ((bank & 1) << 16) | off, v, cpu_);
+        else if ((bank < 0x40 || (bank >= 0x80 && bank < 0xc0)) && off < 0x2000) wram_write_hook(hook_ctx, off, v, cpu_);
+    }
     advance(access_cost(a));
     mdr_ = v;
     poke_a(a, v);
