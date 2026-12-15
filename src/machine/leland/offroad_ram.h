@@ -47,6 +47,8 @@ constexpr int kX = 0x14, kY = 0x16, kHeight = 0x18;  // 16-bit position, in 1/32
 
 // The race clock counts 33 ticks a second, as the game shows times: "1:31.76".
 std::string race_time_text(int ticks);
+// The same time in milliseconds (rounded down, so its hundredths are race_time_text's).
+constexpr int race_time_ms(int ticks) { return int(std::int64_t(ticks) * 1000 / 33); }
 // Layouts as RAM E045 numbers them (the SNES's first eight, in its order): "Blaster", ...
 constexpr int kLayoutCount = 8;
 const char* layout_name(int layout);

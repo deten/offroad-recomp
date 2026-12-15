@@ -164,6 +164,7 @@ if(OFFROAD_BUILD_TESTS)
     enable_testing()
     add_executable(offroad_tests tests/test_main.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
+    target_compile_definitions(offroad_tests PRIVATE OFFROAD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_dependencies(offroad_tests tcc)
     add_test(NAME offroad_tests COMMAND offroad_tests)
 

@@ -2350,6 +2350,11 @@ void App::trial_check_finish() {
     trial_ticks_ = ticks;
     trial_ = TrialStage::Done;
     trial_place_ = best_times_.add(trial_track(), ticks, today_date());
+    // Every finished run goes to the track's leaderboard, in milliseconds; not one the
+    // computer drove for a test.
+    const int board = trial_board(trial_track()), ms = snes_playing() ? ticks : leland::race_time_ms(ticks);
+    if (!env_set("OFFROAD_TRIAL_RIVAL")) ach_.lboard(board, ms);
+    else SDL_Log("Time Trial: not posted to leaderboard %d (%d ms): the computer drove", board, ms);
     if (trial_place_ >= 0 && !best_times_.save(best_times_path())) show_toast("Couldn't save the best times");
     if (trial_place_ == 0) {  // the new best run becomes the track's ghost
         const FrameBuffer& fb = machine_->frame();

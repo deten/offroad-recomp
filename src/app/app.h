@@ -166,6 +166,9 @@ private:
     std::string trial_layout_name(int layout) const;
     std::string trial_track_name(int track) const;
     std::string trial_time_text(int time) const;
+    // The track's Time Trial leaderboard (docs/achievements.md): 100 + the track on the
+    // arcade, 200 + the track on the SNES.
+    int trial_board(int track) const { return (edition_ == Edition::Snes ? 200 : 100) + track; }
     bool trial_available() const;
     std::filesystem::path best_times_path() const { return game_dir_ / "best-times.txt"; }
     void start_trial();

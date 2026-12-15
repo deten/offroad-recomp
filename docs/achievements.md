@@ -65,6 +65,55 @@ Green Flag is a progression achievement and Top Step the win, so a player has **
 |---|---|---|
 | 1 | A player's money after each race, in dollars | Score, higher is better |
 | 2 | The same in the SNES version | Score, higher is better |
+| 100 | Time Trial on Blaster, arcade | Milliseconds, lower is better |
+| 101 | Time Trial on Big Dukes, arcade | Milliseconds, lower is better |
+| 102 | Time Trial on Sidewinder, arcade | Milliseconds, lower is better |
+| 103 | Time Trial on Cliffhanger, arcade | Milliseconds, lower is better |
+| 104 | Time Trial on Fandango, arcade | Milliseconds, lower is better |
+| 105 | Time Trial on Hurricane Gulch, arcade | Milliseconds, lower is better |
+| 106 | Time Trial on Huevos Grande, arcade | Milliseconds, lower is better |
+| 107 | Time Trial on Wipeout, arcade | Milliseconds, lower is better |
+| 108 | Time Trial on Blaster (reverse), arcade | Milliseconds, lower is better |
+| 109 | Time Trial on Big Dukes (reverse), arcade | Milliseconds, lower is better |
+| 110 | Time Trial on Sidewinder (reverse), arcade | Milliseconds, lower is better |
+| 111 | Time Trial on Cliffhanger (reverse), arcade | Milliseconds, lower is better |
+| 112 | Time Trial on Fandango (reverse), arcade | Milliseconds, lower is better |
+| 113 | Time Trial on Hurricane Gulch (reverse), arcade | Milliseconds, lower is better |
+| 114 | Time Trial on Huevos Grande (reverse), arcade | Milliseconds, lower is better |
+| 115 | Time Trial on Wipeout (reverse), arcade | Milliseconds, lower is better |
+| 200 | Time Trial on Blaster, SNES | Milliseconds, lower is better |
+| 201 | Time Trial on Big Dukes, SNES | Milliseconds, lower is better |
+| 202 | Time Trial on Sidewinder, SNES | Milliseconds, lower is better |
+| 203 | Time Trial on Cliffhanger, SNES | Milliseconds, lower is better |
+| 204 | Time Trial on Fandango, SNES | Milliseconds, lower is better |
+| 205 | Time Trial on Hurricane Gulch, SNES | Milliseconds, lower is better |
+| 206 | Time Trial on Huevos Grande, SNES | Milliseconds, lower is better |
+| 207 | Time Trial on Wipeout, SNES | Milliseconds, lower is better |
+| 208 | Time Trial on Cutoff Pass, SNES | Milliseconds, lower is better |
+| 209 | Time Trial on Boulder Hill, SNES | Milliseconds, lower is better |
+| 210 | Time Trial on Redoubt-about, SNES | Milliseconds, lower is better |
+| 211 | Time Trial on Rio Trio, SNES | Milliseconds, lower is better |
+| 212 | Time Trial on Leapin' Lizards, SNES | Milliseconds, lower is better |
+| 213 | Time Trial on Shortcut, SNES | Milliseconds, lower is better |
+| 214 | Time Trial on Pig Bog, SNES | Milliseconds, lower is better |
+| 215 | Time Trial on Volcano Valley, SNES | Milliseconds, lower is better |
+| 216 | Time Trial on Blaster (reverse), SNES | Milliseconds, lower is better |
+| 217 | Time Trial on Big Dukes (reverse), SNES | Milliseconds, lower is better |
+| 218 | Time Trial on Sidewinder (reverse), SNES | Milliseconds, lower is better |
+| 219 | Time Trial on Cliffhanger (reverse), SNES | Milliseconds, lower is better |
+| 220 | Time Trial on Fandango (reverse), SNES | Milliseconds, lower is better |
+| 221 | Time Trial on Hurricane Gulch (reverse), SNES | Milliseconds, lower is better |
+| 222 | Time Trial on Huevos Grande (reverse), SNES | Milliseconds, lower is better |
+| 223 | Time Trial on Wipeout (reverse), SNES | Milliseconds, lower is better |
+| 224 | Time Trial on Cutoff Pass (reverse), SNES | Milliseconds, lower is better |
+| 226 | Time Trial on Redoubt-about (reverse), SNES | Milliseconds, lower is better |
+| 227 | Time Trial on Rio Trio (reverse), SNES | Milliseconds, lower is better |
+| 228 | Time Trial on Leapin' Lizards (reverse), SNES | Milliseconds, lower is better |
+| 229 | Time Trial on Shortcut (reverse), SNES | Milliseconds, lower is better |
+| 230 | Time Trial on Pig Bog (reverse), SNES | Milliseconds, lower is better |
+| 231 | Time Trial on Volcano Valley (reverse), SNES | Milliseconds, lower is better |
+
+The Time Trial boards (100 + the track on the arcade, 200 + the track on the SNES; the track is the layout, plus 8 or 16 the other way round, as in `best-times.txt`) take every finished run, in milliseconds: the SNES race clock as it stops, and the arcade's ticks × 1000 ÷ 33 (as its results screen shows them). The SNES Boulder Hill has no reverse board, as the game never runs it that way. A run counts only as RecompLauncher counts any result: live, in the session, at the game's own speed (a trial always is) and without mods.
 
 ## Rich presence
 

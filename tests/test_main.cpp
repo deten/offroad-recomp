@@ -2705,6 +2705,23 @@ static void test_best_times() {
     CHECK(leland::race_time_text(2944) == "1:29.21");
     CHECK(leland::race_time_text(3028) == "1:31.75");
     CHECK(leland::race_time_text(33) == "0:01.00");
+    // Leaderboards take milliseconds, with the same hundredths as the results screen.
+    CHECK(leland::race_time_ms(3028) == 91757 && leland::race_time_ms(2944) == 89212);
+    CHECK(snes::race_time_text(62032) == "1:02.03" && snes::race_time_text(684960) == "11:24.96");
+    {
+        // The list draft has a Time Trial board for every track and direction: 100 + the
+        // arcade's 16, 200 + the SNES's 32 but Boulder Hill reversed (9 + 16).
+        std::ifstream f(std::filesystem::path(OFFROAD_SOURCE_DIR) / "packaging" / "achievements.json");
+        const std::string list((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        auto board = [&](int id) {
+            const std::size_t at = list.find("{\"id\": " + std::to_string(id) + ", \"title\"", list.find("\"leaderboards\""));
+            return at != std::string::npos && list.find("\"millisecs\"", at) < list.find('}', at);
+        };
+        bool all = !list.empty();
+        for (int t = 0; t < 16; ++t) all = all && board(100 + t);
+        for (int t = 0; t < 32; ++t) all = all && board(200 + t) == (t != 25);
+        CHECK(all);
+    }
     CHECK(std::string(leland::layout_name(7)) == "Wipeout" && leland::layout_name(8) == nullptr);
     CHECK(today_date().size() == 10);
 }
