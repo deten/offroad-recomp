@@ -35,6 +35,21 @@
           ]
         }
       ]
+    },
+    {
+      "id": "nes",
+      "label": "Your Super Off Road (USA) NES cartridge dump, for the NES version: .nes, or a zip holding one.",
+      "help": "Optional. With it, the main menu also switches to the NES version; settings are shared, saves are kept apart.",
+      "optional": true,
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "nes",
+            "zip"
+          ]
+        }
+      ]
     }
   ],
   "start": {
@@ -46,6 +61,7 @@
     "args": [
       "--game={input:game}",
       "--snes={input:snes}",
+      "--nes={input:nes}",
       "--data={data}"
     ]
   },
