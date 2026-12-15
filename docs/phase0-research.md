@@ -460,6 +460,7 @@ How it works:
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
 | 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders (done, 8e), optional RetroAchievements (done, 8f) |
 | 9 | Time trials (§16) | Birth years from 2000, a Time Trial mode with best times, a ghost truck, time leaderboards |
+| 10 | Online play for three (§17) | The arcade version's third player online, joining and leaving at any time |
 
 ---
 
@@ -649,6 +650,18 @@ The game has only a money leaderboard, and a race's time depends on the upgrades
 - **Phase 9 done** but for that review: Time Trial, best times, the ghost and the leaderboards in both versions.
 - **After phase 9: Music and Effects volumes**, the last item left over from phase 5. Both sound programs were disassembled to find how they tell the two apart (`docs/ram-map.md` and `docs/snes-ram-map.md`, "Sound program"). On the arcade each DAC feeds the mixer as two sources, one while it plays an effect and one for music, and the 10-bit DAC's sum is divided between them; on the SNES the sound chip scales each voice as it mixes it. Who plays what is read from the sound unit's RAM when it is needed, so save states are unchanged and the volumes can't affect the game.
   - How it was checked. At 100% the arcade's sound over a three-minute run (title, demo, entry, a race) is the same, sample for sample, as before the change, and music only plus effects only add up to it. Every arcade song and effect played alone is silent on the other side. On the SNES the game runs the same with either turned off and the parts add up to the whole. The settings were set in the app on one version and read back on the other. Not tried: listening to it by ear, and the sound programs of rev 3 and the Track-Pak, where the two sliders don't show.
+
+## 17. Phase 10: online play for three
+
+The cabinet takes three players; 8b's online play took two. The session (`src/net/netplay.*`) now holds a list of peers instead of one other side. The SNES version, a two-player game, keeps to two (`Machine::players`).
+
+- **A star.** The guests talk only to the host, which sends each one the host's controls and the other guest's. Only the host must be reachable from outside, and no two players can disagree about who is in. The price is distance: a guest's controls take two trips to reach the other.
+- **Epochs.** When a guest joins, at any time, the host saves its machine as it stands, sends it to every guest, and all count frames from 0 again. Welcome, chunk, acknowledgement, ready and input packets carry the epoch's number, so late ones from the last are dropped. A guest doesn't play until the host's first controls of the epoch arrive. That comes only when every guest has the game.
+- **Leaving.** The host fills a lost guest's seat with empty controls from the last it had, and passes them on as if they were the guest's. The other guest needs no special case and stays in step. The seat is free for the next to join. With no guests left the session ends, as before; without the host it ends for all.
+- **Staying in step.** The host waits for whichever guest is furthest behind it, and guests keep to the host. Hashes are compared between the host and each guest; a guest that differs is dropped and the others go on.
+- The packets changed, so the protocol number is 2 and earlier releases are refused with a message.
+
+How it was checked. The unit tests of 8b run for two and three players, the guests' clocks 0.5% and 1% fast: every frame's controls agree on all sides, a plain run of them reaches the same RAM, and over 99% of frames play on time. Another test has a third join mid-game, a fourth refused, a guest's link cut (the others wait 6 seconds, then go on), the seat taken by someone new, a guest leaving, a guest whose game drifts, and the host leaving. Twenty starts over a link losing 30% of packets connect, half of them with three. Three sessions run over real sockets on 127.0.0.1. `offroad_tests --romset` races three real arcade machines for 2,400 frames, identical to a plain run. In a simulated network with 2% loss, three players keep 99% of frames on time up to 70-80 ms each way between a guest and the host, and 91% at 80-90 ms; two players keep 99% at 130-140 ms. In the app, three copies on one PC played together, the third joining late and leaving first. Not tried: three computers over the real internet, and rumble with a controller in hand.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

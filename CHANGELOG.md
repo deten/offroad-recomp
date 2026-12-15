@@ -4,6 +4,9 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Online play for three on the arcade version. The third player can join at any time, even in a race: the game stops for a moment while everyone gets the host's copy, then goes on. If a guest leaves or drops out, the others race on and the seat is free again. Only the host needs a forwarded port. Everyone needs this release: it can't connect to earlier ones
+- Online: the Online Play page lists the players with their pings, and the game says who joined, who left and who it is waiting for
+- Online: a guest's controller rumbled for player 1's truck instead of their own, and any player's win counted for everyone's achievements. Both now follow your own truck
 - Music and Effects volumes, on Options, Sound and the launcher's settings page, under the main volume and shared by both versions. Each can be turned down or off on its own; at 100% the sound is exactly as before. On the arcade they need the revision 4 romset, whose sound program the port knows
 - Time Trial leaderboards: every finished run posts its time to the track's board through RecompLauncher, one board per track and direction (16 for the arcade, 31 for the SNES), in milliseconds, lower is better. They are drafted into the achievement list (`packaging/achievements.json`, `docs/achievements.md`) for RecompLauncher's review
 - Time Trial's ghost: a new best time keeps the run as the track's ghost, and later runs on that track race it, a faint copy of your truck going round as it did then, in both versions and every view, shader and HD pack. Ghost On/Off is on the Time Trial page (on to start with); the ghosts go in a `ghosts` folder beside `best-times.txt`, about 25-50 KB each

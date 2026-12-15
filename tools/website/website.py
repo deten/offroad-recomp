@@ -300,10 +300,11 @@ def sections(root, problems, rel_json=None):
         '<h3>What you need</h3>\n<div class="tw"><table>\n<thead><tr><th></th><th>Needed</th></tr></thead>\n<tbody>\n'
         '<tr><td>Your romset</td><td><code>offroad.zip</code>, MAME set <code>offroad</code> (rev 4), as MAME keeps it</td></tr>\n'
         '<tr><td>Windows</td><td>Windows 10 or 11, 64-bit</td></tr>\n'
-        '<tr><td>Linux</td><td>64-bit, glibc 2.39 or newer (Ubuntu 24.04 and later); an AppImage for older systems is planned</td></tr>\n'
+        '<tr><td>Linux</td><td>64-bit, glibc 2.31 or newer (Ubuntu 20.04 and later), as an AppImage or a tarball</td></tr>\n'
         '<tr><td>Controls</td><td>Keyboard, or up to three controllers; the Steam Controller\'s gyro and trackpads work for steering</td></tr>\n'
         '</tbody></table></div>\n'
-        '<h3>What goes online</h3>\n<p>Nothing. The game has no update check, no telemetry and no network code. '
+        '<h3>What goes online</h3>\n<p>Nothing unless you choose it. There is no update check and no telemetry. Online Play connects to the '
+        'players you race, directly, and the optional RetroAchievements sign-in talks to retroachievements.org. '
         'This page loads nothing from other sites.</p>\n'))
 
     # Progress: roadmap and changelog.
@@ -333,7 +334,7 @@ def sections(root, problems, rel_json=None):
         'exactly: both Z80s run in true instruction order, and video, sound, the EEPROM and battery RAM are built to '
         'match the hardware. The game\'s timing comes from the arcade, not your monitor, so it plays at the same '
         'speed on any display.</p>\n'
-        '<p>Static recompilation is next: the first time you play, the game code in your romset is translated to C '
+        '<p>The game code is statically recompiled: when you play, the game code in your romset is translated to C '
         'and compiled on your own machine, so no translated game code is ever shipped. The interpreter stays as a '
         'fallback, and the two are checked against each other frame by frame.</p>\n'
         '<p>Every enhancement works on the finished arcade picture and sound, never inside the game, so none of them '

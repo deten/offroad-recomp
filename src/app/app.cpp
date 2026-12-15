@@ -2,6 +2,7 @@
 #include "core/machine_timing.h"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -1038,8 +1039,10 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::Info, l});
         };
         if (!net_) {
-            info("Race a friend over the internet or a home network.");
-            info("One hosts; the other joins with the host's address.");
+            info(std::string(machine_ && machine_->players() > 2 ? "Race one or two friends" : "Race a friend") +
+                 " over the internet or a home network.");
+            info(machine_ && machine_->players() > 2 ? "One hosts; the others join with the host's address."
+                                                    : "One hosts; the other joins with the host's address.");
             v.push_back({Item::NetHost, {"Host a Game", "Port " + std::to_string(settings_.net_port)}});
             std::string addr = settings_.net_address.empty() ? std::string("(type it)") : settings_.net_address;
             if (editing_address_ && typing_into_ == &settings_.net_address) addr = settings_.net_address + "_";
@@ -1048,12 +1051,18 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::NetDelay, {"Input Delay (host)", std::to_string(settings_.net_delay) + (settings_.net_delay == 1 ? " frame" : " frames"), true}});
         } else {
             info(net_status());
-            if (net_->state() == net::SessionState::Connecting && net_host_) {
+            if (net_->running())
+                for (int seat = 0; seat < net_->seats(); ++seat)
+                    if (net_->present() >> seat & 1) info(net_player_line(seat));
+            // The host's address, while there is room for another player.
+            const unsigned full = (1u << net_->seats()) - 1;
+            if (net_host_ && net_->state() != net::SessionState::Syncing && (net_->present() & full) != full) {
+                if (net_->running()) info("Room for another player, at any time.");
                 const auto addrs = net::local_addresses();
                 std::string list;
                 for (const auto& a : addrs) list += (list.empty() ? "" : ", ") + a;
                 if (!list.empty()) info("Your address here: " + list);
-                info("Over the internet, forward UDP port " + std::to_string(settings_.net_port) + " to this computer.");
+                info("Over the internet, forward UDP port " + std::to_string(net_link_->port()) + " to this computer.");
             }
             v.push_back({Item::NetLeave, {"Leave"}});
         }
@@ -1732,6 +1741,8 @@ void App::net_start(bool host, int port) {
     net_link_ = std::move(link);
     net_ = std::make_unique<net::Session>(*machine_, *net_link_, host, net_game_id(), settings_.net_delay);
     net_seen_ = net::SessionState::Connecting;
+    net_present_ = 0;
+    net_late_ = -1;
     net_started_ns_ = SDL_GetTicksNS();
     clock_.set_speed_percent(100.0);
     ach_.casual("netplay");
@@ -1748,6 +1759,7 @@ void App::net_start(bool host, int port) {
 void App::net_update(std::uint64_t now_ns) {
     net_->poll(now_ns);
     const net::SessionState st = net_->state();
+    const bool rows_moved = st != net_seen_ || net_->present() != net_present_;
     if (st == net::SessionState::Syncing && net_seen_ == net::SessionState::Connecting)
         SDL_Log("Online: connected after %.1f s, sending the game", double(now_ns - net_started_ns_) / 1e9);
     if (st != net_seen_ && st == net::SessionState::Running) {
@@ -1755,18 +1767,40 @@ void App::net_update(std::uint64_t now_ns) {
         resync_watchers();
         rewind_.clear();
         presenter_->submit(machine_->frame());
-        show_toast(net_host_ ? "Player 2 joined: you are player 1"
-                             : "Joined: you are player 2");
-        SDL_Log("Online: running after %.1f s, input delay %d", double(now_ns - net_started_ns_) / 1e9,
-                net_->input_delay());
-        net_running_ns_ = now_ns;
-        if (page_ != Page::Closed) close_menu();
+        const std::string me = std::to_string(net_->local_seat() + 1);
+        const unsigned joined = net_->present() & ~net_present_ & ~(1u << net_->local_seat());
+        if (net_running_ns_ && joined) show_toast(net_seats_text(joined) + " joined");
+        else if (!net_running_ns_)
+            show_toast(net_host_ ? net_seats_text(joined) + " joined: you are player 1" : "Joined: you are player " + me);
+        SDL_Log("Online: running after %.1f s as player %s of %d, input delay %d",
+                double(now_ns - net_started_ns_) / 1e9, me.c_str(), std::popcount(net_->present()), net_->input_delay());
+        net_present_ = net_->present();
+        if (!net_running_ns_) {  // the first time; later on, another player has joined
+            net_running_ns_ = now_ns;
+            if (page_ != Page::Closed) close_menu();
+        }
+    }
+    if (st == net::SessionState::Syncing && net_seen_ == net::SessionState::Running)
+        show_toast("Another player is joining...");
+    if (st == net::SessionState::Running) {
+        if (const unsigned left = net_present_ & ~net_->present()) {
+            show_toast(net_seats_text(left) + " left");
+            SDL_Log("Online: %s left", net_seats_text(left).c_str());
+            net_present_ = net_->present();
+        }
+        const int late = net_->waiting_for(now_ns);
+        if (late >= 0 && late != net_late_) show_toast("Waiting for player " + std::to_string(late + 1) + "...");
+        net_late_ = late;
     }
     net_seen_ = st;
+    if (rows_moved && page_ == Page::Online) {  // the players' lines above Leave come and go
+        menu_sel_ = -1;
+        menu_move(1);
+    }
     if (st != net::SessionState::Ended && st != net::SessionState::Desynced) return;
     const double secs = net_running_ns_ ? double(now_ns - net_running_ns_) / 1e9 : 0.0;
     SDL_Log("Online: ended: %s (%llu frames in %.1f s, %llu rollbacks of %llu frames, %llu waits, %llu checks, ping %d ms)",
-            net_->reason().c_str(), static_cast<unsigned long long>(net_->frame()), secs,
+            net_->reason().c_str(), static_cast<unsigned long long>(net_->frames_played()), secs,
             static_cast<unsigned long long>(net_->rollbacks()), static_cast<unsigned long long>(net_->rolled_frames()),
             static_cast<unsigned long long>(net_->waits()), static_cast<unsigned long long>(net_->hashes_checked()),
             net_->ping_ms());
@@ -1788,6 +1822,24 @@ void App::net_update(std::uint64_t now_ns) {
     }
 }
 
+// "Player 2", or "Players 2 and 3".
+std::string App::net_seats_text(unsigned seats) {
+    std::string list;
+    for (int s = 0; s < net::Session::kSeats; ++s)
+        if (seats >> s & 1) list += (list.empty() ? "" : " and ") + std::to_string(s + 1);
+    return (std::popcount(seats) > 1 ? "Players " : "Player ") + list;
+}
+
+// A player's line on the Online Play page. A guest knows the way to the host only.
+std::string App::net_player_line(int seat) const {
+    std::string s = "Player " + std::to_string(seat + 1);
+    if (seat == net_->local_seat()) s += ": you";
+    if (seat == 0) s += net_host_ ? ", hosting" : ": the host";
+    if (seat != net_->local_seat() && (net_host_ || seat == 0))
+        s += (seat == 0 ? ", ping " : ": ping ") + std::to_string(net_->ping_ms(seat)) + " ms";
+    return s;
+}
+
 std::string App::net_status() const {
     if (!net_) return "";
     switch (net_->state()) {
@@ -1795,10 +1847,10 @@ std::string App::net_status() const {
             return net_host_ ? "Waiting for a player on port " + std::to_string(net_link_->port()) + "..."
                              : "Calling " + settings_.net_address + "...";
         case net::SessionState::Syncing:
-            return net_host_ ? "Sending the game to player 2..." : "Getting the host's game...";
+            return net_host_ ? "Sending the game to " + net_seats_text(net_->present() & ~1u) + "..." : "Getting the host's game...";
         case net::SessionState::Running:
-            return "Online as player " + std::to_string(net_->local_seat() + 1) + ", ping " +
-                   std::to_string(net_->ping_ms()) + " ms, delay " + std::to_string(net_->input_delay());
+            return "Online with " + std::to_string(std::popcount(net_->present())) + " players, input delay " +
+                   std::to_string(net_->input_delay()) + (net_->input_delay() == 1 ? " frame" : " frames");
         default:
             return net_->reason();
     }
@@ -1946,6 +1998,11 @@ void App::apply_hd_pack() {
 void App::on_game_event(const GameEvent& e) {
     using K = GameEventKind;
     const bool snes = snes_playing();
+    // Online, this player's truck only: the others' are felt, and won with, on their own
+    // computers. Its controller here is the first.
+    const bool net = net_ && net_->running();
+    if (net && e.kind != K::RaceStart && e.truck != net_->local_seat()) return;
+    const int pad = net ? 0 : e.truck;
     switch (e.kind) {
         case K::RaceStart: {
             const char* name = snes ? snes::track_name(e.value) : leland::track_name(e.value);
@@ -1956,15 +2013,15 @@ void App::on_game_event(const GameEvent& e) {
             break;
         }
         case K::Lap:
-            input_.rumble(e.truck, 0.0f, 0.18f, 70);  // a small buzz
+            input_.rumble(pad, 0.0f, 0.18f, 70);  // a small buzz
             break;
         case K::Nitro:
-            input_.rumble(e.truck, 0.8f, 0.5f, 450);
+            input_.rumble(pad, 0.8f, 0.5f, 450);
             break;
         case K::Landing: {
             // Harder landings rumble harder: from the game's own thud threshold (64) up.
             const float k = std::clamp(float(e.value - 40) / 100.0f, 0.3f, 1.0f);
-            input_.rumble(e.truck, k, k * 0.6f, 160 + int(k * 120));
+            input_.rumble(pad, k, k * 0.6f, 160 + int(k * 120));
             break;
         }
         case K::WallHit:
@@ -1975,8 +2032,8 @@ void App::on_game_event(const GameEvent& e) {
             const Uint64 now = SDL_GetTicks();
             if (now - last_knock_[std::size_t(e.truck)] < 300) break;
             last_knock_[std::size_t(e.truck)] = now;
-            if (e.kind == K::WallHit) input_.rumble(e.truck, 0.55f, 0.35f, 150);
-            else input_.rumble(e.truck, 0.35f, 0.45f, 110);
+            if (e.kind == K::WallHit) input_.rumble(pad, 0.55f, 0.35f, 150);
+            else input_.rumble(pad, 0.35f, 0.45f, 110);
             break;
         }
         case K::RaceResult: {
@@ -1986,7 +2043,7 @@ void App::on_game_event(const GameEvent& e) {
             const int used = snes ? snes_watcher_.nitros_used(e.truck) : watcher_.nitros_used(e.truck);
             ach_.event(pre + "race_finished");
             if (e.value == 1) {
-                input_.rumble(e.truck, 0.6f, 0.9f, 900);
+                input_.rumble(pad, 0.6f, 0.9f, 900);
                 ach_.event(pre + "race_won");
                 if (!race_track_.empty()) {
                     // "Leapin' Lizards" -> race_won_leapin_lizards
@@ -2238,7 +2295,7 @@ std::vector<MenuLine> App::launch_lines() const {
         case Launch::TimeTrial:
             v.push_back(line("%", "Time Trial", "Race alone against the clock in a stock truck, on the track you choose"));
             break;
-        case Launch::Online: v.push_back(line("@", "Online Play", "Race a friend over the internet or a home network")); break;
+        case Launch::Online: v.push_back(line("@", "Online Play", "Race friends over the internet or a home network")); break;
         case Launch::HowTo: v.push_back(line("?", "How to Play", "The controls for this version, on the keyboard and a controller")); break;
         case Launch::Options: v.push_back(line("=", "Options", "Display, sound, controls, players and gameplay")); break;
         case Launch::Mods: v.push_back(line("+", "Mods", "Switch mods on and off, or add new ones")); break;
@@ -2516,7 +2573,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::ToPlayers: return "Which controller each player uses";
         case Item::ToGameplay: return "Speed, rewind, run-ahead and hints";
         case Item::ToHowTo: return "The controls for this version";
-        case Item::ToOnline: return "Race a friend over the internet or a home network";
+        case Item::ToOnline: return "Race friends over the internet or a home network";
         case Item::ToMods: return "Switch mods on and off, or add new ones";
         case Item::ToRa: return "Sign in and earn achievements";
         case Item::View: return "Original is the game's own picture; Enhanced uses the settings below (F1)";

@@ -247,6 +247,8 @@ private:
     std::uint64_t net_running_ns_ = 0;  // when the session started running
     std::uint64_t net_started_ns_ = 0;  // when it was opened
     net::SessionState net_seen_ = net::SessionState::Connecting;
+    unsigned net_present_ = 0;  // the seats with players, as last shown
+    int net_late_ = -1;         // the seat the game stands waiting for, as last shown
     std::vector<std::uint8_t> net_resume_;  // a guest's own game from before it joined
     bool editing_address_ = false;          // typing into a text line: typing_into_ says which
     std::string* typing_into_ = nullptr;     // the join address, or a RetroAchievements sign-in field
@@ -260,6 +262,8 @@ private:
     void net_start(bool host, int port = 0);
     void net_update(std::uint64_t now_ns);
     std::string net_status() const;
+    std::string net_player_line(int seat) const;
+    static std::string net_seats_text(unsigned seats);
     bool online() const { return net_ != nullptr; }
     void handle_address_typing(const SDL_Event& e);
     snes::Watcher snes_watcher_;

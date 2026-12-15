@@ -21,7 +21,7 @@ enum Type : std::uint8_t {
     kPong,
     kBye,
 };
-enum Refusal : std::uint8_t { kWrongGame = 1, kWrongProtocol };
+enum Refusal : std::uint8_t { kWrongGame = 1, kWrongProtocol, kFull };
 
 constexpr std::size_t kChunkBytes = 1024;
 constexpr std::uint32_t kWindow = 32;               // chunks in flight
@@ -31,8 +31,10 @@ constexpr std::uint64_t kHelloNs = 250 * kMs;
 constexpr std::uint64_t kKeepAliveNs = 16 * kMs;
 constexpr std::uint64_t kTimeoutNs = 6000 * kMs;
 constexpr std::uint64_t kConnectTimeoutNs = 12000 * kMs;
-constexpr int kMaxInputsPerPacket = 64;
+constexpr std::uint32_t kMaxInputsPerSeat = 64;
 constexpr std::uint32_t kHashEvery = 60;
+constexpr std::uint64_t kPingNs = 1000 * kMs;
+constexpr std::uint64_t kStalledNs = 1000 * kMs;
 
 struct Writer {
     std::vector<std::uint8_t> b;
@@ -108,47 +110,61 @@ bool SeatInput::operator==(const SeatInput& o) const {
 
 bool UdpLink::host(std::uint16_t port, std::string& error, bool this_computer_only) {
     is_host_ = true;
-    peer_ = Address{};
+    sides_ = {};
     return socket_.open(port, error, this_computer_only);
 }
 
 bool UdpLink::join(const std::string& address, std::uint16_t default_port, std::string& error,
                    bool this_computer_only) {
     is_host_ = false;
-    if (!resolve(address, default_port, peer_, error)) return false;
+    sides_ = {};
+    if (!resolve(address, default_port, sides_[0].address, error)) return false;
     return socket_.open(0, error, this_computer_only);
 }
 
-void UdpLink::send(const std::vector<std::uint8_t>& packet) {
-    if (peer_.valid()) socket_.send_to(peer_, packet.data(), packet.size());
+void UdpLink::send(int to, const std::vector<std::uint8_t>& packet) {
+    const Address& a = sides_[std::size_t(to)].address;
+    if (a.valid()) socket_.send_to(a, packet.data(), packet.size());
 }
 
-bool UdpLink::receive(std::vector<std::uint8_t>& packet) {
+void UdpLink::keep(int side, bool on) { sides_[std::size_t(side)].kept = on; }
+
+bool UdpLink::receive(int& from, std::vector<std::uint8_t>& packet) {
     for (;;) {
-        Address from;
-        const int n = socket_.receive(from, buffer_.data(), buffer_.size());
+        Address address;
+        const int n = socket_.receive(address, buffer_.data(), buffer_.size());
         if (n < 0) return false;
-        // The host takes its guest from the first packet that arrives; after that, and for a
-        // guest always, packets from anyone else are dropped.
-        if (is_host_ && !peer_.valid()) peer_ = from;
-        if (!(from == peer_)) continue;
+        std::size_t i = 0;
+        while (i < sides_.size() && !(sides_[i].address.valid() && sides_[i].address == address)) ++i;
+        if (i == sides_.size()) {
+            if (!is_host_) continue;  // a guest hears only its host
+            // Someone new: the next place that isn't a player's.
+            do next_ = (next_ + 1) % sides_.size();
+            while (sides_[next_].kept);
+            i = next_;
+            sides_[i].address = address;
+        }
+        from = int(i);
         packet.assign(buffer_.begin(), buffer_.begin() + n);
         return true;
     }
 }
 
-// --- Session -------------------------------------------------------------------------------
+// --- Session: the game ---------------------------------------------------------------------
 
 Session::Session(Machine& machine, Link& link, bool host, std::uint32_t game_id, int input_delay)
-    : m_(machine), link_(link), host_(host), game_id_(game_id), delay_(std::clamp(input_delay, 0, 8)) {}
+    : m_(machine), link_(link), host_(host), game_id_(game_id), delay_(std::clamp(input_delay, 0, 8)),
+      seat_(host ? 0 : 1) {
+    if (!host_) peers_.emplace_back();  // the host: link 0, seat 0
+}
 
 Session::Frame& Session::slot(std::uint32_t f) {
     Frame& s = ring_[f % kRing];
     if (s.number != f) {
         s = Frame{};
         s.number = f;
-        // The first frames, before either side's controls can arrive: nobody touches anything.
-        if (f < std::uint32_t(delay_)) s.known = {true, true};
+        // The first frames, before any side's controls can arrive: nobody touches anything.
+        if (f < std::uint32_t(delay_)) s.known.fill(true);
     }
     return s;
 }
@@ -158,37 +174,46 @@ const Session::Frame* Session::find(std::uint32_t f) const {
     return s.number == f ? &s : nullptr;
 }
 
-SeatInput Session::guess(std::uint32_t f) const {
-    // The other seat's latest known controls, held on, with no coin dropped.
-    const std::uint32_t last = std::min(f, remote_known_);
+// Every other seat's controls are known for frames before this.
+std::uint32_t Session::others_known() const {
+    std::uint32_t least = kNone;
+    for (int s = 0; s < kSeats; ++s)
+        if (s != seat_ && active(s)) least = std::min(least, known_[std::size_t(s)]);
+    return least;
+}
+
+SeatInput Session::guess(std::uint32_t f, int seat) const {
+    // The seat's latest known controls, held on, with no coin dropped.
+    const std::size_t i = std::size_t(seat);
+    const std::uint32_t last = std::min(f, known_[i]);
     SeatInput g;
     if (last > 0)
-        if (const Frame* s = find(last - 1); s && s->known[std::size_t(remote())]) g = s->input[std::size_t(remote())];
+        if (const Frame* s = find(last - 1); s && s->known[i]) g = s->input[i];
     g.coin = false;
     return g;
 }
 
 SeatInput Session::input_used(std::uint32_t f, int seat) const {
     const Frame* s = find(f);
-    if (!s) return {};
-    if (seat == remote() && !s->known[std::size_t(seat)]) return s->guessed;
-    return s->input[std::size_t(seat)];
+    if (!s || !active(seat)) return {};
+    const std::size_t i = std::size_t(seat);
+    return s->known[i] ? s->input[i] : s->guessed[i];
 }
 
 void Session::run(std::uint32_t f, bool keep_audio) {
-    const std::size_t i = f % states_.size();
-    m_.save_state(states_[i]);
-    state_frame_[i] = f;
+    const std::size_t at = f % states_.size();
+    m_.save_state(states_[at]);
+    state_frame_[at] = f;
     Frame& s = slot(f);
-    const int me = local_seat(), them = remote();
-    const SeatInput mine = s.input[std::size_t(me)];
-    const SeatInput theirs = s.known[std::size_t(them)] ? s.input[std::size_t(them)] : guess(f);
-    s.guessed = theirs;
     MachineInputs in;
-    in.player[me] = mine.player;
-    in.coin[me] = mine.coin;
-    in.player[them] = theirs.player;
-    in.coin[them] = theirs.coin;
+    for (int seat = 0; seat < kSeats; ++seat) {
+        if (!active(seat)) continue;
+        const std::size_t i = std::size_t(seat);
+        const SeatInput use = s.known[i] ? s.input[i] : guess(f, seat);
+        s.guessed[i] = use;
+        in.player[seat] = use.player;
+        in.coin[seat] = use.coin;
+    }
     m_.run_frame(in);
     if (keep_audio) {
         m_.drain_audio(audio_);
@@ -205,25 +230,55 @@ void Session::take_audio(std::vector<float>& out) {
     audio_.clear();
 }
 
+// Another seat's controls for the frame after the last one known.
+void Session::take_input(int seat, std::uint32_t f, const SeatInput& in) {
+    const std::size_t i = std::size_t(seat);
+    Frame& s = slot(f);
+    s.input[i] = in;
+    s.known[i] = true;
+    if (s.played && !(s.guessed[i] == in)) rollback_to_ = std::min(rollback_to_, f);
+    ++known_[i];
+}
+
+// The host plays the seat of a guest that has gone, hands off the controls, from where the
+// guest's own end. The other guest gets them like any other controls.
+void Session::fill_left_seats() {
+    if (!host_) return;
+    for (int seat = 1; seat < kSeats; ++seat) {
+        if (!active(seat) || (present_ >> seat & 1)) continue;
+        const std::uint32_t& known = known_[std::size_t(seat)];
+        while (known <= frame_ + std::uint32_t(delay_)) take_input(seat, known, {});
+    }
+}
+
 bool Session::step(const SeatInput& local, std::uint64_t now_ns) {
     if (state_ != SessionState::Running) return false;
-    // Too far ahead of the other side's controls: wait for them.
-    if (frame_ >= remote_known_ + kMaxRollback) {
-        send_inputs(now_ns);
+    if (!host_ && !heard_input_) return false;  // the host is still waiting for the other guest
+    fill_left_seats();
+    // Too far ahead of another side's controls: wait for them.
+    if (frame_ >= others_known() + std::uint32_t(kMaxRollback)) {
+        if (stalled_ns_ == 0) stalled_ns_ = now_ns;
+        for (auto& p : peers_) send_inputs(p, now_ns);
         return false;
     }
-    // Further ahead of the other side than it is of us: wait a frame (at most one in 20)
-    // so the two stay in step and neither does all the replaying.
-    if (advantage_gap_ >= 2.0f && frame_ >= last_wait_ + 20) {
+    stalled_ns_ = 0;
+    // Further ahead of another side than it is of us: wait a frame (at most one in 20) so all
+    // stay in step and no side does all the replaying. The host waits for the slowest guest,
+    // and the guests keep to the host.
+    float gap = 0;
+    for (const auto& p : peers_) gap = std::max(gap, p.gap);
+    if (gap >= 2.0f && frame_ >= last_wait_ + 20) {
         last_wait_ = frame_;
         ++waits_;
-        advantage_gap_ -= 2.0f;
+        for (auto& p : peers_) p.gap -= 2.0f;
         return false;
     }
 
-    Frame& mine = slot(frame_ + std::uint32_t(delay_));
-    mine.input[std::size_t(local_seat())] = local;
-    mine.known[std::size_t(local_seat())] = true;
+    const std::uint32_t pressed = frame_ + std::uint32_t(delay_);
+    Frame& mine = slot(pressed);
+    mine.input[std::size_t(seat_)] = local;
+    mine.known[std::size_t(seat_)] = true;
+    known_[std::size_t(seat_)] = pressed + 1;
 
     if (rollback_to_ < frame_) {
         const std::size_t i = rollback_to_ % states_.size();
@@ -237,355 +292,506 @@ bool Session::step(const SeatInput& local, std::uint64_t now_ns) {
             ++rolled_frames_;
         }
     }
-    rollback_to_ = ~0u;
+    rollback_to_ = kNone;
     run(frame_, true);
     ++frame_;
-    send_inputs(now_ns);
+    ++played_;
+    for (auto& p : peers_) send_inputs(p, now_ns);
     check_hashes();
     return true;
 }
 
-void Session::send_inputs(std::uint64_t now_ns) {
-    if (state_ != SessionState::Running) return;
-    Writer w(kInput, kProtocol);
-    w.u32(frame_);
-    w.u32(remote_frame_);
-    w.u32(remote_known_);
-    const std::uint32_t last = frame_ + std::uint32_t(delay_);  // our controls are known up to here
-    std::uint32_t first = std::max(remote_acked_, last > std::uint32_t(kMaxInputsPerPacket) ? last - std::uint32_t(kMaxInputsPerPacket) : 0u);
-    // Only frames whose slot still holds our controls.
-    while (first < last) {
-        const Frame* s = find(first);
-        if (s && s->known[std::size_t(local_seat())]) break;
-        ++first;
-    }
-    std::uint32_t count = 0;
-    while (first + count < last && count < std::uint32_t(kMaxInputsPerPacket)) {
-        const Frame* s = find(first + count);
-        if (!s || !s->known[std::size_t(local_seat())]) break;
-        ++count;
-    }
-    w.u32(hash_frame_);
-    w.u64(hash_);
-    w.u32(first);
-    w.u8(std::uint8_t(count));
-    for (std::uint32_t k = 0; k < count; ++k) put_input(w, find(first + k)->input[std::size_t(local_seat())]);
-    link_.send(w.b);
-    last_send_ns_ = now_ns;
+int Session::ping_ms(int seat) const {
+    int ms = 0;
+    for (const auto& p : peers_)
+        if (seat < 0 || p.seat == seat) ms = std::max(ms, p.rtt_ms);
+    return ms;
 }
 
-// A hash of a frame from one side; when the other side's for that frame is in, they must match.
-void Session::compare_hash(std::uint32_t frame, std::uint64_t hash, bool mine) {
-    auto& others = mine ? their_hashes_ : my_hashes_;
-    for (auto it = others.begin(); it != others.end(); ++it)
-        if (it->first == frame) {
-            const bool same = it->second == hash;
-            others.erase(it);
-            if (!same) end(SessionState::Desynced, "the two games differ from frame " + std::to_string(frame));
-            else ++hashes_checked_;
-            return;
-        }
-    auto& keep = mine ? my_hashes_ : their_hashes_;
-    keep.push_back({frame, hash});
-    if (keep.size() > 64) keep.erase(keep.begin(), keep.begin() + 32);
+int Session::waiting_for(std::uint64_t now_ns) const {
+    if (state_ != SessionState::Running || stalled_ns_ == 0 || now_ns - stalled_ns_ < kStalledNs) return -1;
+    int slowest = -1;
+    for (int s = 0; s < kSeats; ++s)
+        if (s != seat_ && active(s) && (slowest < 0 || known_[std::size_t(s)] < known_[std::size_t(slowest)])) slowest = s;
+    return slowest;
+}
+
+// --- Session: checking the games against each other ------------------------------------------
+
+void Session::compare_hash(Peer& peer, std::uint32_t frame, std::uint64_t theirs, std::uint64_t ours) {
+    if (theirs == ours) {
+        ++hashes_checked_;
+        return;
+    }
+    say_bye(peer.link, true);
+    const std::string why = "the two games differ from frame " + std::to_string(frame);
+    if (host_) drop_peer(std::size_t(&peer - peers_.data()), why, true);
+    else end(SessionState::Desynced, why);
 }
 
 void Session::check_hashes() {
-    // A frame's hash is final once both seats' controls are known for it, it was played,
+    // A frame's hash is final once every seat's controls are known for it, it was played,
     // and no replay before it is pending.
-    while (next_hash_ < remote_known_ && next_hash_ < frame_ && next_hash_ < rollback_to_) {
-        const Frame* s = find(next_hash_);
-        if (s && s->played) {
-            hash_frame_ = next_hash_;
-            hash_ = s->hash;
-            compare_hash(next_hash_, s->hash, true);
-            if (state_ != SessionState::Running) return;
-        }
+    while (next_hash_ < others_known() && next_hash_ < frame_ && next_hash_ < rollback_to_) {
+        const std::uint32_t f = next_hash_;
         next_hash_ += kHashEvery;
+        const Frame* s = find(f);
+        if (!s || !s->played) continue;
+        hash_frame_ = f;
+        hash_ = s->hash;
+        my_hashes_.push_back({f, s->hash});
+        if (my_hashes_.size() > 32) my_hashes_.erase(my_hashes_.begin());
+        for (std::size_t i = peers_.size(); i-- > 0 && open();) {
+            Hashes& theirs = peers_[i].hashes;
+            const auto it = std::find_if(theirs.begin(), theirs.end(), [f](const auto& h) { return h.first == f; });
+            if (it == theirs.end()) continue;
+            const std::uint64_t h = it->second;
+            theirs.erase(it);
+            compare_hash(peers_[i], f, h, hash_);
+        }
+        if (!open()) return;
     }
+}
+
+// --- Session: the network --------------------------------------------------------------------
+
+Session::Peer* Session::peer_of(int link) {
+    for (auto& p : peers_)
+        if (p.link == link) return &p;
+    return nullptr;
+}
+
+void Session::send_inputs(Peer& peer, std::uint64_t now_ns) {
+    if (state_ != SessionState::Running) return;
+    Writer w(kInput, kProtocol);
+    w.u8(epoch_);
+    w.u8(std::uint8_t(present_));
+    w.u32(frame_);
+    w.u32(peer.frame);
+    for (const std::uint32_t k : known_) w.u32(k);
+    w.u32(hash_frame_);
+    w.u64(hash_);
+    // Ours, and from the host the other guest's: all that this side hasn't said it has.
+    for (int seat = 0; seat < kSeats; ++seat) {
+        if (!active(seat) || seat == peer.seat || (!host_ && seat != seat_)) continue;
+        const std::size_t i = std::size_t(seat);
+        const std::uint32_t last = known_[i];
+        std::uint32_t first = std::max(peer.acked[i], last > kMaxInputsPerSeat ? last - kMaxInputsPerSeat : 0u);
+        // Only frames whose slot still holds them.
+        auto held = [&](std::uint32_t f) {
+            const Frame* s = find(f);
+            return s && s->known[i];
+        };
+        while (first < last && !held(first)) ++first;
+        std::uint32_t count = 0;
+        while (first + count < last && held(first + count)) ++count;
+        w.u8(std::uint8_t(seat));
+        w.u32(first);
+        w.u8(std::uint8_t(count));
+        for (std::uint32_t k = 0; k < count; ++k) put_input(w, find(first + k)->input[i]);
+    }
+    link_.send(peer.link, w.b);
+    peer.sent_ns = now_ns;
+}
+
+void Session::refuse(int to, std::uint8_t why) {
+    Writer w(kRefuse, kProtocol);
+    w.u8(why);
+    link_.send(to, w.b);
+}
+
+void Session::say_bye(int to, bool differ) {
+    Writer w(kBye, kProtocol);
+    w.u8(differ ? 1 : 0);
+    for (int i = 0; i < 3; ++i) link_.send(to, w.b);  // one may be lost
 }
 
 void Session::poll(std::uint64_t now_ns) {
     if (started_ns_ == 0) started_ns_ = now_ns;
-    if (last_heard_ns_ == 0) last_heard_ns_ = now_ns;
     std::vector<std::uint8_t> p;
-    while (state_ != SessionState::Ended && state_ != SessionState::Desynced && link_.receive(p)) handle(p, now_ns);
-    if (state_ == SessionState::Ended || state_ == SessionState::Desynced) return;
+    int from = 0;
+    while (open() && link_.receive(from, p)) handle(from, p, now_ns);
+    if (!open()) return;
 
     if (state_ == SessionState::Connecting) {
-        if (!host_ && now_ns - last_send_ns_ >= kHelloNs) {
+        if (host_) return;
+        if (now_ns - asked_ns_ >= kHelloNs) {
             Writer w(kHello, kProtocol);
             w.u32(game_id_);
-            link_.send(w.b);
-            last_send_ns_ = now_ns;
+            link_.send(0, w.b);
+            asked_ns_ = now_ns;
         }
-        if (!host_ && now_ns - started_ns_ > kConnectTimeoutNs) end(SessionState::Ended, "no answer from the host");
+        if (now_ns - started_ns_ > kConnectTimeoutNs) end(SessionState::Ended, "no answer from the host");
         return;
     }
-    if (now_ns - last_heard_ns_ > kTimeoutNs) {
-        end(SessionState::Ended, "the other player stopped answering");
-        return;
+    for (std::size_t i = peers_.size(); i-- > 0 && open();) {
+        if (now_ns - peers_[i].heard_ns <= kTimeoutNs) continue;
+        if (host_) drop_peer(i, "the other player stopped answering");
+        else end(SessionState::Ended, "the host stopped answering");
+    }
+    if (!open()) return;
+    for (auto& peer : peers_) {
+        if (now_ns - peer.ping_ns < kPingNs) continue;
+        Writer w(kPing, kProtocol);
+        w.u64(now_ns);
+        link_.send(peer.link, w.b);
+        peer.ping_ns = now_ns;
     }
     if (state_ == SessionState::Syncing) {
-        if (host_) send_state_chunks(now_ns);
-        else if (now_ns - last_send_ns_ >= kHelloNs) {
+        if (host_) {
+            for (auto& peer : peers_) send_game(peer, now_ns);
+        } else if (now_ns - asked_ns_ >= kHelloNs) {
             Writer w(kChunkAck, kProtocol);
             std::uint32_t have = 0;
             while (have < chunks_ && chunk_have_[have]) ++have;
+            w.u8(epoch_);
             w.u32(have);
-            link_.send(w.b);
-            last_send_ns_ = now_ns;
+            link_.send(0, w.b);
+            asked_ns_ = now_ns;
         }
         return;
     }
     // Running.
-    if (now_ns - last_send_ns_ >= kKeepAliveNs) send_inputs(now_ns);
+    for (auto& peer : peers_)
+        if (now_ns - peer.sent_ns >= kKeepAliveNs) send_inputs(peer, now_ns);
     // Until the host's controls come, it may not have heard we're ready: say it again.
-    if (!host_ && !heard_input_ && now_ns - last_ready_ns_ >= kHelloNs) {
+    if (!host_ && !heard_input_ && now_ns - asked_ns_ >= kHelloNs) {
         Writer w(kReady, kProtocol);
-        link_.send(w.b);
-        last_ready_ns_ = now_ns;
-    }
-    if (now_ns - last_ping_ns_ >= 1000 * kMs) {
-        Writer w(kPing, kProtocol);
-        w.u64(now_ns);
-        link_.send(w.b);
-        last_ping_ns_ = now_ns;
+        w.u8(epoch_);
+        link_.send(0, w.b);
+        asked_ns_ = now_ns;
     }
 }
 
-void Session::send_state_chunks(std::uint64_t now_ns) {
-    if (!welcomed_) {
+// The host, when a guest joins: everyone starts from the host's game as it is now.
+void Session::begin_epoch(std::uint64_t now_ns) {
+    std::vector<std::uint8_t> raw;
+    if (!m_.save_state(raw)) {
+        end(SessionState::Ended, "this game can't be shared");
+        return;
+    }
+    mz_ulong size = mz_compressBound(mz_ulong(raw.size()));
+    blob_.resize(4 + size);
+    for (int i = 0; i < 4; ++i) blob_[std::size_t(i)] = std::uint8_t(raw.size() >> (8 * i));
+    if (mz_compress2(blob_.data() + 4, &size, raw.data(), mz_ulong(raw.size()), 6) != MZ_OK) {
+        end(SessionState::Ended, "couldn't pack the game to send");
+        return;
+    }
+    blob_.resize(4 + size);
+    blob_size_ = std::uint32_t(blob_.size());
+    chunks_ = std::uint32_t((blob_.size() + kChunkBytes - 1) / kChunkBytes);
+    ++epoch_;
+    active_ = 1;
+    for (auto& p : peers_) {
+        active_ |= 1u << p.seat;
+        p.welcomed = p.ready = false;
+        p.chunks_acked = p.chunks_sent = 0;
+        p.welcome_ns = p.chunk_ns = 0;
+    }
+    present_ = active_;
+    state_ = SessionState::Syncing;
+    for (auto& p : peers_) send_game(p, now_ns);
+}
+
+void Session::send_game(Peer& peer, std::uint64_t now_ns) {
+    if (peer.ready) return;
+    if (!peer.welcomed) {
         // Until the guest answers the welcome (with an ack, even of nothing), say it again;
         // the game itself waits, as the guest would drop it.
-        if (last_welcome_ns_ == 0 || now_ns - last_welcome_ns_ >= kHelloNs) {
+        if (peer.welcome_ns == 0 || now_ns - peer.welcome_ns >= kHelloNs) {
             Writer w(kWelcome, kProtocol);
             w.u32(game_id_);
+            w.u8(epoch_);
             w.u32(blob_size_);
             w.u32(chunks_);
             w.u8(std::uint8_t(delay_));
-            link_.send(w.b);
-            last_welcome_ns_ = now_ns;
+            w.u8(std::uint8_t(peer.seat));
+            w.u8(std::uint8_t(active_));
+            link_.send(peer.link, w.b);
+            peer.welcome_ns = now_ns;
         }
         return;
     }
-    if (now_ns - last_send_ns_ >= kResendNs) chunks_sent_ = chunks_acked_;  // nothing new acked: go back
-    const std::uint32_t until = std::min(chunks_, chunks_acked_ + kWindow);
+    if (now_ns - peer.chunk_ns >= kResendNs) peer.chunks_sent = peer.chunks_acked;  // nothing new acked: go back
+    const std::uint32_t until = std::min(chunks_, peer.chunks_acked + kWindow);
     bool sent = false;
-    while (chunks_sent_ < until) {
-        const std::uint32_t i = chunks_sent_++;
+    while (peer.chunks_sent < until) {
+        const std::uint32_t i = peer.chunks_sent++;
         Writer w(kChunk, kProtocol);
+        w.u8(epoch_);
         w.u32(i);
         const std::size_t at = std::size_t(i) * kChunkBytes;
         w.bytes(blob_.data() + at, std::min(kChunkBytes, blob_.size() - at));
-        link_.send(w.b);
+        link_.send(peer.link, w.b);
         sent = true;
     }
-    if (sent) last_send_ns_ = now_ns;
+    if (sent) peer.chunk_ns = now_ns;
 }
 
-void Session::handle(const std::vector<std::uint8_t>& p, std::uint64_t now_ns) {
-    if (p.size() < 6 || p[0] != 'O' || p[1] != 'R' || p[2] != 'N' || p[3] != 'P') return;
-    last_heard_ns_ = now_ns;
-    const std::uint8_t type = p[5];
-    if (p[4] != kProtocol) {
-        if (host_ && type == kHello) {
-            Writer w(kRefuse, kProtocol);
-            w.u8(kWrongProtocol);
-            link_.send(w.b);
-        } else {
-            end(SessionState::Ended, "the other player has another version of the game's netplay");
-        }
-        return;
-    }
-    Reader r(p, 6);
-    switch (type) {
-    case kHello: {
-        if (host_ && state_ == SessionState::Syncing && !welcomed_) {
-            last_welcome_ns_ = 0;  // our welcome was lost: say it again now
-            send_state_chunks(now_ns);
-            return;
-        }
-        if (!host_ || state_ != SessionState::Connecting) return;
-        if (r.u32() != game_id_) {
-            Writer w(kRefuse, kProtocol);
-            w.u8(kWrongGame);
-            link_.send(w.b);
-            return;
-        }
-        // Send the whole machine: the guest's copy then starts the same as ours.
-        std::vector<std::uint8_t> raw;
-        if (!m_.save_state(raw)) {
-            end(SessionState::Ended, "this game can't be shared");
-            return;
-        }
-        mz_ulong size = mz_compressBound(mz_ulong(raw.size()));
-        blob_.resize(4 + size);
-        for (int i = 0; i < 4; ++i) blob_[std::size_t(i)] = std::uint8_t(raw.size() >> (8 * i));
-        if (mz_compress2(blob_.data() + 4, &size, raw.data(), mz_ulong(raw.size()), 6) != MZ_OK) {
-            end(SessionState::Ended, "couldn't pack the game to send");
-            return;
-        }
-        blob_.resize(4 + size);
-        blob_size_ = std::uint32_t(blob_.size());
-        chunks_ = std::uint32_t((blob_.size() + kChunkBytes - 1) / kChunkBytes);
-        chunks_acked_ = chunks_sent_ = 0;
-        state_ = SessionState::Syncing;
-        last_send_ns_ = 0;
-        send_state_chunks(now_ns);
-        return;
-    }
-    case kWelcome: {
-        if (host_ || state_ != SessionState::Connecting) return;
-        if (r.u32() != game_id_) return;
-        blob_size_ = r.u32();
-        chunks_ = r.u32();
-        const int delay = r.u8();
-        if (!r.ok || blob_size_ < 4 || blob_size_ > (64u << 20) || chunks_ != (blob_size_ + kChunkBytes - 1) / kChunkBytes) {
-            end(SessionState::Ended, "the host sent a game this can't read");
-            return;
-        }
-        delay_ = std::clamp(delay, 0, 8);
-        blob_.assign(blob_size_, 0);
-        chunk_have_.assign(chunks_, false);
-        state_ = SessionState::Syncing;
-        last_send_ns_ = 0;
-        return;
-    }
-    case kRefuse: {
-        const std::uint8_t why = r.u8();
-        end(SessionState::Ended, why == kWrongGame ? "the host is playing another game or version"
-                                                   : "the host has another version of the game's netplay");
-        return;
-    }
-    case kChunk: {
-        if (!host_ && state_ == SessionState::Running && !heard_input_) {
-            // Our last acknowledgement was lost: the host is still sending. We have it all.
-            Writer w(kReady, kProtocol);
-            link_.send(w.b);
-            return;
-        }
-        if (host_ || state_ != SessionState::Syncing) return;
-        const std::uint32_t i = r.u32();
-        if (!r.ok || i >= chunks_) return;
-        const std::size_t at = std::size_t(i) * kChunkBytes;
-        const std::size_t n = std::min(kChunkBytes, blob_.size() - at);
-        if (p.size() - r.at != n) return;
-        std::copy(p.begin() + std::ptrdiff_t(r.at), p.end(), blob_.begin() + std::ptrdiff_t(at));
-        chunk_have_[i] = true;
-        std::uint32_t have = 0;
-        while (have < chunks_ && chunk_have_[have]) ++have;
-        Writer w(kChunkAck, kProtocol);
-        w.u32(have);
-        link_.send(w.b);
-        last_send_ns_ = now_ns;
-        if (have < chunks_) return;
-        // All here: unpack and load it.
-        const std::size_t raw_size = std::size_t(blob_[0]) | std::size_t(blob_[1]) << 8 | std::size_t(blob_[2]) << 16 |
-                                     std::size_t(blob_[3]) << 24;
-        std::vector<std::uint8_t> raw(raw_size);
-        mz_ulong out = mz_ulong(raw_size);
-        if (raw_size > (256u << 20) ||
-            mz_uncompress(raw.data(), &out, blob_.data() + 4, mz_ulong(blob_.size() - 4)) != MZ_OK || out != raw_size ||
-            !m_.load_state(raw.data(), raw.size())) {
-            end(SessionState::Ended, "couldn't load the host's game");
-            return;
-        }
-        blob_.clear();
-        blob_.shrink_to_fit();
-        state_ = SessionState::Running;
-        remote_known_ = remote_acked_ = std::uint32_t(delay_);
-        Writer ready(kReady, kProtocol);
-        link_.send(ready.b);
-        last_ready_ns_ = now_ns;
-        return;
-    }
-    case kChunkAck: {
-        if (!host_ || state_ != SessionState::Syncing) return;
-        const std::uint32_t have = r.u32();
-        if (!r.ok || have > chunks_) return;
-        if (have > chunks_acked_) {
-            chunks_acked_ = have;
-            chunks_sent_ = std::max(chunks_sent_, have);
-            last_send_ns_ = now_ns;
-        }
-        welcomed_ = true;
-        send_state_chunks(now_ns);
-        return;
-    }
-    case kReady:
-        // The guest has the whole game (READY comes only then), whatever acks were lost.
-        if (host_ && state_ == SessionState::Syncing) start_running();
-        return;
-    case kInput: {
-        if (host_ && state_ == SessionState::Syncing) start_running();  // its READY was lost
-        if (state_ != SessionState::Running) return;
-        heard_input_ = true;
-        const std::uint32_t their_frame = r.u32();
-        const std::uint32_t their_view = r.u32();  // our frame, as they last heard
-        const std::uint32_t ack = r.u32();
-        const std::uint32_t hash_frame = r.u32();
-        const std::uint64_t hash = r.u64();
-        const std::uint32_t first = r.u32();
-        const std::uint32_t count = r.u8();
-        if (!r.ok) return;
-        if (their_frame >= remote_frame_) {
-            remote_frame_ = their_frame;
-            their_advantage_ = int(their_frame) - int(their_view);
-            const int ours = int(frame_) - int(remote_frame_);
-            advantage_gap_ += (float(ours - their_advantage_) - advantage_gap_) * 0.05f;
-        }
-        if (hash_frame != ~0u && hash_frame != their_hash_frame_) {
-            their_hash_frame_ = hash_frame;
-            compare_hash(hash_frame, hash, false);
-            if (state_ != SessionState::Running) return;
-        }
-        remote_acked_ = std::max(remote_acked_, std::min(ack, frame_ + std::uint32_t(delay_) + 1));
-        for (std::uint32_t k = 0; k < count; ++k) {
-            const SeatInput in = get_input(r);
-            if (!r.ok) return;
-            const std::uint32_t f = first + k;
-            if (f != remote_known_) continue;  // already had it, or a gap before it
-            if (f >= frame_ + kRing / 2) return;  // far beyond anything we keep
-            Frame& s = slot(f);
-            s.input[std::size_t(remote())] = in;
-            s.known[std::size_t(remote())] = true;
-            if (s.played && !(s.guessed == in)) rollback_to_ = std::min(rollback_to_, f);
-            ++remote_known_;
-        }
-        return;
-    }
-    case kPing: {
-        Writer w(kPong, kProtocol);
-        w.u64(r.u64());
-        link_.send(w.b);
-        return;
-    }
-    case kPong: {
-        const std::uint64_t t = r.u64();
-        if (r.ok && t <= now_ns) rtt_ms_ = int((now_ns - t) / kMs);
-        return;
-    }
-    case kBye:
-        end(SessionState::Ended, "the other player left");
-        return;
-    default:
-        return;
-    }
+// The host: when every guest has the game, play.
+void Session::start_if_ready() {
+    if (state_ != SessionState::Syncing) return;
+    for (const auto& p : peers_)
+        if (!p.ready) return;
+    start_running();
 }
 
 void Session::start_running() {
     blob_.clear();
     blob_.shrink_to_fit();
-    chunks_acked_ = chunks_;
+    ring_.fill(Frame{});
+    state_frame_.fill(kNone);
+    frame_ = 0;
+    known_.fill(std::uint32_t(delay_));
+    rollback_to_ = kNone;
+    hash_frame_ = kNone;
+    next_hash_ = kHashEvery;
+    my_hashes_.clear();
+    last_wait_ = 0;
+    stalled_ns_ = 0;
+    heard_input_ = false;
+    for (auto& p : peers_) {
+        p.acked.fill(std::uint32_t(delay_));
+        p.frame = 0;
+        p.gap = 0;
+        p.hash_frame = kNone;
+        p.hashes.clear();
+    }
     state_ = SessionState::Running;
-    remote_known_ = remote_acked_ = std::uint32_t(delay_);
+}
+
+// The host: a guest has gone. With another still here the race goes on.
+void Session::drop_peer(std::size_t i, const std::string& why, bool desynced) {
+    link_.keep(peers_[i].link, false);
+    present_ &= ~(1u << peers_[i].seat);
+    peers_.erase(peers_.begin() + std::ptrdiff_t(i));
+    if (peers_.empty()) {
+        end(desynced ? SessionState::Desynced : SessionState::Ended, why);
+        return;
+    }
+    start_if_ready();  // the one that went may have been the one not ready
+}
+
+// The host: a packet from someone who isn't in the session.
+void Session::handle_stranger(int from, const std::vector<std::uint8_t>& p, std::uint64_t now_ns) {
+    if (p[5] == kInput && p[4] == kProtocol) say_bye(from, false);  // a guest given up on
+    if (p[5] != kHello) return;
+    if (p[4] != kProtocol) return refuse(from, kWrongProtocol);
+    Reader r(p, 6);
+    if (r.u32() != game_id_) return refuse(from, kWrongGame);
+    unsigned taken = 1;
+    for (const auto& other : peers_) taken |= 1u << other.seat;
+    int seat = 1;
+    while (seat < seats() && (taken >> seat & 1)) ++seat;
+    if (seat >= seats()) return refuse(from, kFull);
+    Peer peer;
+    peer.link = from;
+    peer.seat = seat;
+    peer.heard_ns = now_ns;
+    peers_.push_back(peer);
+    link_.keep(from, true);
+    begin_epoch(now_ns);
+}
+
+void Session::handle_welcome(const std::vector<std::uint8_t>& p) {
+    Reader r(p, 6);
+    if (r.u32() != game_id_) return;
+    const std::uint8_t epoch = r.u8();
+    // Once in, only a newer epoch counts: someone else has joined.
+    if (state_ != SessionState::Connecting && std::int8_t(std::uint8_t(epoch - epoch_)) <= 0) return;
+    const std::uint32_t size = r.u32(), chunks = r.u32();
+    const int delay = r.u8(), seat = r.u8();
+    const unsigned active = r.u8();
+    if (!r.ok || size < 4 || size > (64u << 20) || chunks != (size + kChunkBytes - 1) / kChunkBytes || seat < 1 ||
+        seat >= kSeats || !(active >> seat & 1) || !(active & 1) || active >= (1u << kSeats)) {
+        end(SessionState::Ended, "the host sent a game this can't read");
+        return;
+    }
+    epoch_ = epoch;
+    blob_size_ = size;
+    chunks_ = chunks;
+    delay_ = std::clamp(delay, 0, 8);
+    seat_ = seat;
+    active_ = present_ = active;
+    blob_.assign(blob_size_, 0);
+    chunk_have_.assign(chunks_, false);
+    state_ = SessionState::Syncing;
+    asked_ns_ = 0;  // answer it now
+}
+
+void Session::handle_chunk(const std::vector<std::uint8_t>& p, std::uint64_t now_ns) {
+    Reader r(p, 6);
+    if (r.u8() != epoch_ || state_ != SessionState::Syncing) return;
+    const std::uint32_t i = r.u32();
+    if (!r.ok || i >= chunks_) return;
+    const std::size_t at = std::size_t(i) * kChunkBytes;
+    const std::size_t n = std::min(kChunkBytes, blob_.size() - at);
+    if (p.size() - r.at != n) return;
+    std::copy(p.begin() + std::ptrdiff_t(r.at), p.end(), blob_.begin() + std::ptrdiff_t(at));
+    chunk_have_[i] = true;
+    std::uint32_t have = 0;
+    while (have < chunks_ && chunk_have_[have]) ++have;
+    if (have < chunks_) {
+        Writer w(kChunkAck, kProtocol);
+        w.u8(epoch_);
+        w.u32(have);
+        link_.send(0, w.b);
+        asked_ns_ = now_ns;
+        return;
+    }
+    // All here: unpack and load it.
+    const std::size_t raw_size = std::size_t(blob_[0]) | std::size_t(blob_[1]) << 8 | std::size_t(blob_[2]) << 16 |
+                                 std::size_t(blob_[3]) << 24;
+    if (raw_size > (256u << 20)) {
+        end(SessionState::Ended, "couldn't load the host's game");
+        return;
+    }
+    std::vector<std::uint8_t> raw(raw_size);
+    mz_ulong out = mz_ulong(raw_size);
+    if (mz_uncompress(raw.data(), &out, blob_.data() + 4, mz_ulong(blob_.size() - 4)) != MZ_OK || out != raw_size ||
+        !m_.load_state(raw.data(), raw.size())) {
+        end(SessionState::Ended, "couldn't load the host's game");
+        return;
+    }
+    start_running();
+    Writer ready(kReady, kProtocol);
+    ready.u8(epoch_);
+    link_.send(0, ready.b);
+    asked_ns_ = now_ns;
+}
+
+void Session::handle_input(Peer& peer, const std::vector<std::uint8_t>& p) {
+    Reader r(p, 6);
+    if (r.u8() != epoch_) return;
+    if (host_ && state_ == SessionState::Syncing) {  // its READY was lost
+        peer.ready = true;
+        start_if_ready();
+    }
+    if (state_ != SessionState::Running) return;
+    const unsigned present = r.u8();
+    const std::uint32_t their_frame = r.u32();
+    const std::uint32_t their_view = r.u32();  // our frame, as they last heard
+    std::array<std::uint32_t, kSeats> acks{};
+    for (auto& a : acks) a = r.u32();
+    const std::uint32_t hash_frame = r.u32();
+    const std::uint64_t hash = r.u64();
+    if (!r.ok) return;
+    heard_input_ = true;
+    if (their_frame >= peer.frame) {
+        peer.frame = their_frame;
+        const int theirs = int(their_frame) - int(their_view);
+        const int ours = int(frame_) - int(their_frame);
+        peer.gap += (float(ours - theirs) - peer.gap) * 0.05f;
+        if (!host_) present_ &= present;
+    }
+    for (std::size_t i = 0; i < acks.size(); ++i) peer.acked[i] = std::max(peer.acked[i], std::min(acks[i], known_[i]));
+    while (r.at < p.size()) {
+        const int seat = r.u8();
+        const std::uint32_t first = r.u32(), count = r.u8();
+        if (!r.ok || seat >= kSeats || seat == seat_ || !active(seat) || (host_ && seat != peer.seat)) return;
+        for (std::uint32_t k = 0; k < count; ++k) {
+            const SeatInput in = get_input(r);
+            if (!r.ok) return;
+            const std::uint32_t f = first + k;
+            if (f != known_[std::size_t(seat)]) continue;          // already had it, or a gap before it
+            if (f >= frame_ + std::uint32_t(kRing / 2)) continue;  // far beyond anything we keep
+            take_input(seat, f, in);
+        }
+    }
+    // Last, as it may end the session or drop this side.
+    if (hash_frame == kNone || hash_frame == peer.hash_frame) return;
+    peer.hash_frame = hash_frame;
+    const auto it = std::find_if(my_hashes_.begin(), my_hashes_.end(), [&](const auto& h) { return h.first == hash_frame; });
+    if (it != my_hashes_.end()) {
+        compare_hash(peer, hash_frame, hash, it->second);
+    } else if (hash_frame >= next_hash_) {
+        peer.hashes.push_back({hash_frame, hash});
+        if (peer.hashes.size() > 32) peer.hashes.erase(peer.hashes.begin());
+    }
+}
+
+void Session::handle(int from, const std::vector<std::uint8_t>& p, std::uint64_t now_ns) {
+    if (p.size() < 6 || p[0] != 'O' || p[1] != 'R' || p[2] != 'N' || p[3] != 'P') return;
+    Peer* const peer = peer_of(from);
+    if (!peer) {
+        if (host_) handle_stranger(from, p, now_ns);
+        return;
+    }
+    if (p[4] != kProtocol) {
+        if (!host_) end(SessionState::Ended, "the host has another version of the game's netplay");
+        return;
+    }
+    peer->heard_ns = now_ns;
+    Reader r(p, 6);
+    switch (p[5]) {
+    case kHello:
+        if (host_ && state_ == SessionState::Syncing && !peer->welcomed) {
+            peer->welcome_ns = 0;  // our welcome was lost: say it again now
+            send_game(*peer, now_ns);
+        }
+        return;
+    case kWelcome:
+        if (!host_) handle_welcome(p);
+        return;
+    case kRefuse: {
+        if (host_ || state_ != SessionState::Connecting) return;
+        const std::uint8_t why = r.u8();
+        end(SessionState::Ended, why == kWrongGame ? "the host is playing another game or version"
+                                 : why == kFull    ? "the host's game is full"
+                                                   : "the host has another version of the game's netplay");
+        return;
+    }
+    case kChunk:
+        if (!host_) handle_chunk(p, now_ns);
+        return;
+    case kChunkAck: {
+        const std::uint8_t epoch = r.u8();
+        const std::uint32_t have = r.u32();
+        if (!host_ || state_ != SessionState::Syncing || !r.ok || epoch != epoch_ || have > chunks_) return;
+        if (have > peer->chunks_acked) {
+            peer->chunks_acked = have;
+            peer->chunks_sent = std::max(peer->chunks_sent, have);
+            peer->chunk_ns = now_ns;
+        }
+        peer->welcomed = true;
+        send_game(*peer, now_ns);
+        return;
+    }
+    case kReady:
+        // The guest has the whole game (READY comes only then), whatever acks were lost.
+        if (!host_ || state_ != SessionState::Syncing || r.u8() != epoch_) return;
+        peer->ready = true;
+        start_if_ready();
+        return;
+    case kInput:
+        handle_input(*peer, p);
+        return;
+    case kPing: {
+        Writer w(kPong, kProtocol);
+        w.u64(r.u64());
+        link_.send(from, w.b);
+        return;
+    }
+    case kPong: {
+        const std::uint64_t t = r.u64();
+        if (r.ok && t <= now_ns) peer->rtt_ms = int((now_ns - t) / kMs);
+        return;
+    }
+    case kBye: {
+        const bool differ = r.u8() == 1;
+        const std::string why = differ ? "the two games differ" : host_ ? "the other player left" : "the host left";
+        if (host_) drop_peer(std::size_t(peer - peers_.data()), why, differ);
+        else end(differ ? SessionState::Desynced : SessionState::Ended, why);
+        return;
+    }
+    default:
+        return;
+    }
 }
 
 void Session::leave() {
-    if (state_ == SessionState::Ended) return;
-    Writer w(kBye, kProtocol);
-    for (int i = 0; i < 3; ++i) link_.send(w.b);  // one may be lost
+    if (!open()) return;
+    for (const auto& p : peers_) say_bye(p.link, false);
     end(SessionState::Ended, "you left");
 }
 
