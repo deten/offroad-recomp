@@ -339,6 +339,51 @@ void Apu::tick() {
     mix();
 }
 
+// Cycles from here in which nothing happens but timers counting down.
+std::uint32_t Apu::quiet() const {
+    if (frame_reset_ || changed_) return 0;
+    std::uint32_t n = (kPerSample - 1 - moment_) / kPerCycle;
+    for (const std::uint32_t at : {7457u, 14913u, 22371u, 29828u, 29829u, 29830u, 37281u, 37282u})
+        if (at > frame_pos_) {
+            n = std::min(n, at - frame_pos_ - 1);
+            break;
+        }
+    // The triangle's timer goes round on its own while its step doesn't move.
+    if (tri_.length && tri_.linear && tri_.period >= 2) n = std::min(n, std::uint32_t(tri_.timer));
+    for (const auto& p : pulse_) n = std::min(n, 2u * p.timer + odd_);
+    return std::min({n, std::uint32_t(noise_.timer), std::uint32_t(dmc_.timer)});
+}
+
+void Apu::run(std::uint32_t n) {
+    while (n) {
+        const std::uint32_t k = std::min(n, quiet());
+        if (k == 0) {
+            tick();
+            --n;
+            continue;
+        }
+        n -= k;
+        frame_pos_ += k;
+        if (k <= tri_.timer) tri_.timer = std::uint16_t(tri_.timer - k);
+        else tri_.timer = std::uint16_t(tri_.period - (k - tri_.timer - 1) % (tri_.period + 1u));
+        const std::uint32_t steps = (k + (odd_ ? 0 : 1)) / 2;
+        for (auto& p : pulse_) p.timer = std::uint16_t(p.timer - steps);
+        odd_ ^= k & 1;
+        noise_.timer = std::uint16_t(noise_.timer - k);
+        dmc_.timer = std::uint16_t(dmc_.timer - k);
+        moment_ += k * kPerCycle;
+    }
+}
+
+std::uint32_t Apu::until_event() const {
+    if (frame_reset_) return 1;
+    std::uint32_t n = 100000;
+    if (!five_step_ && !irq_off_ && !frame_irq_) n = frame_pos_ < 29828 ? 29828 - frame_pos_ : 1;
+    // The sample channel wants its next byte as it takes up the one it holds.
+    if (dmc_.left) n = std::min(n, dmc_.full ? dmc_.timer + 1u + (dmc_.bits - 1u) * dmc_.period : 1u);
+    return n;
+}
+
 std::array<int, 5> Apu::levels() const {
     const int t = tri_.step < 16 ? 15 - tri_.step : tri_.step - 16;
     const int n = noise_.length && !(noise_.shift & 1) ? noise_.env.out() : 0;

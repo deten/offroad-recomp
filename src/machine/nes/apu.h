@@ -14,6 +14,11 @@ class Apu {
 public:
     void reset();
     void tick();  // one CPU cycle
+    // `n` cycles, as that many ticks would leave it, going from one change to the next:
+    // nothing reads or writes the chip in between.
+    void run(std::uint32_t n);
+    // Cycles to the next one that may move irq() or wants_sample(), counting it.
+    std::uint32_t until_event() const;
 
     void write(std::uint16_t addr, std::uint8_t v);  // $4000-$4013, $4015, $4017
     std::uint8_t read_status();                      // $4015
@@ -64,6 +69,7 @@ private:
         std::uint16_t period, timer, addr, start, left, size;
         std::uint8_t irq_on, loop, irq, level, shift, bits, silent, buffer, full;
     };
+    std::uint32_t quiet() const;
     void quarter();
     void half();
     void step_to(const std::array<int, 5>& levels);

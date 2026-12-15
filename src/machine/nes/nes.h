@@ -11,6 +11,8 @@
 #include "machine/nes/cart.h"
 #include "machine/nes/ppu.h"
 
+namespace offroad::recomp::m65 { class Runtime; }
+
 namespace offroad::nes {
 
 // NTSC timing, in master clocks: 12 to a CPU cycle, 4 to a dot. A frame is 89,341.5 dots,
@@ -28,6 +30,9 @@ public:
     // Runs to the end of the next picture, just before its vertical blank. Games read the
     // controllers in the blank, so the pads set before this are the ones the picture shows.
     void run_frame();
+    // Recompiled code for the CPU (recomp/m6502_runtime.h), or nullptr for the interpreter.
+    // Either runs the game the same; the runtime must outlive its use here.
+    void set_runtime(recomp::m65::Runtime* rt) { runtime_ = rt; }
 
     // Controllers 0-3, a bit a button in the order the console reads them: bit 0 is A, then
     // B, Select, Start, Up, Down, Left, Right.
@@ -40,13 +45,13 @@ public:
     const std::array<std::uint8_t, 0x800>& ram() const { return ram_; }
     void poke_ram(int addr, std::uint8_t v) { ram_[std::size_t(addr & 0x7ff)] = v; }
     int bank() const { return int(bank_ / 0x8000); }  // the 32 KB of ROM the CPU sees
-    std::uint64_t cycles() const { return cycles_; }
+    std::uint64_t cycles() const { return cycles_ + quick_.owed; }
     std::uint64_t frame() const { return ppu_.frames(); }
 
     void drain_audio(std::vector<float>& out) { apu_.drain(out); }
     void serialize(StateIO& st);
 
-    // Research hooks: before each instruction, and on each write below $8000, with the CPU as
+    // Research hooks, for the interpreter only (no runtime set): before each instruction, and on each write below $8000, with the CPU as
     // it is then.
     void (*step_hook)(void* ctx, const Nes& nes) = nullptr;
     void (*write_hook)(void* ctx, std::uint16_t addr, std::uint8_t v, const Nes& nes) = nullptr;
@@ -54,11 +59,14 @@ public:
 
 private:
     std::uint8_t read(std::uint16_t a);
+    void fetch(std::uint16_t a, std::uint32_t n);  // n reads of recompiled code's own bytes
     void write(std::uint16_t a, std::uint8_t v);
     std::uint8_t peek(std::uint16_t a);  // an access without its time
     void load_pads();
     std::uint8_t read_pad(int port);
     void tick();
+    void catch_up();  // the picture and the sound, to the CPU's cycle
+    void plan();
     void lines();  // the interrupt lines, as they are at the end of a cycle
     void run_dma();
 
@@ -70,13 +78,18 @@ private:
 
     std::array<std::uint8_t, 0x800> ram_{};
     std::uint32_t bank_ = 0;
-    std::uint8_t data_ = 0;  // what is left on the data bus
     std::array<std::uint8_t, 4> pads_{};
     std::array<std::uint32_t, 2> serial_{};
     std::uint8_t strobe_ = 0;
     std::int16_t sprite_page_ = -1;  // a sprite DMA waiting to start
     std::uint8_t nmi_was_ = 0;
-    std::uint64_t cycles_ = 0;
+    std::uint64_t cycles_ = 0;  // those the picture and the sound have run
+    // The picture and the sound run behind the CPU, by quick_.owed cycles, and catch up when
+    // the CPU reads or writes them, or after quick_.due: the next cycle that could move an
+    // interrupt line, ask for a sample or finish the picture. Nothing is owed between frames.
+    // quick_.busy: the lines may have moved in this cycle, or a DMA is to start.
+    m6502_quick quick_{};
+    recomp::m65::Runtime* runtime_ = nullptr;
 };
 
 } // namespace offroad::nes

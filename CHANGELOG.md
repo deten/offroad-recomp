@@ -4,6 +4,9 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- The NES version's code is recompiled like the other versions': translated to C and compiled on your PC as the game starts, with code met while playing added as it is found. It plays exactly as before, and Recompiled Code in Options turns it off
+- The NES version needs less than half the processor time it did, with or without recompiled code, which leaves more room for run-ahead and online play on slower machines
+
 ## [0.7.0] - 2026-12-15
 
 - The NES version, a third base game beside the arcade and SNES versions. Add your own dump of *Ivan "Ironman" Stewart's Super Off Road* (USA), `.nes` or a zip holding one, as an optional file in RecompLauncher, with Add NES Version on the main menu, with `--nes`, or by dropping it onto the window; a dump next to the arcade romset is found by itself. It plays from title to podium with picture and sound, up to three players, save states, rewind, run-ahead and online play for three, and keeps its own saves

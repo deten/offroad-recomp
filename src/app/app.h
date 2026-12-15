@@ -28,6 +28,7 @@
 #include "net/netplay.h"
 #include "present/presenter.h"
 #include "recomp/runtime.h"
+#include "recomp/m6502_runtime.h"
 #include "recomp/w65816_runtime.h"
 #include "recomp/tcc.h"
 #include "ui/overlay.h"
@@ -86,6 +87,7 @@ private:
     // Recompiled code: built on a background thread, switched to between frames.
     void start_recompile();
     void poll_recompile();
+    void finish_recompile();
     void stop_recompile();
     void save_codemap();
     // The SNES version's folder for saves and its code map: its own with mods on.
@@ -113,6 +115,7 @@ private:
     void toggle_mod(int index);
     std::vector<std::string> mod_errors_;  // from the last load, shown on the Mods page
     void drop_snes_runtime();
+    void drop_nes_runtime();
     std::filesystem::path nes_dir() const { return data_dir_ / "versions" / "nes-usa"; }
 
     // What the game is doing, read from its RAM after each real frame: rumble, achievement
@@ -344,8 +347,10 @@ private:
     std::unique_ptr<recomp::Runtime> pending_[2];
     std::unique_ptr<recomp::w65::Runtime> snes_runtime_;
     std::unique_ptr<recomp::w65::Runtime> snes_pending_;
-    bool building_snes_ = false;  // what recomp_thread_ is building
-    std::string snes_recomp_status_ = "interpreter";
+    std::unique_ptr<recomp::m65::Runtime> nes_runtime_;
+    std::unique_ptr<recomp::m65::Runtime> nes_pending_;
+    Edition building_ = Edition::Arcade;  // the version whose code recomp_thread_ is building
+    std::string snes_recomp_status_ = "interpreter", nes_recomp_status_ = "interpreter";
     std::thread recomp_thread_;
     std::atomic<bool> recomp_done_{false};
     std::string recomp_error_;

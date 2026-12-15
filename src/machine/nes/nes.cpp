@@ -1,6 +1,9 @@
 #include "machine/nes/nes.h"
 
+#include <algorithm>
 #include <utility>
+
+#include "recomp/m6502_runtime.h"
 
 namespace offroad::nes {
 
@@ -8,6 +11,11 @@ Nes::Nes(Cartridge cart) : cart_(std::move(cart)) {
     bus_.ctx = this;
     bus_.read = [](void* c, std::uint16_t a) { return static_cast<Nes*>(c)->read(a); };
     bus_.write = [](void* c, std::uint16_t a, std::uint8_t v) { static_cast<Nes*>(c)->write(a, v); };
+    bus_.fetch = [](void* c, m6502_regs*, std::uint16_t a, std::uint32_t n) { static_cast<Nes*>(c)->fetch(a, n); };
+    quick_.ram = ram_.data();
+    quick_.rom = cart_.prg.data();
+    quick_.due = 1;
+    bus_.quick = &quick_;
     cpu_.bus = &bus_;
     reset();
 }
@@ -20,26 +28,52 @@ void Nes::reset() {
     cpu_.irq_line = 0;
     ppu_.reset();
     apu_.reset();
+    plan();
     cpu_.reset();
+    catch_up();
 }
 
 void Nes::run_frame() {
-    const std::uint64_t now = ppu_.frames();
-    while (ppu_.frames() == now) {
-        if (step_hook) step_hook(hook_ctx, *this);
+    ppu_.picture_done = false;
+    if (write_hook) quick_.busy = 1;
+    if (runtime_) {
+        runtime_->run(cpu_, &ppu_.picture_done, &bank_);
+        catch_up();
+        return;
+    }
+    while (!ppu_.picture_done) {
+        if (step_hook) {
+            catch_up();
+            step_hook(hook_ctx, *this);
+        }
         cpu_.step();
     }
+    catch_up();
 }
 
 void Nes::tick() {
-    ++cycles_;
-    ppu_.tick();
-    ppu_.tick();
-    ppu_.tick();
-    apu_.tick();
+    if (++quick_.owed >= quick_.due) catch_up();
+}
+
+void Nes::catch_up() {
+    if (quick_.owed) {
+        ppu_.run(quick_.owed * 3);
+        apu_.run(quick_.owed);
+        cycles_ += quick_.owed;
+        quick_.owed = 0;
+    }
+    plan();
+}
+
+// For whatever the CPU has just done to the picture or the sound, too.
+void Nes::plan() {
+    quick_.due = std::min((ppu_.until_event() + 2) / 3, apu_.until_event());
+    quick_.busy = 1;
 }
 
 void Nes::lines() {
+    if (!quick_.busy) return;
+    quick_.busy = sprite_page_ >= 0 || apu_.wants_sample() || write_hook;
     const std::uint8_t nmi = ppu_.nmi_line();
     if (nmi && !nmi_was_) cpu_.nmi_pending = 1;
     nmi_was_ = nmi;
@@ -64,41 +98,63 @@ std::uint8_t Nes::read_pad(int port) {
 std::uint8_t Nes::peek(std::uint16_t a) {
     if (a >= 0x8000) return cart_.prg[bank_ | (a & 0x7fffu)];
     if (a < 0x2000) return ram_[a & 0x7ff];
-    if (a < 0x4000) return ppu_.read(a & 7);
-    if (a == 0x4015) return std::uint8_t(apu_.read_status() | (data_ & 0x20));
-    if (a == 0x4016 || a == 0x4017) return std::uint8_t((data_ & 0xe0) | read_pad(a & 1));
-    return data_;  // nothing there
+    if (a < 0x4000 || a == 0x4015) {
+        catch_up();
+        const std::uint8_t v = a < 0x4000 ? ppu_.read(a & 7) : std::uint8_t(apu_.read_status() | (quick_.data & 0x20));
+        plan();
+        return v;
+    }
+    if (a == 0x4016 || a == 0x4017) return std::uint8_t((quick_.data & 0xe0) | read_pad(a & 1));
+    return quick_.data;  // nothing there
 }
 
 std::uint8_t Nes::read(std::uint16_t a) {
-    if (sprite_page_ >= 0 || apu_.wants_sample()) run_dma();
+    if (quick_.busy && (sprite_page_ >= 0 || apu_.wants_sample())) run_dma();
     tick();
-    data_ = peek(a);
+    quick_.data = peek(a);
     lines();
-    return data_;
+    return quick_.data;
+}
+
+// Recompiled code runs from the bank in place, so these are all reads of ROM.
+void Nes::fetch(std::uint16_t a, std::uint32_t n) {
+    for (; n; --n, ++a) {
+        if (sprite_page_ >= 0 || apu_.wants_sample()) run_dma();
+        tick();
+        quick_.data = cart_.prg[bank_ | (a & 0x7fffu)];
+        lines();
+        m65_poll(&cpu_);
+    }
 }
 
 void Nes::write(std::uint16_t a, std::uint8_t v) {
     tick();
-    data_ = v;
+    quick_.data = v;
     if (write_hook && a < 0x8000) write_hook(hook_ctx, a, v, *this);
     if (a < 0x2000) {
         ram_[a & 0x7ff] = v;
     } else if (a < 0x4000) {
+        catch_up();
         ppu_.write(a & 7, v);
+        plan();
     } else if (a == 0x4014) {
         sprite_page_ = v;
+        quick_.busy = 1;
     } else if (a == 0x4016) {
         // While the strobe is up the pads keep loading, so what counts is how they are as it falls.
         if (strobe_ || (v & 1)) load_pads();
         strobe_ = v & 1;
     } else if (a < 0x4018) {
+        catch_up();
         apu_.write(a, v);
+        plan();
     } else if (a >= 0x8000) {
         // The board's one register, anywhere in ROM. On boards like this one the ROM drives
         // the bus too, and a zero from either wins.
         if (cart_.header.submapper == 2) v &= peek(a);
         bank_ = std::uint32_t((v & 7u) * 0x8000u % cart_.prg.size());
+        catch_up();
+        quick_.rom = cart_.prg.data() + bank_;
         ppu_.set_screen(v >> 4 & 1);
     }
     lines();
@@ -117,10 +173,13 @@ void Nes::run_dma() {
     bool have = false;
     std::uint8_t v = 0;
     while (sprite_page_ >= 0 || apu_.wants_sample()) {
-        const bool fetch = (cycles_ & 1) == 0;
+        const bool fetch = (cycles() & 1) == 0;
         if (fetch && apu_.wants_sample() && sample_wait == 0) {
-            idle();
+            tick();
+            catch_up();
+            lines();
             apu_.give_sample(peek(apu_.sample_address()));
+            plan();
             sample_wait = 2;
             continue;
         }
@@ -131,6 +190,7 @@ void Nes::run_dma() {
             have = true;
         } else if (!fetch && have) {
             tick();
+            catch_up();
             ppu_.write_oam(v);
             lines();
             have = false;
@@ -140,6 +200,7 @@ void Nes::run_dma() {
         }
         if (apu_.wants_sample() && sample_wait > 0) --sample_wait;
     }
+    quick_.busy = 1;
 }
 
 void Nes::serialize(StateIO& st) {
@@ -148,8 +209,13 @@ void Nes::serialize(StateIO& st) {
     ppu_.serialize(st);
     apu_.serialize(st);
     st.mark(state_tag("NBUS"));
-    st.io(ram_, bank_, data_, pads_, serial_, strobe_, sprite_page_, nmi_was_, cycles_);
-    if (st.loading() && bank_ + 0x8000u > cart_.prg.size()) bank_ = 0;
+    st.io(ram_, bank_, quick_.data, pads_, serial_, strobe_, sprite_page_, nmi_was_, cycles_);
+    if (st.loading()) {
+        if (bank_ + 0x8000u > cart_.prg.size()) bank_ = 0;
+        quick_.rom = cart_.prg.data() + bank_;
+        quick_.owed = 0;
+        plan();
+    }
 }
 
 } // namespace offroad::nes

@@ -25,6 +25,7 @@
 #include "recomp/z80_decode.h"
 #include "recomp/translate.h"
 #include "recomp/runtime.h"
+#include "recomp/m6502_runtime.h"
 #include "recomp/w65816_runtime.h"
 #include "recomp/w65816_translate.h"
 #include <memory>
@@ -4094,6 +4095,93 @@ static bool snes_sound_split_check(const snes::Cartridge& c) {
 
 int nes_unit_tests();  // test_nes.cpp
 
+// The NES game on recompiled code beside the interpreter: everything in the console the same
+// after every frame. First what `input` does for its frames, then the controls at random, to
+// see more of the game. Entries met on the way are compiled in, as the app does it.
+// OFFROAD_NES_FRAMES=n sets how long, OFFROAD_NES_SEED=n picks other random controls.
+static bool nes_recompiled_check(const nes::Cartridge& cart, MachineInputs (*input)(int), int scripted) {
+    recomp::Compiler cc;
+    if (!cc.load()) {
+        std::printf("Embedded compiler: %s\n", cc.error().c_str());
+        return false;
+    }
+    const char* n = std::getenv("OFFROAD_NES_FRAMES");
+    const char* seed = std::getenv("OFFROAD_NES_SEED");
+    const int frames = n ? std::atoi(n) : scripted * 2;
+    std::mt19937 rng(seed ? unsigned(std::atoi(seed)) : 1989u);
+    // After the runtimes' compiled code, which the machine points into.
+    std::unique_ptr<recomp::m65::Runtime> rt;
+    auto plain = std::make_unique<nes::NesMachine>(cart), fast = std::make_unique<nes::NesMachine>(cart);
+    std::string entries;
+    int builds = 0;
+    std::size_t first = 0;
+    double ms_build = 0, ms[2] = {};
+    std::uint64_t interpreted = 0, outside = 0;
+    auto build = [&] {
+        auto next = std::make_unique<recomp::m65::Runtime>(fast->prg().data(), fast->prg().size());
+        std::string err;
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = next->build(cc, entries, &err);
+        ms_build = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (!ok) {
+            std::printf("Recompile failed: %s\n", err.substr(0, 2000).c_str());
+            return false;
+        }
+        fast->set_runtime(next.get());
+        if (rt) {
+            interpreted += rt->stats().interpreted_steps;
+            outside += rt->stats().misses;
+        }
+        rt = std::move(next);
+        if (builds++ == 0) first = rt->instruction_count();
+        return true;
+    };
+    if (!build()) return false;
+    std::vector<std::uint8_t> s1, s2;
+    std::vector<float> sound[2];
+    MachineInputs in;
+    for (int f = 0; f < frames; ++f) {
+        if (f < scripted) {
+            in = input(f);
+        } else if (f % 12 == 0) {
+            for (int p = 0; p < 3; ++p) {
+                in.player[p].pedal = rng() % 4 ? 255 : 0;
+                in.player[p].nitro = rng() % 12 == 0;
+                in.player[p].steer = std::int8_t(int(rng() % 3) - 1);
+                in.player[p].vertical = std::int8_t(int(rng() % 3) - 1);
+                in.coin[p] = rng() % 40 == 0;
+            }
+        }
+        int i = 0;
+        for (nes::NesMachine* m : {plain.get(), fast.get()}) {
+            const auto t0 = std::chrono::steady_clock::now();
+            m->run_frame(in);
+            ms[i] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            sound[i].clear();
+            m->drain_audio(sound[i++]);
+        }
+        plain->save_state(s1);
+        fast->save_state(s2);
+        if (s1 != s2 || plain->frame().xrgb != fast->frame().xrgb || sound[0] != sound[1]) {
+            std::printf("Recompiled NES code: DIFFERENT after frame %d, pc %04x and %04x\n", f, plain->console().cpu().pc,
+                        fast->console().cpu().pc);
+            return false;
+        }
+        if (f % 60 == 59 && rt->has_new_entries()) {
+            entries = rt->entries_text();
+            if (!build()) return false;
+        }
+    }
+    interpreted += rt->stats().interpreted_steps;
+    outside += rt->stats().misses;
+    const double all = double(plain->console().cpu().instructions);
+    std::printf("Recompiled NES code: %zu instructions at first, %zu after %d builds (%zu KB of C, %.0f ms); %d frames identical, "
+                "%.2f%% of instructions interpreted (%.2f%% for code not yet compiled); %.2f ms a frame, interpreter %.2f ms\n",
+                first, rt->instruction_count(), builds, rt->source_size() / 1024, ms_build, frames, 100 * double(interpreted) / all,
+                100 * double(outside) / all, ms[1] / frames, ms[0] / frames);
+    return true;
+}
+
 // A real NES dump, when given: --nes <file> [folder for pictures]. From the title through the
 // choice of players, a name, a flag and into a race with the gas held; then a save state in
 // the race, and three consoles online.
@@ -4155,10 +4243,11 @@ static int nes_dump_check(const std::filesystem::path& file, const std::filesyst
     std::printf("From the title into a race: %s; %d nitros left of 25; sound peak %d; %.2f ms a frame\n",
                 wrong ? "WRONG" : "as expected", nitros, peak, ms / 3000);
     if (!shots.empty()) write_wav(shots / "nes.wav", pcm, Machine::kAudioRate);
+    const bool recompiled = nes_recompiled_check(c, input, 3000);
     const bool state = save_state_check(*m, 0, 1200);
     std::printf("Save state check, NES (20 s of racing): %s\n", state ? "identical" : "DIFFERENT");
     const bool net_ok = netplay_machine_check("NES", [&] { return std::make_unique<nes::NesMachine>(c); }, 600, 3);
-    return wrong == 0 && nitros == 24 && peak > 3000 && state && net_ok ? 0 : 1;
+    return wrong == 0 && nitros == 24 && peak > 3000 && recompiled && state && net_ok ? 0 : 1;
 }
 
 int main(int argc, char** argv) {

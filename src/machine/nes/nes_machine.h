@@ -48,6 +48,9 @@ public:
     const Nes& console() const { return *nes_; }
     void reset() { nes_->reset(); }
     const std::string& title() const { return title_; }
+    const std::vector<std::uint8_t>& prg() const { return nes_->prg(); }
+    // Recompiled code for the CPU, or nullptr; see Nes::set_runtime.
+    void set_runtime(recomp::m65::Runtime* rt) { nes_->set_runtime(rt); }
     // The title and the demo, until Start brings up the choice of players.
     bool attract_mode() const { return nes_->ram()[ram::kPlayers] == 0 || nes_->ram()[ram::kDemo] != 0; }
 

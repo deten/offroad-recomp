@@ -7,7 +7,7 @@
 // MOS 6502 CPU core as in the NES's 2A03: no decimal arithmetic (the D flag is only kept).
 //
 // Two layers, like the Z80 and 65816 cores: m6502_sem.h holds the state and what each
-// instruction does, in C, for the interpreter here and for recompiled code later; m6502.cpp
+// instruction does, in C, for the interpreter here and for recompiled code (recomp/m6502_*); m6502.cpp
 // decodes and dispatches, and takes interrupts.
 //
 // Accuracy target: every opcode, the undocumented ones included, with each of its bus cycles
@@ -35,6 +35,10 @@ private:
     void execute(std::uint8_t op);
 };
 
+enum class Mode : std::uint8_t {
+    kImp, kAcc, kImm, kZp, kZpx, kZpy, kAbs, kAbx, kAby, kIzx, kIzy, kRel, kInd, kJsr
+};
+Mode addressing_mode(std::uint8_t op);
 int instruction_length(std::uint8_t op);  // in bytes: 1 to 3
 const char* mnemonic(std::uint8_t op);    // "LDA"; undocumented ones by their usual names
 

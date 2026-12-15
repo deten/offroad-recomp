@@ -1,5 +1,7 @@
 #include "machine/nes/ppu.h"
 
+#include <algorithm>
+
 namespace offroad::nes {
 
 void Ppu::reset() {
@@ -266,11 +268,114 @@ void Ppu::tick() {
     if (++dot_ < kDotsPerLine) return;
     dot_ = 0;
     ++line_;
-    if (line_ == kScreenHeight) ++frames_;
+    if (line_ == kScreenHeight) {
+        ++frames_;
+        picture_done = true;
+    }
     if (line_ == kLinesPerFrame) {
         line_ = 0;
         odd_ ^= 1;
     }
+}
+
+// Eight dots on a line of the picture, or the one before it: a whole tile's fetches and the
+// eight pixels drawn meanwhile. Not for the first tile, whose left edge can be hidden.
+void Ppu::run_tile() {
+    shift();
+    load_shifters();
+    next_tile_ = bus_read(std::uint16_t(0x2000 | (v_ & 0x0fff)));
+    const std::uint8_t a = bus_read(std::uint16_t(0x23c0 | (v_ & 0x0c00) | (v_ >> 4 & 0x38) | (v_ >> 2 & 7)));
+    next_attr_ = a >> ((v_ >> 4 & 4) | (v_ & 2)) & 3;
+    const std::uint16_t row = std::uint16_t(((ctrl_ & 0x10) << 8) | next_tile_ << 4 | (v_ >> 12 & 7));
+    next_lo_ = bus_read(row);
+    next_hi_ = bus_read(std::uint16_t(row | 8));
+    increment_x();
+    if (line_ < kScreenHeight) {
+        const std::size_t x = std::size_t(dot_) - 1;
+        std::uint16_t* to = &frame_[std::size_t(line_) * kScreenWidth + x];
+        const std::uint16_t tint = std::uint16_t((mask_ >> 5) << 6);
+        const std::uint8_t keep = (mask_ & 1) ? 0x30 : 0x3f;
+        const bool sprites = any_sprites_ && (mask_ & 0x10);
+        std::uint64_t b = (mask_ & 0x08) ? shifters_ >> (8 - fine_x_) : 0;  // the last pixel's bits lowest
+        std::array<std::uint8_t, 8> back;
+        for (std::size_t i = 8; i-- > 0; b >>= 1) {
+            const unsigned c = unsigned(b & 1) | unsigned(b >> 15 & 2);
+            back[i] = c ? std::uint8_t(c | unsigned(b >> 30 & 4) | unsigned(b >> 45 & 8)) : std::uint8_t(0);
+        }
+        for (std::size_t i = 0; i < 8; ++i) {
+            std::uint8_t entry = back[i];
+            if (sprites) {
+                const std::uint8_t sprite = sprite_line_[x + i];
+                if (sprite) {
+                    if ((sprite & kSprite0) && back[i] && x + i != 255) status_ |= 0x40;
+                    if (!back[i] || !(sprite & kBehind)) entry = sprite & 0x1f;
+                }
+            }
+            to[i] = std::uint16_t((pal(entry) & keep) | tint);
+        }
+    }
+    shifters_ = shifters_ << 7 & 0xff80ff80ff80ff80ull;
+    dot_ += 8;
+    if (dot_ == 257) increment_y();
+}
+
+void Ppu::run(std::uint32_t n) {
+    // Dots up to, not including, `dot` on this line at which nothing happens.
+    auto skip_to = [&](int dot) {
+        const int k = int(std::min(n, std::uint32_t(dot - dot_)));
+        dot_ += k;
+        n -= std::uint32_t(k);
+    };
+    while (n) {
+        const bool before = line_ == kLinesPerFrame - 1;
+        if (line_ >= kScreenHeight && !before) {  // the vertical blank: only its flag, at dot 1
+            if ((line_ != kVblankLine || dot_ > 1) && dot_ < kDotsPerLine - 1) {
+                skip_to(kDotsPerLine - 1);
+                continue;
+            }
+        } else if (rendering()) {
+            if (n >= 8 && dot_ > 8 && dot_ <= 249 && (dot_ & 7) == 1) {
+                run_tile();
+                n -= 8;
+                continue;
+            }
+            // The sprites' fetches, done already; but the line before the picture resets the
+            // scroll in the middle of them.
+            if (dot_ > 257 && dot_ < 280) {
+                skip_to(280);
+                continue;
+            }
+            if (dot_ >= 280 && dot_ < 321 && (!before || dot_ > 304)) {
+                skip_to(321);
+                continue;
+            }
+        } else if (!before) {
+            if (dot_ >= 1 && dot_ <= 256) {  // the same colour all along
+                const int from = dot_;
+                draw_pixel();
+                const std::uint16_t c = frame_[std::size_t(line_) * kScreenWidth + std::size_t(from) - 1];
+                skip_to(257);
+                std::fill_n(&frame_[std::size_t(line_) * kScreenWidth + std::size_t(from) - 1], dot_ - from, c);
+                continue;
+            }
+            if (dot_ > 257 && dot_ < kDotsPerLine - 1) {
+                skip_to(kDotsPerLine - 1);
+                continue;
+            }
+        }
+        tick();
+        --n;
+    }
+}
+
+std::uint32_t Ppu::until_event() const {
+    constexpr int kDone = kScreenHeight * kDotsPerLine - 1, kFlagUp = kVblankLine * kDotsPerLine + 1,
+                  kFlagDown = (kLinesPerFrame - 1) * kDotsPerLine + 1;
+    const int at = line_ * kDotsPerLine + dot_;
+    if (at <= kDone) return std::uint32_t(kDone - at + 1);
+    if (at <= kFlagUp) return std::uint32_t(kFlagUp - at + 1);
+    if (at <= kFlagDown) return std::uint32_t(kFlagDown - at + 1);
+    return std::uint32_t(kLinesPerFrame * kDotsPerLine + kDone - at);  // the frame may be a dot short
 }
 
 void Ppu::serialize(StateIO& st) {

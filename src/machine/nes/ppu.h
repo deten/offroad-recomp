@@ -19,6 +19,11 @@ class Ppu {
 public:
     void reset();
     void tick();  // one dot
+    // `n` dots, as that many ticks would leave it but mostly eight at a time: nothing reads
+    // or writes the chip in between.
+    void run(std::uint32_t n);
+    // Dots to the next one that may move nmi_line() or finish the picture, counting it.
+    std::uint32_t until_event() const;
 
     std::uint8_t read(int reg);                 // $2000-$2007
     void write(int reg, std::uint8_t v);
@@ -38,6 +43,7 @@ public:
     int line() const { return line_; }
     int dot() const { return dot_; }
     std::uint64_t frames() const { return frames_; }  // pictures finished
+    bool picture_done = false;  // set as a picture is finished; whoever runs the console clears it
     bool rendering() const { return (mask_ & 0x18) != 0; }
 
     std::array<std::uint8_t, 0x800> vram{};
@@ -58,6 +64,7 @@ private:
     void clear_sprites();
     void find_sprites(int next_line);
     void draw_pixel();
+    void run_tile();
 
     std::uint8_t ctrl_ = 0, mask_ = 0, status_ = 0, oam_addr_ = 0;
     std::uint16_t v_ = 0, t_ = 0;  // the scroll: current and to come

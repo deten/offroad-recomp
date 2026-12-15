@@ -6,9 +6,7 @@ namespace {
 
 // Addressing modes. The opcode map is regular enough for these to be worked out, but a table
 // says it plainly.
-enum Mode : std::uint8_t {
-    kImp, kAcc, kImm, kZp, kZpx, kZpy, kAbs, kAbx, kAby, kIzx, kIzy, kRel, kInd, kJsr
-};
+using enum Mode;
 
 constexpr Mode kModes[256] = {
     // x0    x1    x2    x3    x4    x5    x6    x7    x8    x9    xA    xB    xC    xD    xE    xF
@@ -49,10 +47,9 @@ constexpr char kNames[] =
     "BEQSBCKILISCNOPSBCINCISCSEDSBCNOPISCNOPSBCINCISC";
 static_assert(sizeof kNames == 256 * 3 + 1);
 
-// What the analog mix of XAA and LXA leaves of A: it varies by chip; this is a common value.
-constexpr std::uint8_t kMagic = 0xee;
-
 } // namespace
+
+Mode addressing_mode(std::uint8_t op) { return kModes[op]; }
 
 int instruction_length(std::uint8_t op) {
     switch (kModes[op]) {
@@ -123,20 +120,9 @@ void Cpu::execute(std::uint8_t op) {
             a = f(this, a);
             return;
         }
-        const std::uint16_t ea = address(true);
-        const std::uint8_t v = m65_rd(this, ea);
-        m65_wr(this, ea, v);  // the chip writes the old value back while it works
-        m65_wr(this, ea, f(this, v));
+        m65_modify(this, address(true), f);
     };
     auto branch = [&](bool taken) { m65_branch(this, m65_fetch(this), taken); };
-    // SHA, SHX, SHY and TAS store a value ANDed with the address's high byte plus one, which
-    // also replaces the high byte when the index carries into it.
-    auto store_high = [&](std::uint8_t v, std::uint16_t base, std::uint8_t index) {
-        std::uint16_t ea = m65_ea_index(this, base, index, 1);
-        v &= std::uint8_t((base >> 8) + 1);
-        if ((ea ^ base) & 0xff00) ea = std::uint16_t(v << 8 | (ea & 0xff));
-        m65_wr(this, ea, v);
-    };
 
     switch (op) {
     // Loads, stores and transfers
@@ -162,10 +148,10 @@ void Cpu::execute(std::uint8_t op) {
         m65_sbc(this, load());
         break;
     case 0xc9: case 0xc5: case 0xd5: case 0xcd: case 0xdd: case 0xd9: case 0xc1: case 0xd1:
-        m65_compare(this, a, load());
+        m65_cmp(this, load());
         break;
-    case 0xe0: case 0xe4: case 0xec: m65_compare(this, x, load()); break;
-    case 0xc0: case 0xc4: case 0xcc: m65_compare(this, y, load()); break;
+    case 0xe0: case 0xe4: case 0xec: m65_cpx(this, load()); break;
+    case 0xc0: case 0xc4: case 0xcc: m65_cpy(this, load()); break;
     case 0x24: case 0x2c: m65_bit(this, load()); break;
     case 0xe8: m65_idle(this); x = m65_inc(this, x); break;
     case 0xc8: m65_idle(this); y = m65_inc(this, y); break;
@@ -196,17 +182,9 @@ void Cpu::execute(std::uint8_t op) {
     case 0x40: m65_rti(this); break;
     case 0x00: (void)m65_fetch(this); m65_interrupt(this, 1); break;
     case 0x48: m65_idle(this); m65_push(this, a); break;
-    case 0x08: m65_idle(this); m65_push(this, std::uint8_t(p | M65_B | M65_U)); break;
-    case 0x68:
-        m65_idle(this);
-        (void)m65_rd(this, std::uint16_t(0x100 | s));
-        m65_lda(this, m65_pull(this));
-        break;
-    case 0x28:
-        m65_idle(this);
-        (void)m65_rd(this, std::uint16_t(0x100 | s));
-        p = std::uint8_t((m65_pull(this) & ~M65_B) | M65_U);
-        break;
+    case 0x08: m65_idle(this); m65_php(this); break;
+    case 0x68: m65_idle(this); m65_pla(this); break;
+    case 0x28: m65_idle(this); m65_plp(this); break;
     case 0x18: m65_idle(this); m65_flag(this, M65_C, 0); break;
     case 0x38: m65_idle(this); m65_flag(this, M65_C, 1); break;
     case 0x58: m65_idle(this); m65_flag(this, M65_I, 0); break;
@@ -229,31 +207,21 @@ void Cpu::execute(std::uint8_t op) {
     case 0xc7: case 0xd7: case 0xcf: case 0xdf: case 0xdb: case 0xc3: case 0xd3: modify(m65_dcp); break;
     case 0xe7: case 0xf7: case 0xef: case 0xff: case 0xfb: case 0xe3: case 0xf3: modify(m65_isc); break;
     case 0x87: case 0x97: case 0x8f: case 0x83: store(std::uint8_t(a & x)); break;
-    case 0xa7: case 0xb7: case 0xaf: case 0xbf: case 0xa3: case 0xb3: m65_lda(this, load()); x = a; break;
+    case 0xa7: case 0xb7: case 0xaf: case 0xbf: case 0xa3: case 0xb3: m65_lax(this, load()); break;
     // Undocumented: the rest
-    case 0x0b: case 0x2b: m65_and(this, load()); m65_flag(this, M65_C, a & 0x80); break;  // ANC
-    case 0x4b: m65_and(this, load()); a = m65_lsr(this, a); break;                        // ALR
-    case 0x6b:                                                                              // ARR
-        m65_and(this, load());
-        m65_lda(this, std::uint8_t(a >> 1 | (p & M65_C) << 7));
-        m65_flag(this, M65_C, a & 0x40);
-        m65_flag(this, M65_V, ((a >> 6) ^ (a >> 5)) & 1);
-        break;
-    case 0xcb: {  // SBX
-        const std::uint8_t ax = a & x, v = load();
-        m65_compare(this, ax, v);
-        x = std::uint8_t(ax - v);
-        break;
-    }
-    case 0x8b: m65_lda(this, std::uint8_t((a | kMagic) & x & load())); break;         // XAA
-    case 0xab: m65_lda(this, std::uint8_t((a | kMagic) & load())); x = a; break;      // LXA
-    case 0xbb: m65_lda(this, std::uint8_t(s & load())); x = s = a; break;             // LAS
-    case 0x9f: store_high(std::uint8_t(a & x), m65_fetch16(this), y); break;          // SHA
-    case 0x93: store_high(std::uint8_t(a & x), m65_zp_word(this, m65_fetch(this)), y); break;
-    case 0x9e: store_high(x, m65_fetch16(this), y); break;                            // SHX
-    case 0x9c: store_high(y, m65_fetch16(this), x); break;                            // SHY
-    case 0x9b: s = a & x; store_high(s, m65_fetch16(this), y); break;                 // TAS
-    default: jammed = 1; m65_idle(this); break;                                       // KIL
+    case 0x0b: case 0x2b: m65_anc(this, load()); break;
+    case 0x4b: m65_alr(this, load()); break;
+    case 0x6b: m65_arr(this, load()); break;
+    case 0xcb: m65_sbx(this, load()); break;
+    case 0x8b: m65_xaa(this, load()); break;
+    case 0xab: m65_lxa(this, load()); break;
+    case 0xbb: m65_las(this, load()); break;
+    case 0x9f: m65_store_high(this, std::uint8_t(a & x), m65_fetch16(this), y); break;          // SHA
+    case 0x93: m65_store_high(this, std::uint8_t(a & x), m65_zp_word(this, m65_fetch(this)), y); break;
+    case 0x9e: m65_store_high(this, x, m65_fetch16(this), y); break;                            // SHX
+    case 0x9c: m65_store_high(this, y, m65_fetch16(this), x); break;                            // SHY
+    case 0x9b: s = a & x; m65_store_high(this, s, m65_fetch16(this), y); break;                 // TAS
+    default: jammed = 1; m65_idle(this); break;  // KIL
     }
 }
 

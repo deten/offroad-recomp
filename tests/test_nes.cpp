@@ -20,6 +20,8 @@
 #include "cpu/w65816/w65816.h"
 #include "machine/nes/nes.h"
 #include "machine/nes/nes_machine.h"
+#include "recomp/m6502_runtime.h"
+#include "recomp/m6502_translate.h"
 
 using namespace offroad;
 
@@ -621,6 +623,87 @@ void test_apu() {
     CHECK((a.read_status() & 0x90) == 0x80);
 }
 
+// Many dots or cycles at once leave the chips as one at a time does, whatever is written in
+// between, and nothing the CPU watches for moves before until_event() says it may.
+void test_batches() {
+    auto bytes = [](auto& chip) {
+        StateIO s = StateIO::saver();
+        chip.serialize(s);
+        return s.buffer();
+    };
+    std::mt19937 rng(341);
+    {
+        auto a = std::make_unique<nes::Ppu>(), b = std::make_unique<nes::Ppu>();
+        for (auto& v : a->chr) v = std::uint8_t(rng());
+        for (auto& v : a->vram) v = std::uint8_t(rng());
+        for (auto& v : a->oam) v = std::uint8_t(rng());
+        for (auto& v : a->palette) v = rng() & 0x3f;
+        b->chr = a->chr;
+        b->vram = a->vram;
+        b->oam = a->oam;
+        b->palette = a->palette;
+        int bad = 0;
+        for (int i = 0; i < 60000 && !bad; ++i) {
+            const std::uint32_t due = b->until_event();
+            const std::uint32_t n = i % 50 == 0 ? due : rng() % (i % 7 == 0 ? 3000 : 60);
+            const bool line = a->nmi_line();
+            const auto frames = a->frames();
+            for (std::uint32_t k = 0; k < n; ++k) {
+                a->tick();
+                if (k + 1 < due) bad += a->nmi_line() != line || a->frames() != frames;
+            }
+            b->run(n);
+            if (rng() % 3 == 0) {
+                const int reg = int(rng() % 8);
+                const auto v = std::uint8_t(reg == 1 ? (rng() % 4 ? rng() | 0x18 : rng()) : rng());
+                if (reg == 2 || rng() % 8 == 0) bad += a->read(reg) != b->read(reg);
+                else {
+                    a->write(reg, v);
+                    b->write(reg, v);
+                }
+            }
+            if (i % 16 == 0) bad += bytes(*a) != bytes(*b);
+        }
+        CHECK(bad == 0 && a->frames() > 50);
+    }
+    nes::Apu a, b;
+    std::vector<float> sa, sb;
+    int bad = 0;
+    for (int i = 0; i < 60000 && !bad; ++i) {
+        const std::uint32_t due = b.until_event();
+        const std::uint32_t n = i % 10 == 0 ? std::min(due, 40000u) : rng() % (i % 7 == 0 ? 3000 : 60);
+        const bool irq = a.irq(), wants = a.wants_sample();
+        for (std::uint32_t k = 0; k < n; ++k) {
+            a.tick();
+            if (k + 1 < due) bad += a.irq() != irq || a.wants_sample() != wants;
+        }
+        b.run(n);
+        bad += a.wants_sample() != b.wants_sample();
+        if (a.wants_sample()) {
+            const auto v = std::uint8_t(rng());
+            a.give_sample(v);
+            b.give_sample(v);
+        }
+        if (rng() % 3 == 0) {
+            int reg = 0x4000 + int(rng() % 0x18);
+            if (reg == 0x4014 || reg == 0x4016) reg = 0x4015;
+            auto v = std::uint8_t(rng());
+            if (reg == 0x4015 && rng() % 4) v |= 0x1f;
+            if (reg == 0x4015 && rng() % 4 == 0) bad += a.read_status() != b.read_status();
+            a.write(std::uint16_t(reg), v);
+            b.write(std::uint16_t(reg), v);
+        }
+        if (i % 16 == 0) {
+            sa.clear();
+            sb.clear();
+            a.drain(sa);
+            b.drain(sb);
+            bad += bytes(a) != bytes(b) || sa != sb;
+        }
+    }
+    CHECK(bad == 0);
+}
+
 // --- the console ------------------------------------------------------------------------
 
 // A program that sets a picture up, copies sprites each frame and reads both controller
@@ -751,6 +834,162 @@ void test_machine() {
     CHECK(!m.load_state(bad.data(), bad.size()) && m.sync_hash() == hash);
 }
 
+// --- recompiled code --------------------------------------------------------------------
+
+// Every opcode, from random states and with the interrupt lines moving in the middle of it,
+// through the interpreter and through the recompiler's code: the same registers after, and
+// the same bus accesses in the same order.
+void test_recompiled_singles(recomp::Compiler& cc) {
+    namespace m65 = recomp::m65;
+    constexpr std::uint16_t kPc = 0x80f0;  // near the end of a page: branches cross it or not
+    std::string src = m65::m6502_sem_source();
+    char name[16];
+    for (int op = 0; op < 256; ++op) {
+        std::snprintf(name, sizeof name, "m65i_%02x", op);
+        src += std::string("int ") + name + "(m6502_regs* r, const uint8_t* k) {\n    (void)k;\n" +
+               m65::instruction_body(std::uint8_t(op), kPc, nullptr);
+        if (!m65::sets_pc(std::uint8_t(op)))
+            src += "    r->pc = " + std::to_string(kPc + m6502::instruction_length(std::uint8_t(op))) + ";\n";
+        src += "    r->instructions++;\n    return 0;\n}\n";
+    }
+    const auto mod = cc.compile(src, {});
+    if (!mod) {
+        std::printf("FAIL 6502 singles: %s\n", cc.error().substr(0, 1000).c_str());
+        ++failures;
+        return;
+    }
+    struct LineBus : TestBus {
+        m6502::Cpu* cpu = nullptr;
+        std::array<std::uint8_t, 12> lines{};  // by access: bit 0 an NMI, bit 1 the IRQ line
+        LineBus() {
+            read = [](void* c, std::uint16_t a) -> std::uint8_t { return static_cast<LineBus*>(static_cast<TestBus*>(c))->access(a, 0, false); };
+            write = [](void* c, std::uint16_t a, std::uint8_t v) { static_cast<LineBus*>(static_cast<TestBus*>(c))->access(a, v, true); };
+            fetch = [](void* c, m6502_regs* r, std::uint16_t a, std::uint32_t n) {
+                for (; n; --n, ++a) {
+                    static_cast<LineBus*>(static_cast<TestBus*>(c))->access(a, 0, false);
+                    m65_poll(r);
+                }
+            };
+        }
+        std::uint8_t access(std::uint16_t a, std::uint8_t v, bool w) {
+            const std::uint8_t l = lines[std::min(log.size(), lines.size() - 1)];
+            if (w) mem[a] = v;
+            log.push_back({a, mem[a], w});
+            if (l & 1) cpu->nmi_pending = 1;
+            cpu->irq_line = l >> 1 & 1;
+            return mem[a];
+        }
+    } b1, b2;
+    std::mt19937 rng(2003);
+    for (auto& b : b1.mem) b = std::uint8_t(rng());
+    b2.mem = b1.mem;
+    int bad = 0;
+    for (int op = 0; op < 256; ++op) {
+        std::snprintf(name, sizeof name, "m65i_%02x", op);
+        const auto fn = reinterpret_cast<int (*)(m6502_regs*, const std::uint8_t*)>(mod->symbol(name));
+        CHECK(fn != nullptr);
+        if (!fn) return;
+        for (int n = 0; n < 200; ++n) {
+            b1.mem[kPc] = b2.mem[kPc] = std::uint8_t(op);
+            for (std::uint16_t i = 1; i < 3; ++i) b1.mem[kPc + i] = b2.mem[kPc + i] = std::uint8_t(rng());
+            for (auto& l : b1.lines) l = std::uint8_t((rng() % 12 == 0) | (rng() % 3 == 0) << 1);
+            b2.lines = b1.lines;
+            m6502::Cpu c1;
+            c1.pc = kPc;
+            c1.a = std::uint8_t(rng());
+            c1.x = std::uint8_t(rng());
+            c1.y = std::uint8_t(rng());
+            c1.s = std::uint8_t(rng());
+            c1.p = std::uint8_t((rng() & ~unsigned(M65_B)) | M65_U);
+            c1.poll = rng() & 1;
+            m6502::Cpu c2 = c1;
+            c1.bus = &b1;
+            c2.bus = &b2;
+            b1.cpu = &c1;
+            b2.cpu = &c2;
+            b1.log.clear();
+            b2.log.clear();
+            const std::uint8_t k[3] = {b2.mem[kPc], b2.mem[kPc + 1], b2.mem[kPc + 2]};
+            c1.step();
+            fn(&c2, k);
+            const bool same = c1.pc == c2.pc && c1.a == c2.a && c1.x == c2.x && c1.y == c2.y && c1.s == c2.s && c1.p == c2.p &&
+                              c1.jammed == c2.jammed && c1.poll == c2.poll && c1.poll_before == c2.poll_before &&
+                              c1.nmi_pending == c2.nmi_pending && c1.instructions == c2.instructions && b1.log == b2.log;
+            if (!same && bad++ < 8)
+                std::printf("FAIL 6502 recompiled %02x (%s): pc %04x/%04x p %02x/%02x a %02x/%02x poll %d%d/%d%d cycles %zu/%zu\n", op,
+                            m6502::mnemonic(std::uint8_t(op)), c1.pc, c2.pc, c1.p, c2.p, c1.a, c2.a, c1.poll_before, c1.poll,
+                            c2.poll_before, c2.poll, b1.log.size(), b2.log.size());
+            for (const auto& w : b1.log) b2.mem[w.addr] = b1.mem[w.addr];
+        }
+    }
+    failures += bad;
+}
+
+// Finding code, and whole consoles: one on recompiled code beside an interpreted one.
+void test_recompiled_console(recomp::Compiler& cc) {
+    namespace m65 = recomp::m65;
+    {
+        std::vector<std::uint8_t> rom(0x10000, 0x02);
+        auto put = [&](std::size_t at, std::initializer_list<int> bytes) {
+            for (int v : bytes) rom[at++] = std::uint8_t(v);
+        };
+        put(0x8000, {0x20, 0x10, 0x80, 0xd0, 0x03, 0x6c, 0x00, 0x03, 0x4c, 0x20, 0x80});  // bank 1: JSR; BNE +3; JMP (); JMP
+        put(0x8010, {0x8d, 0x00, 0x80, 0x60});  // STA $8000; RTS
+        put(0x8020, {0x20, 0x00, 0x03, 0xea, 0x40});  // JSR to RAM; NOP; RTI
+        put(0xfffc, {0x00, 0x80});
+        m65::CodeMap map(rom.data(), rom.size());
+        map.add_vectors();
+        map.discover();
+        for (const std::uint32_t at : {0x8000, 0x8003, 0x8005, 0x8008, 0x8010, 0x8013, 0x8020, 0x8023, 0x8024}) CHECK(map.contains(at));
+        CHECK(!map.contains(0x8002) && !map.contains(0x8025));
+        m65::CodeMap again(rom.data(), rom.size());
+        again.load_entries(map.save_entries() + "zzz\nfffff\n");
+        again.discover();
+        CHECK(again.instruction_count() == map.instruction_count());
+        const std::uint8_t sta_rom[] = {0x8d, 0x00, 0x80}, sta_ram[] = {0x8d, 0xff, 0x7f}, sta_x[] = {0x9d, 0x80, 0x7f},
+                           lda[] = {0xad, 0x00, 0x80}, inc_ind[] = {0x91, 0x10, 0x00};
+        CHECK(m65::may_switch_bank(sta_rom) && !m65::may_switch_bank(sta_ram) && m65::may_switch_bank(sta_x));
+        CHECK(!m65::may_switch_bank(lda) && m65::may_switch_bank(inc_ind));
+    }
+    auto plain = std::make_unique<nes::NesMachine>(program(2)), fast = std::make_unique<nes::NesMachine>(program(2));
+    m65::Runtime rt(fast->prg().data(), fast->prg().size());
+    std::string err;
+    const bool built = rt.build(cc, "", &err);
+    if (!built) std::printf("FAIL 6502 program: %s\n", err.substr(0, 1000).c_str());
+    CHECK(built);
+    fast->set_runtime(&rt);
+    std::mt19937 rng(7);
+    std::vector<std::uint8_t> s1, s2;
+    bool same = true;
+    for (int f = 0; f < 300 && same; ++f) {
+        MachineInputs in;
+        for (auto& p : in.player) {
+            p.pedal = rng() & 1 ? 255 : 0;
+            p.steer = std::int8_t(int(rng() % 3) - 1);
+        }
+        plain->run_frame(in);
+        fast->run_frame(in);
+        plain->save_state(s1);
+        fast->save_state(s2);
+        same = s1 == s2 && plain->frame().xrgb == fast->frame().xrgb;
+        if (f == 150) fast->load_state(s1.data(), s1.size());
+    }
+    CHECK(same);
+    // All but the interrupts ran compiled (the switch to bank 1, too), and nothing was missing.
+    CHECK(rt.stats().compiled_calls > 0 && rt.stats().interpreted_steps < 310 && rt.stats().misses == 0 && !rt.has_new_entries());
+}
+
+void test_recompiled() {
+    recomp::Compiler cc;
+    if (!cc.load()) {
+        std::printf("FAIL embedded compiler: %s\n", cc.error().c_str());
+        ++failures;
+        return;
+    }
+    test_recompiled_singles(cc);
+    test_recompiled_console(cc);
+}
+
 } // namespace
 
 int nes_unit_tests() {
@@ -762,7 +1001,9 @@ int nes_unit_tests() {
     test_cart();
     test_ppu();
     test_apu();
+    test_batches();
     test_console();
     test_machine();
+    test_recompiled();
     return failures;
 }
