@@ -34,7 +34,7 @@
     {"id": 28, "title": "Cartridge Champion", "description": "Win a race in the NES version.", "points": 10, "event": "nes_race_won", "bonus": true},
     {"id": 29, "title": "Bottles Unopened", "description": "Win an NES race without using a single nitro.", "points": 25, "event": "nes_race_won_no_nitro", "bonus": true},
     {"id": 30, "title": "Controller Port Two", "description": "Win an NES race against another player.", "points": 10, "event": "nes_race_won_multiplayer", "bonus": true},
-    {"id": 31, "title": "Multitap Master", "description": "Win an NES race with three players.", "points": 25, "event": "nes_race_won_three_players", "bonus": true},
+    {"id": 31, "title": "Multitap Master", "description": "Win an NES race with three or more players.", "points": 25, "event": "nes_race_won_three_players", "bonus": true},
     {"id": 32, "title": "Turned Around", "description": "Win an NES race on a track run in reverse.", "points": 10, "event": "nes_race_won_reverse", "bonus": true}
   ],
   "leaderboards": [
@@ -87,6 +87,22 @@
     {"id": 228, "title": "SNES Leapin' Lizards (reverse) Time Trial", "description": "Your fastest four laps alone on Leapin' Lizards (reverse) in the SNES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
     {"id": 229, "title": "SNES Shortcut (reverse) Time Trial", "description": "Your fastest four laps alone on Shortcut (reverse) in the SNES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
     {"id": 230, "title": "SNES Pig Bog (reverse) Time Trial", "description": "Your fastest four laps alone on Pig Bog (reverse) in the SNES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
-    {"id": 231, "title": "SNES Volcano Valley (reverse) Time Trial", "description": "Your fastest four laps alone on Volcano Valley (reverse) in the SNES version's Time Trial.", "format": "millisecs", "lower_is_better": true}
+    {"id": 231, "title": "SNES Volcano Valley (reverse) Time Trial", "description": "Your fastest four laps alone on Volcano Valley (reverse) in the SNES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 300, "title": "NES Sidewinder Time Trial", "description": "Your fastest four laps alone on Sidewinder in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 301, "title": "NES Huevos Grande Time Trial", "description": "Your fastest four laps alone on Huevos Grande in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 302, "title": "NES Big Dukes Time Trial", "description": "Your fastest four laps alone on Big Dukes in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 303, "title": "NES Hurricane Gulch Time Trial", "description": "Your fastest four laps alone on Hurricane Gulch in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 304, "title": "NES Wipeout Time Trial", "description": "Your fastest four laps alone on Wipeout in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 305, "title": "NES Fandango Time Trial", "description": "Your fastest four laps alone on Fandango in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 306, "title": "NES Blaster Time Trial", "description": "Your fastest four laps alone on Blaster in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 307, "title": "NES Cliffhanger Time Trial", "description": "Your fastest four laps alone on Cliffhanger in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 308, "title": "NES Sidewinder (reverse) Time Trial", "description": "Your fastest four laps alone on Sidewinder (reverse) in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 309, "title": "NES Huevos Grande (reverse) Time Trial", "description": "Your fastest four laps alone on Huevos Grande (reverse) in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 310, "title": "NES Big Dukes (reverse) Time Trial", "description": "Your fastest four laps alone on Big Dukes (reverse) in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 311, "title": "NES Hurricane Gulch (reverse) Time Trial", "description": "Your fastest four laps alone on Hurricane Gulch (reverse) in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 312, "title": "NES Wipeout (reverse) Time Trial", "description": "Your fastest four laps alone on Wipeout (reverse) in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 313, "title": "NES Fandango (reverse) Time Trial", "description": "Your fastest four laps alone on Fandango (reverse) in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 314, "title": "NES Blaster (reverse) Time Trial", "description": "Your fastest four laps alone on Blaster (reverse) in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true},
+    {"id": 315, "title": "NES Cliffhanger (reverse) Time Trial", "description": "Your fastest four laps alone on Cliffhanger (reverse) in the NES version's Time Trial.", "format": "millisecs", "lower_is_better": true}
   ]
 }

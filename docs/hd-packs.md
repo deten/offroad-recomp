@@ -2,7 +2,7 @@
 
 An HD tile pack redraws the game's tiles (the track, the Speed Shop, the title screens) at a higher resolution. The game itself is unchanged: it still makes its original picture, and the pack only changes how it looks in the Enhanced view. Original View (F1 or L1) always shows the original picture.
 
-Packs work with every arcade romset (rev 4, rev 3 and the Track-Pak) and with the SNES version. In the arcade version a pack redraws the background; in the SNES version it redraws the backgrounds and the sprites. One pack folder can hold tiles for both: their names never clash.
+Packs work with every arcade romset (rev 4, rev 3 and the Track-Pak) and with the SNES and NES versions. In the arcade version a pack redraws the background; in the console versions it redraws the backgrounds and the sprites. One pack folder can hold tiles for all three: their names go by the tile's picture and colours.
 
 ## Using a pack
 
@@ -15,7 +15,7 @@ The CRT look draws the original picture; turn it off to see a pack. Scaling, fil
 
 ### 1. Dump the tiles
 
-In Options, Display, turn on **Dump Tiles for Packs** and play. Every tile the game shows is written once, at its original 8x8 size, to `hd-dump` in the data folder. SNES tiles keep their transparent pixels. Turn it off to see how many were written. Play everything you want the pack to cover: the title screens, the initials, the Speed Shop, every track, the podium and the high scores.
+In Options, Display, turn on **Dump Tiles for Packs** and play. Every tile the game shows is written once, at its original 8x8 size, to `hd-dump` in the data folder. SNES tiles and NES sprites keep their transparent pixels. Turn it off to see how many were written. Play everything you want the pack to cover: the title screens, the initials, the Speed Shop, every track, the podium and the high scores.
 
 The headless tool does the same from a scripted run: `OFFROAD_HD_DUMP=<folder> offroad-headless <romset> <frames> <outdir>`.
 
@@ -32,11 +32,11 @@ A file name says which tile it replaces:
 | `<tile>_<colours>.png` | that tile when drawn in those colours (the name the dump gives) |
 | `<tile>.png` | that tile in any colours, wherever no `<tile>_<colours>` file matches |
 
-`<tile>` is 16 hex digits, a hash of the tile's 64 colour numbers, so the same picture has the same name in any romset. `<colours>` is 8 hex digits, a hash of the palette colours it is drawn in: the arcade's eight, or the SNES's 3, 15 or 255 (colour 0 is transparent there and left out). The game reuses a tile in several colours (a crowd shirt, a flashing sign, the four player colours), so each comes out of the dump as its own file. When one drawing suits every colour, keep a single copy named `<tile>.png`.
+`<tile>` is 16 hex digits, a hash of the tile's 64 colour numbers, so the same picture has the same name in any romset. `<colours>` is 8 hex digits, a hash of the palette colours it is drawn in: the arcade's eight, the SNES's 3, 15 or 255 (colour 0 is transparent there and left out), or the NES's 4 for a background tile and 3 for a sprite. The game reuses a tile in several colours (a crowd shirt, a flashing sign, the four player colours), so each comes out of the dump as its own file. When one drawing suits every colour, keep a single copy named `<tile>.png`.
 
 Files whose names aren't tile names (a read-me, a preview picture) are left alone.
 
-A pixel less than half opaque in a pack's tile shows the original picture there. That matters for SNES tiles, whose transparent pixels show what's behind them: a pack tile can only redraw the pixels the original tile covers, so leave the rest transparent or any colour.
+A pixel less than half opaque in a pack's tile shows the original picture there. That matters for SNES tiles and NES sprites, whose transparent pixels show what's behind them: a pack tile can only redraw the pixels the original tile covers, so leave the rest transparent or any colour.
 
 ## What a pack can't change
 
@@ -44,10 +44,12 @@ A pixel less than half opaque in a pack's tile shows the original picture there.
 - **SNES colour effects.** Where the SNES blends a tile with what's behind it (shadows, translucent windows) or clips it, the original pixel shows. Fades are kept: pack pixels dim with the line, as the console dims its own. Mode 7 and mosaic pictures aren't redrawn.
 - **Colour changes the game makes over time.** A pack's tiles are pictures, not palettes. When the game changes a tile's colours (flashing, fades), the tile's `<colours>` changes too: dump those moments and draw each one, or use a `<tile>.png` and accept the same picture throughout.
 
+- **NES tiles that change.** The NES game keeps its tiles in memory it redraws as it plays: each truck's tiles are redrawn as it turns, so every angle comes out of the dump as tiles of its own. The truck picture is cut at 8 pixels, wherever the game put it.
+
 ## How it works
 
 Each frame the machine records which tile, row and colours it drew along each line (`TileSpan` in `src/machine/machine.h`). It works these out from each line's scroll and tile bank, which save states keep, so rewind and states show the right tiles. The presenter then draws the frame N times larger: the original pixels enlarged, with the pack's tiles over every background pixel (`HdPack::compose` in `src/present/hd_pack.cpp`).
 
-The SNES version draws a line at a time, each pixel from one of several layers with effects over them, so it records which tile each pixel shows, where in the tile, and how it's mirrored, and only when the pixel shows the tile's colour as is (`PixelTiles`). The presenter draws each such pixel from the pack (`HdPack::compose_pixels`). Recording only runs while a pack or the dump is on.
+The SNES version draws a line at a time, each pixel from one of several layers with effects over them, so it records which tile each pixel shows, where in the tile, and how it's mirrored, and only when the pixel shows the tile's colour as is (`PixelTiles`). The presenter draws each such pixel from the pack (`HdPack::compose_pixels`). The NES version records the same way, dot by dot as its picture is made. An NES background tile is recorded whole, its backdrop-coloured pixels too, as nothing but sprites is ever behind them. Recording only runs while a pack or the dump is on.
 
-`offroad_tests --romset <romset>` checks this on a real romset, and `offroad_tests --snes <dump>` on the SNES version, fades included. It dumps a run's tiles and loads them back as a 1x pack and as a 3x pack enlarged by whole pixels. Both must give back the original frames exactly. A pack of solid tiles must change every background pixel and no foreground one.
+`offroad_tests --romset <romset>` checks this on a real romset, and `offroad_tests --snes <dump>` and `--nes <dump>` on the console versions, the SNES's fades included. It dumps a run's tiles and loads them back as a 1x pack and as a 3x pack enlarged by whole pixels. Both must give back the original frames exactly. A pack of solid tiles must change every background pixel and no foreground one.

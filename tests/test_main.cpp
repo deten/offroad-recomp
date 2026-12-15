@@ -2648,7 +2648,7 @@ static void test_patches() {
 
 // Mod folders: an arcade patch for one ROM file (spread over every other byte of the sound
 // CPU's region) lands on just that file's bytes; a patch for a file the version lacks, and
-// a damaged one, are named as errors; SNES patches go to the cartridge.
+// a damaged one, are named as errors; SNES and NES patches go to the cartridges.
 static void test_mod_folders() {
     const auto dir = std::filesystem::temp_directory_path() / "offroad-mods-test";
     std::error_code ec;
@@ -2694,6 +2694,59 @@ static void test_mod_folders() {
     std::vector<std::uint8_t> rom(0x8000, 0);
     const auto sres = apply_snes_mods(mods, rom);
     CHECK(sres.applied.size() == 1 && rom[0] == 0x99 && sres.hash != 0);
+
+    // NES patches count from the .nes file's header: byte 16 is the ROM's first. A BPS patch
+    // made from the ROM alone works too, and one for something else is refused.
+    write(dir / "B mod" / "nes.ips", {'P', 'A', 'T', 'C', 'H', 0, 0, 16, 0, 1, 0x77, 'E', 'O', 'F'});
+    auto crc = [](const std::vector<std::uint8_t>& d) { return std::uint32_t(mz_crc32(0, d.data(), d.size())); };
+    auto bps_for = [&](const std::vector<std::uint8_t>& from, std::uint8_t last) {  // the same but for its last byte
+        std::vector<std::uint8_t> to = from, p = {'B', 'P', 'S', '1'};
+        to.back() = last;
+        auto num = [&](std::uint64_t v) {
+            for (;; --v) {
+                const std::uint8_t x = v & 0x7f;
+                v >>= 7;
+                if (v == 0) { p.push_back(x | 0x80); break; }
+                p.push_back(x);
+            }
+        };
+        num(from.size());
+        num(to.size());
+        num(0);
+        num((from.size() - 2) << 2);  // read all but the last byte from the source
+        num(1);                       // and one from the patch
+        p.push_back(last);
+        auto u32 = [&](std::uint32_t v) { for (int i = 0; i < 4; ++i) p.push_back(std::uint8_t(v >> 8 * i)); };
+        u32(crc(from));
+        u32(crc(to));
+        u32(crc(p));
+        return p;
+    };
+    std::vector<std::uint8_t> nes_file(16 + 0x8000, 0x11);
+    std::vector<std::uint8_t> patched(nes_file);
+    patched[16] = 0x77;
+    std::filesystem::create_directories(dir / "c mod", ec);
+    write(dir / "c mod" / "nes.bps", bps_for({patched.begin() + 16, patched.end()}, 0x55));
+    std::filesystem::create_directories(dir / "d mod", ec);
+    write(dir / "d mod" / "nes.bps", bps_for(std::vector<std::uint8_t>(0x9000, 3), 4));
+    const auto with_nes = find_mods(dir);
+    const auto nres = apply_nes_mods(with_nes, nes_file);
+    patched.back() = 0x55;
+    CHECK(with_nes.size() == 4 && nres.applied.size() == 2 && nres.errors.size() == 1 && nres.hash != 0);
+    CHECK(nes_file == patched);
+    // A patch on its own: whose it is.
+    const auto lone = dir / "lone.bps";
+    write(lone, bps_for(std::vector<std::uint8_t>(131088, 3), 4));
+    CHECK(std::string(lone_patch_console(lone, false)) == "nes");
+    write(lone, bps_for(std::vector<std::uint8_t>(524288, 3), 4));
+    CHECK(std::string(lone_patch_console(lone, true)) == "snes");
+    write(dir / "far.ips", {'P', 'A', 'T', 'C', 'H', 4, 0, 16, 0, 1, 0x77, 'E', 'O', 'F'});
+    CHECK(std::string(lone_patch_console(dir / "far.ips", true)) == "snes");
+    for (const char* n : {"near.ips", "Trucks NES.ips", "Trucks SNES.ips"})
+        write(dir / n, {'P', 'A', 'T', 'C', 'H', 0, 0, 16, 0, 1, 0x77, 'E', 'O', 'F'});
+    CHECK(std::string(lone_patch_console(dir / "near.ips", true)) == "nes" && std::string(lone_patch_console(dir / "near.ips", false)) == "snes");
+    CHECK(std::string(lone_patch_console(dir / "Trucks NES.ips", false)) == "nes");
+    CHECK(std::string(lone_patch_console(dir / "Trucks SNES.ips", true)) == "snes");
     std::filesystem::remove_all(dir, ec);
 }
 
@@ -2731,7 +2784,7 @@ static void test_best_times() {
     CHECK(leland::race_time_text(33) == "0:01.00");
     // Leaderboards take milliseconds, with the same hundredths as the results screen.
     CHECK(leland::race_time_ms(3028) == 91757 && leland::race_time_ms(2944) == 89212);
-    CHECK(snes::race_time_text(62032) == "1:02.03" && snes::race_time_text(684960) == "11:24.96");
+    CHECK(time_text_ms(62032) == "1:02.03" && time_text_ms(684960) == "11:24.96");
     {
         // The list draft has a Time Trial board for every track and direction: 100 + the
         // arcade's 16, 200 + the SNES's 32 but Boulder Hill reversed (9 + 16).
@@ -2744,6 +2797,7 @@ static void test_best_times() {
         bool all = !list.empty();
         for (int t = 0; t < 16; ++t) all = all && board(100 + t);
         for (int t = 0; t < 32; ++t) all = all && board(200 + t) == (t != 25);
+        for (int t = 0; t < 16; ++t) all = all && board(300 + t);
         CHECK(all);
     }
     CHECK(std::string(leland::layout_name(7)) == "Wipeout" && leland::layout_name(8) == nullptr);
@@ -2811,11 +2865,12 @@ static void test_mod_sources() {
 // in what it was given shows in the hash, and it makes 100 samples of sound a frame.
 class ToyMachine final : public Machine {
 public:
-    explicit ToyMachine(std::uint64_t seed) { ram_.fill(seed); }
+    explicit ToyMachine(std::uint64_t seed, int seats = 3) : seats_(seats) { ram_.fill(seed); }
     const char* name() const override { return "toy"; }
+    int players() const override { return seats_; }
     void run_frame(const MachineInputs& in) override {
         std::uint64_t x = ram_[frame_ % ram_.size()] ^ frame_;
-        for (int p = 0; p < 3; ++p) {
+        for (int p = 0; p < seats_; ++p) {
             std::uint32_t bits;
             std::memcpy(&bits, &in.player[p].dial_counts, 4);
             x = x * 6364136223846793005ull + bits + in.player[p].pedal * 3u + (in.player[p].nitro ? 7u : 0u) +
@@ -2852,6 +2907,7 @@ public:
     }
 
 private:
+    int seats_;
     std::array<std::uint64_t, 64> ram_{};
     std::uint64_t frame_ = 0;
     std::vector<float> audio_;
@@ -2897,7 +2953,7 @@ struct TestLink final : net::Link {
     bool receive(int& from, std::vector<std::uint8_t>& p) override { return wire.take(side, from, p); }
 };
 
-// Two or three sides over a bad network, each pressing its own random controls: they must
+// Two to four sides over a bad network, each pressing its own random controls: they must
 // agree on every frame (no desync), roll back when guesses were wrong, keep one frame's sound
 // per frame, and end with the game a plain run of the agreed controls gives.
 static void test_netplay_run(int players, int net_case) {
@@ -2906,19 +2962,19 @@ static void test_netplay_run(int players, int net_case) {
     if (net_case == 1) { wire.delay_ms = 5; wire.jitter_ms = 0; wire.loss_pct = 0; wire.dup_pct = 0; }
     if (net_case == 2) { wire.delay_ms = 90; wire.jitter_ms = 60; wire.loss_pct = 15; wire.dup_pct = 5; }
     // Two guests are twice as far from each other as from the host.
-    if (net_case == 2 && players == 3) { wire.delay_ms = 45; wire.jitter_ms = 30; }
+    if (net_case == 2 && players >= 3) { wire.delay_ms = 45; wire.jitter_ms = 30; }
     std::vector<std::unique_ptr<ToyMachine>> m;
     std::vector<std::unique_ptr<TestLink>> link;
     std::vector<std::unique_ptr<net::Session>> side;
     std::vector<std::uint8_t> start;
     for (int i = 0; i < players; ++i) {
-        m.push_back(std::make_unique<ToyMachine>(std::uint64_t(i + 1)));  // a guest's own game differs until the host's arrives
+        m.push_back(std::make_unique<ToyMachine>(std::uint64_t(i + 1), std::max(players, 3)));  // a guest's own game differs until the host's arrives
         link.push_back(std::make_unique<TestLink>(wire, i));
         side.push_back(std::make_unique<net::Session>(*m.back(), *link.back(), i == 0, 77, 2));
     }
     m[0]->save_state(start);
     const std::size_t n = std::size_t(players);
-    std::vector<std::array<net::SeatInput, 3>> agreed;
+    std::vector<std::array<net::SeatInput, kMaxPlayers>> agreed;
     std::vector<std::vector<float>> audio(n);
     std::uint32_t rng = 99;
     auto rnd = [&] { return rng = rng * 1103515245u + 12345u; };
@@ -2967,9 +3023,10 @@ static void test_netplay_run(int players, int net_case) {
         for (const auto& s : side) settled = std::min(settled, s->confirmed());
         while (agreed.size() < settled) {
             const std::uint32_t f = std::uint32_t(agreed.size());
-            agreed.push_back({side[0]->input_used(f, 0), side[0]->input_used(f, 1), side[0]->input_used(f, 2)});
+            agreed.emplace_back();
+            for (int seat = 0; seat < kMaxPlayers; ++seat) agreed.back()[std::size_t(seat)] = side[0]->input_used(f, seat);
             for (const auto& s : side)
-                for (int seat = 0; seat < 3; ++seat) CHECK(s->input_used(f, seat) == agreed.back()[std::size_t(seat)]);
+                for (int seat = 0; seat < kMaxPlayers; ++seat) CHECK(s->input_used(f, seat) == agreed.back()[std::size_t(seat)]);
         }
         for (std::size_t i = 0; i < n; ++i) side[i]->take_audio(audio[i]);
     }
@@ -2992,12 +3049,12 @@ static void test_netplay_run(int players, int net_case) {
     const double kept = double(frames) / double(tried);
     CHECK(kept > 0.97);
     // A plain run of the agreed controls from the host's start gives the same game.
-    ToyMachine ref(0);
+    ToyMachine ref(0, std::max(players, 3));
     CHECK(ref.load_state(start.data(), start.size()));
     CHECK(agreed.size() > 1000);
     for (const auto& a : agreed) {
         MachineInputs in;
-        for (int s = 0; s < 3; ++s) {
+        for (int s = 0; s < kMaxPlayers; ++s) {
             in.player[s] = a[std::size_t(s)].player;
             in.coin[s] = a[std::size_t(s)].coin;
         }
@@ -3122,7 +3179,7 @@ static void test_netplay_seats() {
 }
 
 static void test_netplay() {
-    for (const int players : {2, 3})
+    for (const int players : {2, 3, 4})
         for (int net_case = 0; net_case < 3; ++net_case) test_netplay_run(players, net_case);
     test_netplay_seats();
     // Starting up over a very lossy link, many times: every packet of the start may be lost.
@@ -3222,34 +3279,31 @@ static void test_netplay() {
 // HD packs for the SNES: a pack of the game's own tiles, dumped from its pictures, gives the
 // pictures back exactly (at 1x and 3x, with fades); a pack of solid tiles changes exactly the
 // pixels the record names, and only those.
-static bool snes_hd_check(const snes::Cartridge& cart) {
+template <class M, class Cart>
+static bool console_hd_check(const char* name, const Cart& cart, const std::function<MachineInputs(int)>& input) {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "offroad-snes-hd-check";
+    const fs::path dir = fs::temp_directory_path() / (std::string("offroad-hd-check-") + name);
     std::error_code ec;
     fs::remove_all(dir, ec);
     constexpr int kFrames = 3000;
     auto run = [&](auto&& each) {
-        snes::SnesMachine m(cart);
+        const auto console = std::make_unique<M>(cart);
+        M& m = *console;
         m.record_tiles(true);
         std::vector<float> discard;
         for (int f = 0; f < kFrames; ++f) {
-            MachineInputs in;
-            // The title and demo, then Start now and then, and the gas held.
-            in.player[0].nitro = (f % 240) < 4 && f > 900;
-            in.coin[0] = (f % 300) < 4 && f > 900;
-            in.player[0].pedal = f > 1500 ? 255 : 0;
-            m.run_frame(in);
+            m.run_frame(input(f));
             m.drain_audio(discard);
             if (!each(m, f)) return false;
         }
         return true;
     };
     TileDumper dump(dir / "x1");
-    run([&](snes::SnesMachine& m, int) {
+    run([&](M& m, int) {
         if (m.frame().pixel_tiles) dump.dump_pixels(*m.frame().pixel_tiles);
         return true;
     });
-    std::printf("SNES HD check: %zu tiles dumped\n", dump.written());
+    std::printf("%s HD check: %zu tiles dumped\n", name, dump.written());
     fs::create_directories(dir / "x3", ec);
     fs::create_directories(dir / "one", ec);
     SDL_Surface* solid = SDL_CreateSurface(8, 8, SDL_PIXELFORMAT_ARGB8888);
@@ -3269,14 +3323,14 @@ static bool snes_hd_check(const snes::Cartridge& cart) {
     HdPack x1, x3, one;
     std::string error;
     if (!x1.load(dir / "x1", error) || !x3.load(dir / "x3", error) || !one.load(dir / "one", error)) {
-        std::printf("SNES HD check: pack didn't load: %s\n", error.c_str());
+        std::printf("%s HD check: pack didn't load: %s\n", name, error.c_str());
         return false;
     }
     if (x1.count() != dump.written() || x3.scale() != 3 || x1.scale() != 1) return false;
     int compared = 0, dimmed = 0;
     std::size_t replaced = 0, recorded = 0;
     std::vector<std::uint32_t> out;
-    const bool ok = run([&](snes::SnesMachine& m, int f) {
+    const bool ok = run([&](M& m, int f) {
         const FrameBuffer& fb = m.frame();
         if (f % 31 != 0 || !fb.pixel_tiles) return true;
         const PixelTiles& t = *fb.pixel_tiles;
@@ -3286,7 +3340,7 @@ static bool snes_hd_check(const snes::Cartridge& cart) {
         x1.compose_pixels(fb.xrgb.data(), w, h, t, out);
         for (int i = 0; i < w * h; ++i)
             if (out[std::size_t(i)] != fb.xrgb[std::size_t(i)]) {
-                std::printf("SNES HD check: 1x differs at frame %d pixel %d: %06x, not %06x\n", f, i,
+                std::printf("%s HD check: 1x differs at frame %d pixel %d: %06x, not %06x\n", name, f, i,
                             unsigned(out[std::size_t(i)]), unsigned(fb.xrgb[std::size_t(i)]));
                 return false;
             }
@@ -3295,7 +3349,7 @@ static bool snes_hd_check(const snes::Cartridge& cart) {
             for (int x = 0; x < w * 3; ++x)
                 if (out[std::size_t(y) * std::size_t(w) * 3 + std::size_t(x)] !=
                     fb.xrgb[std::size_t(y / 3) * std::size_t(w) + std::size_t(x / 3)]) {
-                    std::printf("SNES HD check: 3x differs at frame %d (%d, %d)\n", f, x, y);
+                    std::printf("%s HD check: 3x differs at frame %d (%d, %d)\n", name, f, x, y);
                     return false;
                 }
         one.compose_pixels(fb.xrgb.data(), w, h, t, out);
@@ -3306,17 +3360,28 @@ static bool snes_hd_check(const snes::Cartridge& cart) {
             replaced += changed;
             // A named pixel takes the solid colour (dimmed like its line); others stay.
             if (!named && changed) {
-                std::printf("SNES HD check: frame %d pixel %d changed without a tile\n", f, i);
+                std::printf("%s HD check: frame %d pixel %d changed without a tile\n", name, f, i);
                 return false;
             }
         }
         return true;
     });
-    std::printf("SNES HD check: %d frames at 1x and 3x identical (%d dimmed lines); solid pack drew %zu of %zu "
-                "recorded pixels: %s\n",
+    std::printf("%s HD check: %d frames at 1x and 3x identical (%d dimmed lines); solid pack drew %zu of %zu "
+                "recorded pixels: %s\n", name,
                 compared, dimmed, replaced, recorded, ok ? "OK" : "FAILED");
     if (!std::getenv("OFFROAD_HD_KEEP")) fs::remove_all(dir, ec);  // =1: keep the dumps to look at
     return ok && compared > 50 && replaced > recorded / 2;
+}
+
+static bool snes_hd_check(const snes::Cartridge& cart) {
+    return console_hd_check<snes::SnesMachine>("SNES", cart, [](int f) {
+        MachineInputs in;
+        // The title and demo, then Start now and then, and the gas held.
+        in.player[0].nitro = (f % 240) < 4 && f > 900;
+        in.coin[0] = (f % 300) < 4 && f > 900;
+        in.player[0].pedal = f > 1500 ? 255 : 0;
+        return in;
+    });
 }
 
 template <class Make>
@@ -3338,7 +3403,7 @@ static bool netplay_machine_check(const char* label, Make make, int warmup, int 
         link.push_back(std::make_unique<TestLink>(wire, i));
         side.push_back(std::make_unique<net::Session>(*m[std::size_t(i)], *link.back(), i == 0, 9, 2));
     }
-    std::vector<std::array<net::SeatInput, 3>> agreed;
+    std::vector<std::array<net::SeatInput, kMaxPlayers>> agreed;
     std::uint32_t rng = 7;
     auto rnd = [&] { return rng = rng * 1103515245u + 12345u; };
     auto controls = [&](int seat, std::uint32_t f) {
@@ -3350,7 +3415,7 @@ static bool netplay_machine_check(const char* label, Make make, int warmup, int 
         in.player.steer = std::int8_t(int(rnd() >> 30) % 3 - 1);
         return in;
     };
-    std::array<net::SeatInput, 3> held{};
+    std::array<net::SeatInput, kMaxPlayers> held{};
     auto all = [&](auto&& what) { return std::all_of(side.begin(), side.end(), [&](const auto& s) { return what(*s); }); };
     const auto t0 = std::chrono::steady_clock::now();
     for (int t = 0; t < 4000 && !all([](const net::Session& s) { return s.frame() >= 2400; }); ++t) {
@@ -3369,9 +3434,10 @@ static bool netplay_machine_check(const char* label, Make make, int warmup, int 
         for (const auto& s : side) settled = std::min(settled, s->confirmed());
         while (agreed.size() < settled) {
             const std::uint32_t f = std::uint32_t(agreed.size());
-            agreed.push_back({side[0]->input_used(f, 0), side[0]->input_used(f, 1), side[0]->input_used(f, 2)});
+            agreed.emplace_back();
+            for (int seat = 0; seat < kMaxPlayers; ++seat) agreed.back()[std::size_t(seat)] = side[0]->input_used(f, seat);
             for (const auto& s : side)
-                for (int seat = 0; seat < 3; ++seat)
+                for (int seat = 0; seat < kMaxPlayers; ++seat)
                     if (!(s->input_used(f, seat) == agreed.back()[std::size_t(seat)])) {
                         std::printf("Netplay check (%s): the sides played frame %u differently\n", label, f);
                         return false;
@@ -3388,7 +3454,7 @@ static bool netplay_machine_check(const char* label, Make make, int warmup, int 
     ref->load_state(start.data(), start.size());
     for (const auto& a : agreed) {
         MachineInputs in;
-        for (int s = 0; s < 3; ++s) {
+        for (int s = 0; s < kMaxPlayers; ++s) {
             in.player[s] = a[std::size_t(s)].player;
             in.coin[s] = a[std::size_t(s)].coin;
         }
@@ -3851,7 +3917,7 @@ static bool snes_time_trial_check(const snes::Cartridge& c) {
     const bool ghost_ok = seen > int(g.frames()) * 9 / 10 && g.looks() < 1000 && ghost_round_trip(g);
     ghost_sheet(g, "snes-ghost.bmp");
     std::printf("SNES Time Trial check (Wipeout, start line after %d frames, red finished in %s, others parked): %s\n",
-                start, snes::race_time_text(ms).c_str(), ok ? "as expected" : "DIFFERENT");
+                start, time_text_ms(ms).c_str(), ok ? "as expected" : "DIFFERENT");
     std::printf("SNES ghost check (red's sprite on %d of %zu frames): %s\n", seen, g.frames(), ghost_ok ? "as expected" : "DIFFERENT");
     ok = ok && ghost_ok;
     return ok;
@@ -4094,6 +4160,46 @@ static bool snes_sound_split_check(const snes::Cartridge& c) {
     return ok;
 }
 
+// And on the NES: from the title into a race, whole, music only and effects only.
+static bool nes_sound_split_check(const nes::Cartridge& c, const std::function<MachineInputs(int)>& input) {
+    std::unique_ptr<nes::NesMachine> all[3];
+    for (auto& m : all) m = std::make_unique<nes::NesMachine>(c);
+    if (!all[0]->splits_sound()) {
+        std::printf("Music and effects, NES: this sound program isn't known\n");
+        return false;
+    }
+    bool same = true;
+    float off = 0, title_effects = 0, music_peak = 0, effects_peak = 0;
+    int effect_frames = 0;
+    for (int f = 0; f < 6000 && same; ++f) {
+        std::vector<float> out[3];
+        for (int i = 0; i < 3; ++i) {
+            if (i > 0) all[i]->set_sound_mix(i == 1 ? 1.0f : 0.0f, i == 1 ? 0.0f : 1.0f);
+            all[i]->run_frame(input(f));
+            all[i]->drain_audio(out[i]);
+        }
+        same = out[0].size() == out[1].size() && out[0].size() == out[2].size();
+        if (!same) break;
+        if (f < 30) continue;  // the triangle's resting level, settling as the volumes are first set
+        float frame_peak = 0;
+        for (std::size_t i = 0; i < out[0].size(); ++i) {
+            if (std::abs(out[0][i]) < 0.99f) off = std::max(off, std::abs(out[0][i] - out[1][i] - out[2][i]));
+            music_peak = std::max(music_peak, std::abs(out[1][i]));
+            frame_peak = std::max(frame_peak, std::abs(out[2][i]));
+        }
+        if (f < 600) title_effects = std::max(title_effects, frame_peak);
+        effects_peak = std::max(effects_peak, frame_peak);
+        effect_frames += frame_peak > 0.003f;
+    }
+    for (int i = 1; i < 3; ++i) same = same && all[i]->console().ram() == all[0]->console().ram();
+    const bool ok = same && off < 0.001f && title_effects < 0.001f && music_peak > 0.05f && effects_peak > 0.05f && effect_frames > 500;
+    std::printf("Music and effects, NES: the game %s, the parts add up to within %.5f, peaks %.2f and %.2f, effects in %d of 6000 frames, "
+                "%.4f in the title: %s\n",
+                same ? "runs the same" : "DIFFERS", double(off), double(music_peak), double(effects_peak), effect_frames,
+                double(title_effects), ok ? "as expected" : "WRONG");
+    return ok;
+}
+
 int nes_unit_tests();  // test_nes.cpp
 
 // The NES game on recompiled code beside the interpreter: everything in the console the same
@@ -4145,7 +4251,7 @@ static bool nes_recompiled_check(const nes::Cartridge& cart, MachineInputs (*inp
         if (f < scripted) {
             in = input(f);
         } else if (f % 12 == 0) {
-            for (int p = 0; p < 3; ++p) {
+            for (int p = 0; p < kMaxPlayers; ++p) {
                 in.player[p].pedal = rng() % 4 ? 255 : 0;
                 in.player[p].nitro = rng() % 12 == 0;
                 in.player[p].steer = std::int8_t(int(rng() % 3) - 1);
@@ -4185,10 +4291,91 @@ static bool nes_recompiled_check(const nes::Cartridge& cart, MachineInputs (*inp
 
 // A real NES dump, when given: --nes <file> [folder for pictures]. From the title through the
 // choice of players, a name, a flag and into a race with the gas held; then a save state in
-// the race, and three consoles online.
+// the race, and four consoles online.
 // The events read from the game's RAM: left alone through the title and two rounds of its
 // demo, then over a whole race, which the game's own driver runs for player 1 (its choice
 // between a pad and the computer, at 3:A983, is patched to the computer).
+// Time Trial on the NES: from power-on to the start line of every track, each way. On some,
+// red on autopilot to the finish: alone on screen, its look matching the picture, the others
+// silent and out of the way, and the list of races put back.
+static bool nes_time_trial_check(const nes::Cartridge& c) {
+    namespace ram = nes::ram;
+    nes::NesMachine m(c);
+    bool ok = m.trial_known();
+    std::vector<std::uint8_t> power, first, again;
+    m.save_state(power);
+    for (int t = 0; t < 2 * nes::kTrackCount && ok; ++t) {
+        const bool whole = t == 4 || t == 5 || t == 15;
+        m.trial_begin(t & 7, t >= 8, true);
+        int start = -1;
+        for (int f = 0; f < 3000 && start < 0; ++f)
+            if (m.trial_frame()) start = f;
+        const auto& r = m.console().ram();
+        ok = start > 0 && r[ram::kTrack] == t && m.prg() == c.prg;
+        Ghost g;
+        g.screen_w = m.frame().width;
+        g.screen_h = m.frame().height;
+        int finish = -1, seen = 0, others = 0, noisy = 0;
+        long shown = 0, match = 0;
+        for (int f = 0; f < (whole ? 6600 : 600) && finish < 0; ++f) {
+            MachineInputs in;
+            for (int p = 1; p < 4; ++p) in.player[p].pedal = 255, in.player[p].steer = 1;  // nobody else has a say
+            m.run_frame(in);
+            if (r[ram::kTruck + ram::kLap] > ram::kLapsPerRace) {
+                finish = f;  // the game's sprite table is half made in this one
+                break;
+            }
+            GhostLook look;
+            int x = 0, y = 0;
+            for (int d = 1; d < ram::kTrucks; ++d) {
+                others += m.truck_picture(d, look, x, y);
+                noisy += r[ram::kKnock + d] != 0;
+            }
+            if (m.truck_picture(0, look, x, y)) {
+                ++seen;
+                for (int i = 0; i < look.w * look.h; ++i) {
+                    const int px = x + i % look.w, py = y + i / look.w;
+                    if (!look.argb[std::size_t(i)] || px > 255 || py > 239) continue;
+                    ++shown;
+                    match += (look.argb[std::size_t(i)] & 0xffffff) == (m.frame().xrgb[std::size_t(py * 256 + px)] & 0xffffff);
+                }
+            } else {
+                look = GhostLook{};
+            }
+            g.add(x, y, look);
+        }
+        const int ms = nes::race_time_ms(r.data());
+        for (int f = 0; f < 3; ++f) m.run_frame(MachineInputs{});
+        if (whole) ok = ok && finish > 0 && ms > 40000 && ms < nes::kTimeLimitMs && nes::race_time_ms(r.data()) == ms;
+        // Dust and the like may be drawn over the truck, but it shows nearly whole.
+        ok = ok && others == 0 && noisy == 0 && seen > int(g.frames()) * 9 / 10 && match > shown * 9 / 10 && g.looks() < 1000;
+        for (int d = 1; d < ram::kTrucks; ++d) ok = ok && r[std::size_t(ram::kTruck + ram::kTruckSize * d + ram::kLap)] == 1;
+        if (t == 4) {
+            g.time = ms;
+            ok = ok && ghost_round_trip(g);
+            ghost_sheet(g, "nes-ghost.bmp");
+        }
+        if (whole || !ok)
+            std::printf("  %s%s: start line after %d frames, red finished in %s, drawn on %d of %zu frames, %.1f%% of it seen, %zu looks%s\n",
+                        nes::track_name(t & 7), t >= 8 ? " (reverse)" : "", start, time_text_ms(ms).c_str(), seen, g.frames(),
+                        100.0 * double(match) / double(std::max(1L, shown)), g.looks(), ok ? "" : " WRONG");
+        if (!ok) std::printf("  track %d, others drawn %d, knocked %d\n", r[ram::kTrack], others, noisy);
+    }
+    // Left at any time, the console is as new; and two trials start alike.
+    m.trial_reset();
+    std::vector<std::uint8_t> now;
+    m.save_state(now);
+    ok = ok && now == power && m.prg() == c.prg;
+    for (auto* to : {&first, &again}) {
+        m.trial_begin(5, false);
+        while (!m.trial_frame() && m.frame_number() < 4000) {}
+        m.save_state(*to);
+    }
+    ok = ok && first == again;
+    std::printf("NES Time Trial check (all 16 start lines, 3 whole races): %s\n", ok ? "as expected" : "DIFFERENT");
+    return ok;
+}
+
 static bool nes_events_check(nes::Cartridge c, const std::function<MachineInputs(int)>& input) {
     std::vector<GameEvent> ev;
     bool demo_ok = true;
@@ -4298,10 +4485,13 @@ static int nes_dump_check(const std::filesystem::path& file, const std::filesyst
     if (!shots.empty()) write_wav(shots / "nes.wav", pcm, Machine::kAudioRate);
     const bool recompiled = nes_recompiled_check(c, input, 3000);
     const bool events = nes_events_check(c, input);
+    const bool split = nes_sound_split_check(c, input);
+    const bool hd = console_hd_check<nes::NesMachine>("NES", c, input);
+    const bool trial = nes_time_trial_check(c);
     const bool state = save_state_check(*m, 0, 1200);
     std::printf("Save state check, NES (20 s of racing): %s\n", state ? "identical" : "DIFFERENT");
-    const bool net_ok = netplay_machine_check("NES", [&] { return std::make_unique<nes::NesMachine>(c); }, 600, 3);
-    return wrong == 0 && nitros == 24 && peak > 3000 && recompiled && events && state && net_ok ? 0 : 1;
+    const bool net_ok = netplay_machine_check("NES", [&] { return std::make_unique<nes::NesMachine>(c); }, 600, 4);
+    return wrong == 0 && nitros == 24 && peak > 3000 && recompiled && events && split && hd && trial && state && net_ok ? 0 : 1;
 }
 
 int main(int argc, char** argv) {

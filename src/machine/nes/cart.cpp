@@ -76,6 +76,8 @@ bool parse_cart(const std::vector<std::uint8_t>& bytes, Cartridge* out, std::str
         *error = "a NES game, but not Super Off Road (cartridge board " + std::to_string(h.mapper) + ")";
         return false;
     }
+    c.file_header.assign(bytes.begin(), bytes.begin() + 16);
+    c.file_header[6] &= std::uint8_t(~4);  // the trainer is left out of `prg`
     c.prg.assign(bytes.begin() + std::ptrdiff_t(start), bytes.begin() + std::ptrdiff_t(start + prg));
     auto word = [&](std::size_t at) { return std::uint16_t(c.prg[at] | c.prg[at + 1] << 8); };
     h.nmi = word(0x7ffa);

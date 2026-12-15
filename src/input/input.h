@@ -74,7 +74,7 @@ public:
     // Rewind is held: R on the keyboard, or the left trigger past halfway.
     bool rewind_held();
     bool coin_held();  // any player's coin key or button, now
-    // Rumble player n's controller (0-2): low/high motor strength 0..1, scaled by the
+    // Rumble player n's controller (0-3): low/high motor strength 0..1, scaled by the
     // rumble setting.
     void rumble(int player, float low, float high, int ms);
 
@@ -121,13 +121,13 @@ private:
     void add_pad(SDL_JoystickID id);
     void remove_pad(SDL_JoystickID id);
 
-    std::vector<PadInfo> pads_;  // index = player (first 3 pads play)
+    std::vector<PadInfo> pads_;  // index = player (the first kMaxPlayers pads play)
     int claiming_ = -1;
     bool menu_steering_ = false;
     bool dpad_ = false;
-    StepRepeat menu_step_[3];
-    StepRepeat menu_vstep_[3];
-    int menu_vertical_[3] = {};
+    StepRepeat menu_step_[kMaxPlayers];
+    StepRepeat menu_vstep_[kMaxPlayers];
+    int menu_vertical_[kMaxPlayers] = {};
     int presses_logged_ = 0;  // the first controller presses go in the log, to see what arrives
     SDL_JoystickID last_pad_ = 0;  // 0: the keyboard was used last
     SteerMode steer_mode_ = SteerMode::Stick;

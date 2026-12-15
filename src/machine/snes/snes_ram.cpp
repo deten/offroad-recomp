@@ -1,6 +1,5 @@
 #include "machine/snes/snes_ram.h"
 
-#include <cstdio>
 
 #include <algorithm>
 
@@ -25,13 +24,6 @@ const char* ordinal(int n) {
 int race_time_ms(const std::uint8_t* wram) {
     auto bcd = [](std::uint8_t b) { return (b >> 4) * 10 + (b & 15); };
     return bcd(wram[ram::kClock + 2]) * 10000 + bcd(wram[ram::kClock + 1]) * 100 + bcd(wram[ram::kClock]);
-}
-
-std::string race_time_text(int ms) {
-    const int cs = (ms < 0 ? 0 : ms) / 10;
-    char b[32];
-    std::snprintf(b, sizeof b, "%d:%02d.%02d", cs / 6000, cs / 100 % 60, cs % 100);
-    return b;
 }
 
 const char* track_name(int track) { return track >= 0 && track < kTrackCount ? kTracks[track] : nullptr; }

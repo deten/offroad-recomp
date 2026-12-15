@@ -57,6 +57,13 @@ const std::vector<BestTimes::Entry>& BestTimes::list(int track) const {
     return it == times_.end() ? none : it->second;
 }
 
+std::string time_text_ms(int ms) {
+    const int cs = (ms < 0 ? 0 : ms) / 10;
+    char b[32];
+    std::snprintf(b, sizeof b, "%d:%02d.%02d", cs / 6000, cs / 100 % 60, cs % 100);
+    return b;
+}
+
 std::string today_date() {
     SDL_Time now = 0;
     SDL_DateTime dt{};

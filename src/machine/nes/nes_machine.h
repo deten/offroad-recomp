@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "core/ghost.h"
 #include "machine/machine.h"
 #include "machine/nes/nes.h"
 #include "machine/nes/nes_ram.h"
@@ -23,10 +24,14 @@ public:
     std::uint64_t frame_number() const override { return nes_->frame(); }
 
     void drain_audio(std::vector<float>& out) override;
+    void record_tiles(bool on) override;
+    bool splits_sound() const override { return known_sound_; }
+    void set_sound_mix(float music, float effects) override {
+        if (known_sound_) nes_->set_sound_mix(music, effects);
+    }
     std::int64_t clock_hz() const override { return kMasterHz; }
     std::int64_t frame_ticks() const override { return kFrameMasterClocks; }
-    // The console takes four through the Four Score, the app three for now.
-    int players() const override { return 3; }
+    int players() const override { return 4; }  // through the Four Score
 
     bool save_state(std::vector<std::uint8_t>& out) override;
     bool load_state(const std::uint8_t* data, std::size_t size) override;
@@ -50,13 +55,40 @@ public:
     // pick button. Coin presses Start.
     static std::uint8_t pad_bits(const PlayerInput& p, bool coin);
 
+    // Time Trial: the console from power-on to the start line of a new game's first race, run
+    // on `layout` (0-7) that way round, red alone. trial_begin switches the console off and on
+    // and sets the first entry of the game's list of races; each trial_frame runs a frame with
+    // the presses that get there (one player, the first of each menu) and returns true on the
+    // start line, with the list put back. From then on run_frame keeps the other three trucks
+    // away: taken as players with nobody at their pads, so the computer doesn't drive them,
+    // and held still at Y 0, off the track, where the game doesn't draw a truck. autopilot
+    // gives red to the computer instead (for tests: it finishes on its own).
+    bool trial_known() const;  // the list of races is where this game keeps it
+    void trial_begin(int layout, bool reverse, bool autopilot = false);
+    bool trial_frame();
+    void trial_reset();  // out of a trial: the list put back, the console switched off and on
+    // Where truck d (0-3) is in the picture now shown and what it looks like, from the
+    // sprites. False when it isn't drawn.
+    bool truck_picture(int d, GhostLook& look, int& x, int& y) const;
+
 private:
     void update_frame();
+    void trial_list_back();
+    void trial_park();
+
+    struct Trial {
+        int frame = 0;
+        int list_byte = -1;  // the list's first entry, while it is changed
+        bool racing = false;
+        bool autopilot = false;
+    } trial_;
+    std::vector<std::uint8_t> power_on_;  // the state at power-on, so every trial starts alike
 
     std::unique_ptr<Nes> nes_;
     std::string title_;
     std::string sha1_;
     FrameBuffer fb_;
+    bool known_sound_ = false;  // the game's sound program is the one the RAM map knows
     // The demo brings up the choice of players too: it is a player's when Start was pressed
     // just before. For the menus only, so not in the save states.
     bool choosing_ = false;

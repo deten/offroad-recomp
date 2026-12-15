@@ -414,6 +414,23 @@ bool App::load_nes_from(const std::filesystem::path& p) {
     save_codemap();
     drop_nes_runtime();
     if (playing) machine_ = nullptr;
+    std::vector<std::uint8_t> file = cart.file_header;
+    file.insert(file.end(), cart.prg.begin(), cart.prg.end());
+    ModResult mods = apply_nes_mods(enabled_mods(), file);
+    if (mods.hash) {
+        nes::Cartridge patched;
+        if (nes::parse_cart(file, &patched, &err)) {
+            patched.name = cart.name;
+            patched.source = cart.source;
+            cart = std::move(patched);
+        } else {  // too short, or for another kind of cartridge board
+            for (const auto& a : mods.applied) mods.errors.push_back(a + ": " + err);
+            mods.applied.clear();
+            mods.hash = 0;
+        }
+    }
+    log_mods("NES", mods);
+    nes_mods_hash_ = mods.hash;
     nes_ = std::make_unique<nes::NesMachine>(std::move(cart));
     settings_.nes_file = path_to_utf8(std::filesystem::absolute(p));
     save();
@@ -1064,12 +1081,12 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Players) {
         const auto& pads = input_.pads();
-        const int seats = machine_ ? std::min(3, machine_->players()) : 3;
+        const int seats = machine_ ? machine_->players() : 3;
         for (int p = 0; p < seats; ++p) {
             std::string who = p < int(pads.size()) ? pads[std::size_t(p)].name : "No controller";
             if (p == 0) who += pads.empty() ? " (keyboard)" : " + keyboard";
             if (input_.claiming_seat() == p) who = "Press a button...";
-            const Item seat = p == 0 ? Item::Seat1 : p == 1 ? Item::Seat2 : Item::Seat3;
+            const Item seat = Item(int(Item::Seat1) + p);
             v.push_back({seat, {"Player " + std::to_string(p + 1), who, true}});
         }
         v.push_back({Item::Back, {"Back"}});
@@ -1084,7 +1101,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Hints, {"Control Hints", on_off(settings_.control_hints), true}});
         if (!console_playing() && report_ && report_->available.size() > 1)
             v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
-        if (!nes_playing()) v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
+        v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Ra) {
         auto info = [&](const std::string& text) {
@@ -1137,7 +1154,11 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 const bool enabled = std::find(on.begin(), on.end(), m.id) != on.end();
                 std::string label = m.title;
                 if (!m.version.empty()) label += " " + m.version;
-                label += m.snes_patches.empty() ? " (arcade)" : m.arcade_patches.empty() ? " (SNES)" : " (both)";
+                std::string which;
+                if (!m.arcade_patches.empty()) which = "arcade";
+                if (!m.snes_patches.empty()) which += which.empty() ? "SNES" : ", SNES";
+                if (!m.nes_patches.empty()) which += which.empty() ? "NES" : ", NES";
+                label += " (" + which + ")";
                 v.push_back({Item::Mod, {label, on_off(enabled), true, !online()}});
             }
         }
@@ -1171,7 +1192,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::Info, l});
         };
         if (!net_) {
-            info(std::string(machine_ && machine_->players() > 2 ? "Race one or two friends" : "Race a friend") +
+            info(std::string(machine_ && machine_->players() > 3 ? "Race up to three friends" : machine_ && machine_->players() > 2 ? "Race one or two friends" : "Race a friend") +
                  " over the internet or a home network.");
             info(machine_ && machine_->players() > 2 ? "One hosts; the others join with the host's address."
                                                     : "One hosts; the other joins with the host's address.");
@@ -1446,7 +1467,7 @@ void App::menu_activate(int dir) {
                 if (items[std::size_t(i)].first == Item::AddModSource) ++index;
             if (index >= int(mod_sources_.size())) return;
             std::string folder, error;
-            if (install_mod(mod_sources_[std::size_t(index)], mods_dir(), &folder, &error)) {
+            if (install_mod(mod_sources_[std::size_t(index)], mods_dir(), &folder, &error, nes_playing())) {
                 SDL_Log("Mods: added %s as %s", path_to_utf8(mod_sources_[std::size_t(index)].path).c_str(), folder.c_str());
                 rescan_mods();
                 show_toast("Added " + folder + ": switch it on here");
@@ -1505,8 +1526,9 @@ void App::menu_activate(int dir) {
         case Item::Hints: settings_.control_hints = !settings_.control_hints; break;
         case Item::Seat1:
         case Item::Seat2:
-        case Item::Seat3: {
-            const int seat = item == Item::Seat1 ? 0 : item == Item::Seat2 ? 1 : 2;
+        case Item::Seat3:
+        case Item::Seat4: {
+            const int seat = int(item) - int(Item::Seat1);
             if (dir == 0) input_.claim_seat(seat);
             else input_.swap_seats(seat, dir);
             return;
@@ -1818,7 +1840,7 @@ void App::log_mods(const char* what, const ModResult& r) {
     if (!r.errors.empty()) show_toast("A mod couldn't be applied: see Options, Mods");
 }
 
-// Switches a mod on or off and loads both versions again with the mods now on.
+// Switches a mod on or off and loads every version again with the mods now on.
 void App::toggle_mod(int index) {
     if (online()) { show_toast("Not during online play"); return; }
     if (index < 0 || index >= int(mods_found_.size())) return;
@@ -1835,6 +1857,7 @@ void App::toggle_mod(int index) {
     const Page page = page_;
     if (arcade_ && !settings_.romset.empty()) load_romset_from(path_from_utf8(settings_.romset));
     if (snes_ && !settings_.snes_file.empty()) load_snes_from(path_from_utf8(settings_.snes_file));
+    if (nes_ && !settings_.nes_file.empty()) load_nes_from(path_from_utf8(settings_.nes_file));
     page_ = page;  // stay on the page, on the same line
     menu_sel_ = sel;
     SDL_Log("Mod %s: %s", now_on ? "on" : "off", id.c_str());
@@ -1845,7 +1868,7 @@ void App::toggle_mod(int index) {
 
 // What both sides must be playing: the version and, for the arcade, the romset revision.
 std::uint32_t App::net_game_id() const {
-    std::string what = snes_playing() ? "snes" : nes_playing() ? "nes" : std::string("arcade:") + game_set(romset_.version).id;
+    std::string what = snes_playing() ? "snes" : nes_playing() ? "nes4" : std::string("arcade:") + game_set(romset_.version).id;
     // Both must play the same mods, too.
     what += ":" + std::to_string(edition_mods());
     std::uint32_t h = 2166136261u;
@@ -1964,11 +1987,15 @@ void App::net_update(std::uint64_t now_ns) {
     }
 }
 
-// "Player 2", or "Players 2 and 3".
+// "Player 2", "Players 2 and 3" or "Players 2, 3 and 4".
 std::string App::net_seats_text(unsigned seats) {
     std::string list;
-    for (int s = 0; s < net::Session::kSeats; ++s)
-        if (seats >> s & 1) list += (list.empty() ? "" : " and ") + std::to_string(s + 1);
+    unsigned left = seats;
+    for (int s = 0; s < net::Session::kSeats; ++s) {
+        if (!(seats >> s & 1)) continue;
+        left &= ~(1u << s);
+        list += (list.empty() ? "" : left ? ", " : " and ") + std::to_string(s + 1);
+    }
     return (std::popcount(seats) > 1 ? "Players " : "Player ") + list;
 }
 
@@ -2141,7 +2168,6 @@ void App::apply_hd_pack() {
 void App::on_game_event(const GameEvent& e) {
     using K = GameEventKind;
     const bool snes = snes_playing(), nes = nes_playing();
-    // The NES game has seats for four; a truck without a controller here is nobody's.
     if (e.truck >= machine_->players()) return;
     // Online, this player's truck only: the others' are felt, and won with, on their own
     // computers. Its controller here is the first.
@@ -2173,7 +2199,7 @@ void App::on_game_event(const GameEvent& e) {
         case K::Bump: {
             // Scraping along a wall or another truck starts contact over and over: one knock
             // per player every 300 ms is enough.
-            if (e.truck < 0 || e.truck >= 3) break;
+            if (e.truck < 0 || e.truck >= kMaxPlayers) break;
             const Uint64 now = SDL_GetTicks();
             if (now - last_knock_[std::size_t(e.truck)] < 300) break;
             last_knock_[std::size_t(e.truck)] = now;
@@ -2372,8 +2398,7 @@ bool App::board() const {
 
 std::vector<App::Launch> App::launch_ids() const {
     std::vector<Launch> v{Launch::Play};
-    if (edition_ != Edition::Nes) v.push_back(Launch::TimeTrial);  // it needs the NES's RAM worked out
-    for (Launch l : {Launch::Online, Launch::HowTo, Launch::Options, Launch::Mods}) v.push_back(l);
+    for (Launch l : {Launch::TimeTrial, Launch::Online, Launch::HowTo, Launch::Options, Launch::Mods}) v.push_back(l);
     static constexpr Launch kTo[] = {Launch::ToArcade, Launch::ToSnes, Launch::ToNes};
     for (const Edition e : kEditions)
         if (e != edition_ && edition_machine(e)) v.push_back(kTo[int(e)]);
@@ -2392,8 +2417,9 @@ void App::launch_press(int i) {
             break;
         case Launch::TimeTrial:
             if (!trial_available()) {
-                show_toast(net_ || snes_playing() || romset_.version == GameVersion::Rev4 ? "Time Trial isn't available online"
-                                                                : "Time Trial needs the rev 4 romset (offroad.zip) for now");
+                show_toast(net_              ? "Time Trial isn't available online"
+                           : nes_playing() ? "Time Trial doesn't work with a mod that moves the track list"
+                                           : "Time Trial needs the rev 4 romset (offroad.zip) for now");
                 break;
             }
             best_times_.load(best_times_path());
@@ -2443,7 +2469,7 @@ std::vector<MenuLine> App::launch_lines() const {
     for (const Launch id : launch_ids()) switch (id) {
         case Launch::Play:
             v.push_back(line(">", "Play", edition_ == Edition::Snes  ? "Start the Super NES version: one or two players"
-                                          : edition_ == Edition::Nes ? "Start the 1990 NES version: up to three players"
+                                          : edition_ == Edition::Nes ? "Start the 1990 NES version: up to four players"
                                                                      : "Insert a coin and race: up to three players"));
             break;
         case Launch::TimeTrial:
@@ -2475,17 +2501,22 @@ std::vector<MenuLine> App::launch_lines() const {
 // --- Time Trial ---------------------------------------------------------------------------
 
 bool App::trial_available() const {
-    return ((arcade_playing() && romset_.version == GameVersion::Rev4) || snes_playing()) && !net_;
+    if (net_) return false;
+    return snes_playing() || (nes_playing() && nes_->trial_known()) || (arcade_playing() && romset_.version == GameVersion::Rev4);
 }
 
-int App::trial_layouts() const { return edition_ == Edition::Snes ? snes::kTrackCount : leland::kLayoutCount; }
+int App::trial_layouts() const {
+    return edition_ == Edition::Snes ? snes::kTrackCount : edition_ == Edition::Nes ? nes::kTrackCount : leland::kLayoutCount;
+}
 
 bool App::trial_has_reverse() const {
     return edition_ != Edition::Snes || !snes_ || snes_->race_for(trial_layout_, true) >= 0;
 }
 
 std::string App::trial_layout_name(int layout) const {
-    const char* name = edition_ == Edition::Snes ? snes::track_name(layout) : leland::layout_name(layout);
+    const char* name = edition_ == Edition::Snes ? snes::track_name(layout)
+                     : edition_ == Edition::Nes  ? nes::track_name(layout)
+                                                 : leland::layout_name(layout);
     return name ? name : "?";
 }
 
@@ -2495,13 +2526,15 @@ std::string App::trial_track_name(int track) const {
 }
 
 std::string App::trial_time_text(int time) const {
-    return edition_ == Edition::Snes ? snes::race_time_text(time) : leland::race_time_text(time);
+    return edition_ == Edition::Arcade ? leland::race_time_text(time) : time_text_ms(time);
 }
 
 void App::start_trial() {
     if (!trial_available()) return;
     if (snes_playing()) {
         snes_->trial_begin(trial_layout_, trial_reverse_ && trial_has_reverse(), env_set("OFFROAD_TRIAL_RIVAL"));
+    } else if (nes_playing()) {
+        nes_->trial_begin(trial_layout_, trial_reverse_, env_set("OFFROAD_TRIAL_RIVAL"));
     } else {
         offroad_->save_nvram(arcade_dir_);  // the records on disk are up to date before they're set aside
         if (!offroad_->begin_trial(trial_track())) {
@@ -2521,12 +2554,14 @@ void App::start_trial() {
 // The game from a reset to the start line, unseen and unheard. The arcade: the boot, a
 // coin at frame 600, joining at 700, the entry screens left to time out, then the race
 // loading (about 2,650 frames in all). The SNES: SnesMachine::trial_frame's presses (about
-// 1,400 frames). Run in batches, a fraction of a second each.
+// 1,400 frames). The NES: NesMachine::trial_frame's (about 2,550). Run in batches, a fraction of a second each.
 void App::trial_loading() {
     for (int k = 0; k < 500 && trial_ == TrialStage::Loading; ++k, ++trial_frames_) {
         bool on_line;
         if (snes_playing()) {
             on_line = snes_->trial_frame();
+        } else if (nes_playing()) {
+            on_line = nes_->trial_frame();
         } else {
             MachineInputs in;
             if (trial_frames_ >= 600 && trial_frames_ < 606) in.coin[0] = true;
@@ -2568,6 +2603,20 @@ void App::trial_check_finish() {
         for (int d = 0; d < snes::ram::kDrivers; ++d) done = done || w[std::size_t(snes::ram::kLap + d)] > snes::ram::kLapsPerRace;
         if (!done) return;
         ticks = snes::race_time_ms(w.data());
+    } else if (nes_playing()) {
+        // The NES: the lap goes past four as the truck finishes, and the clock stops. At 100
+        // seconds the game calls the race off: from the start line again.
+        const auto& m = nes_->console().ram();
+        if (m[nes::ram::kTruck + nes::ram::kLap] <= nes::ram::kLapsPerRace) {
+            if (nes::race_time_ms(m.data()) >= nes::kTimeLimitMs) {
+                restart_trial();
+                show_toast("Out of time: the NES version stops a race at 100 seconds");
+            }
+            return;
+        }
+        ticks = nes::race_time_ms(m.data());
+        // The picture catches up with the lap and the clock in the next few frames.
+        for (int k = 0; k < 4; ++k) machine_->run_frame(MachineInputs{});
     } else {
         // The game writes the winner's time as the winner crosses the line for the last
         // time (cleared on the start line): alone on the track, the winner is the player.
@@ -2580,7 +2629,7 @@ void App::trial_check_finish() {
     trial_place_ = best_times_.add(trial_track(), ticks, today_date());
     // Every finished run goes to the track's leaderboard, in milliseconds; not one the
     // computer drove for a test.
-    const int board = trial_board(trial_track()), ms = snes_playing() ? ticks : leland::race_time_ms(ticks);
+    const int board = trial_board(trial_track()), ms = console_playing() ? ticks : leland::race_time_ms(ticks);
     if (!env_set("OFFROAD_TRIAL_RIVAL")) ach_.lboard(board, ms);
     else SDL_Log("Time Trial: not posted to leaderboard %d (%d ms): the computer drove", board, ms);
     if (trial_place_ >= 0 && !best_times_.save(best_times_path())) show_toast("Couldn't save the best times");
@@ -2606,6 +2655,9 @@ void App::trial_record_frame() {
     if (snes_playing()) {
         if (!snes_->truck_picture(0, look, x, y)) look = GhostLook{};
         ghost_rec_.add(look, x, y);
+    } else if (nes_playing()) {
+        if (!nes_->truck_picture(0, look, x, y)) look = GhostLook{};
+        ghost_rec_.add(look, x, y);
     } else if (offroad_) {
         double ax = 0, ay = 0;
         int facing = 0;
@@ -2619,7 +2671,7 @@ void App::trial_record_frame() {
 }
 
 // Frame i of a ghost is the picture shown after the run's frame i + 1. The arcade's truck is
-// cut from the picture just made; the SNES's sprite table, read after a frame, is the one
+// cut from the picture just made, and so is the NES's; the SNES's sprite table, read after a frame, is the one
 // the next frame shows, so its recording starts a frame later.
 void App::start_ghost_recording() {
     ghost_rec_.clear();
@@ -2691,6 +2743,7 @@ void App::drop_trial() {
         offroad_->reset();
     }
     if (snes_) snes_->trial_reset();
+    if (nes_) nes_->trial_reset();
     resync_watchers();
 }
 
@@ -2706,6 +2759,7 @@ void App::end_trial(Page then) {
         offroad_->reset();
     }
     if (snes_) snes_->trial_reset();
+    if (nes_) nes_->trial_reset();
     if (machine_) {
         MachineInputs none;
         for (int k = 0; k < 30; ++k) machine_->run_frame(none);  // into attract mode, for the main menu
@@ -2773,7 +2827,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::Rumble: return "Shakes on bumps and crashes";
         case Item::ToKeys: return "Change which keys do what";
         case Item::ToButtons: return "Change which buttons do what";
-        case Item::Seat1: case Item::Seat2: case Item::Seat3: return "Choose, then press a button on that player's controller";
+        case Item::Seat1: case Item::Seat2: case Item::Seat3: case Item::Seat4: return "Choose, then press a button on that player's controller";
         case Item::Speed: return "Slower or faster than the original";
         case Item::Rewind: return "Hold to go back a few seconds";
         case Item::RunAhead: return "Cuts the delay between a press and the picture";
@@ -3074,7 +3128,7 @@ void App::tick() {
         }
         if (trial_ != TrialStage::Off) {  // alone: no coins, no other players
             std::fill(std::begin(in.coin), std::end(in.coin), false);
-            in.player[1] = in.player[2] = PlayerInput{};
+            std::fill(std::begin(in.player) + 1, std::end(in.player), PlayerInput{});
         }
         if (coin_frames_ > 0) { in.coin[0] = true; --coin_frames_; }
         if (play_frames_ > 0) {

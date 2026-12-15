@@ -392,7 +392,15 @@ std::array<int, 5> Apu::levels() const {
 
 // Adds the step from the level before to this one.
 void Apu::step_to(const std::array<int, 5>& l) {
-    const float now = kMix.pulse[l[0] + l[1]] + kMix.rest[3 * l[2] + 2 * l[3] + l[4]];
+    auto mixed = [](const std::array<int, 5>& v) { return kMix.pulse[v[0] + v[1]] + kMix.rest[3 * v[2] + 2 * v[3] + v[4]]; };
+    float now = mixed(l);
+    if (music_ != 1 || effects_ != 1) {
+        std::array<int, 5> song = l;
+        for (std::size_t i = 0; i < 4; ++i)
+            if (effect_ >> i & 1) song[i] = 0;
+        const float music = mixed(song);
+        now = music_ * music + effects_ * (now - music);
+    }
     if (now != level_) {
         const float change = now - level_;
         const float* step = kStep.t[moment_ * kPhases / kPerSample];

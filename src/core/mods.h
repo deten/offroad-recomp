@@ -1,10 +1,11 @@
 #pragma once
 // Mods: folders of IPS or BPS patches in {data}/mods, applied to the game's own copy of the
-// romset or SNES ROM after it is checked. The files on disk are never changed.
+// romset or console ROM after it is checked. The files on disk are never changed.
 //
 //   {data}/mods/<mod>/mod.ini            optional: name, author, version, description
 //   {data}/mods/<mod>/<rom file>.ips     an arcade ROM, by its MAME file name (03-22102-01.u69.ips)
 //   {data}/mods/<mod>/snes.ips|snes.bps  the SNES ROM, without a copier header
+//   {data}/mods/<mod>/nes.ips|nes.bps    the NES ROM, as a .nes file with its 16-byte header
 //
 // Mods can also be added from elsewhere (a USB stick, an SD card, Downloads): a mod's
 // folder, a .zip holding one, or a lone patch. Adding copies the mod's files into a folder
@@ -30,6 +31,7 @@ struct ModInfo {
     std::filesystem::path dir;
     std::vector<std::filesystem::path> arcade_patches;  // <rom file>.ips / .bps
     std::vector<std::filesystem::path> snes_patches;    // snes.ips / snes.bps
+    std::vector<std::filesystem::path> nes_patches;     // nes.ips / nes.bps
 };
 
 // Every mod folder in `dir`, sorted by folder name.
@@ -45,6 +47,10 @@ struct ModResult {
 ModResult apply_arcade_mods(const std::vector<ModInfo>& mods, Romset& roms);
 // Applies the SNES patches of `mods` (in order) to a ROM without its copier header.
 ModResult apply_snes_mods(const std::vector<ModInfo>& mods, std::vector<std::uint8_t>& rom);
+// Applies the NES patches of `mods` (in order) to a .nes file: its 16-byte header, then the
+// ROM. IPS patches for NES games count from the header, so that is how these are applied; a
+// BPS patch made from the ROM alone is recognised by its checksum and applied to that.
+ModResult apply_nes_mods(const std::vector<ModInfo>& mods, std::vector<std::uint8_t>& file);
 
 // A place to look for mods to add, and what to call it ("Downloads", "USB: KINGSTON").
 struct ModPlace {
@@ -68,9 +74,14 @@ struct ModSource {
 std::vector<ModSource> find_mod_sources(const std::vector<ModPlace>& places, std::size_t budget = 6000);
 // Copies a mod into a new folder in `mods_dir`, named for it (with " 2", " 3"... if taken):
 // a folder's mod.ini and patches, a zip's (unpacked, without the zip's own folders), or a
-// lone patch (kept as it is when named for an arcade ROM, else as snes.ips or snes.bps).
-// The new folder's name in `*folder`.
-bool install_mod(const ModSource& s, const std::filesystem::path& mods_dir, std::string* folder, std::string* error);
+// lone patch (kept as it is when named for an arcade ROM, else as the console's it is for:
+// see lone_patch_console). The new folder's name in `*folder`.
+bool install_mod(const ModSource& s, const std::filesystem::path& mods_dir, std::string* folder, std::string* error,
+                 bool nes = false);
+// "snes" or "nes", for a patch on its own: by the size of the file a BPS patch was made from,
+// how far into the file an IPS patch reaches, or its name; `nes` says which when none of
+// those tell (the app passes whether the NES version is playing).
+const char* lone_patch_console(const std::filesystem::path& file, bool nes);
 // Unpacks each mod .zip in `mods_dir` that has no folder of its name yet. Returns how many.
 int unpack_dropped_mods(const std::filesystem::path& mods_dir);
 

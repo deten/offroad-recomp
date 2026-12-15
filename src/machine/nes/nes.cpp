@@ -146,6 +146,7 @@ void Nes::write(std::uint16_t a, std::uint8_t v) {
         strobe_ = v & 1;
     } else if (a < 0x4018) {
         catch_up();
+        if (a < 0x4010 && effects_at_ >= 0) mark_effect((a & 0x0f) >> 2);
         apu_.write(a, v);
         plan();
     } else if (a >= 0x8000) {
@@ -215,6 +216,8 @@ void Nes::serialize(StateIO& st) {
         quick_.rom = cart_.prg.data() + bank_;
         quick_.owed = 0;
         plan();
+        if (effects_at_ >= 0)
+            for (int c = 0; c < 4; ++c) mark_effect(c);
     }
 }
 

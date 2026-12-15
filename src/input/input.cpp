@@ -66,7 +66,7 @@ bool Input::pad_held(SDL_Gamepad* g, const PadBinding& p) {
 }
 
 void Input::rumble(int player, float low, float high, int ms) {
-    if (player < 0 || player >= int(pads_.size()) || player >= 3 || rumble_ <= 0.0f) return;
+    if (player < 0 || player >= int(pads_.size()) || player >= kMaxPlayers || rumble_ <= 0.0f) return;
     auto motor = [&](float v) { return Uint16(std::clamp(v * rumble_, 0.0f, 1.0f) * 65535.0f); };
     SDL_RumbleGamepad(pads_[std::size_t(player)].pad, motor(low), motor(high), Uint32(ms));
 }
@@ -352,7 +352,7 @@ MachineInputs Input::sample_frame() {
     auto& p1 = in.player[0];
     const Uint64 now = SDL_GetTicksNS();
     // Left/right held on the keyboard (player 1) and on each player's D-pad or stick.
-    int dir[3] = {int(key_held(k, Bind::Right)) - int(key_held(k, Bind::Left)), 0, 0};
+    int dir[kMaxPlayers] = {int(key_held(k, Bind::Right)) - int(key_held(k, Bind::Left))};
     if (!menu_steering_) {
         p1.dial_counts += float(dir[0]) * kDigitalCountsPerFrame * sensitivity_;
     }
@@ -363,10 +363,11 @@ MachineInputs Input::sample_frame() {
     p1.vertical = std::int8_t(int(k[SDL_SCANCODE_DOWN]) - int(k[SDL_SCANCODE_UP]));
     in.coin[1] = k[SDL_SCANCODE_6];
     in.coin[2] = k[SDL_SCANCODE_7];
+    in.coin[3] = k[SDL_SCANCODE_8];
     in.service = k[SDL_SCANCODE_9];
 
-    // Pads: first three are players 1-3.
-    for (size_t i = 0; i < pads_.size() && i < 3; ++i) {
+    // Pads: the first four are players 1-4 (the machine takes as many as it has seats for).
+    for (size_t i = 0; i < pads_.size() && i < std::size_t(kMaxPlayers); ++i) {
         auto& pad = pads_[i];
         auto& pl = in.player[i];
         SDL_Gamepad* g = pad.pad;
@@ -407,7 +408,7 @@ MachineInputs Input::sample_frame() {
     }
 
     if (menu_steering_) {
-        for (int p = 0; p < 3; ++p) {
+        for (int p = 0; p < kMaxPlayers; ++p) {
             in.player[p].dial_counts += menu_step_[p].update(dir[p], now);
             const float v = menu_vstep_[p].update(in.player[p].vertical, now);
             menu_vertical_[p] = v > 0 ? 1 : v < 0 ? -1 : 0;
@@ -423,7 +424,7 @@ MachineInputs Input::sample_frame() {
 
 bool Input::coin_held() {
     const bool* k = keyboard();
-    if (key_held(k, Bind::Coin) || k[SDL_SCANCODE_6] || k[SDL_SCANCODE_7]) return true;
+    if (key_held(k, Bind::Coin) || k[SDL_SCANCODE_6] || k[SDL_SCANCODE_7] || k[SDL_SCANCODE_8]) return true;
     for (const auto& p : pads_)
         if (pad_held(p.pad, pad_[int(Bind::Coin)])) return true;
     return false;

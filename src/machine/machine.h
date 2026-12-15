@@ -20,9 +20,12 @@ struct PlayerInput {
     std::int8_t vertical = 0;
 };
 
+// The most players any machine takes (the NES, through its Four Score).
+constexpr int kMaxPlayers = 4;
+
 struct MachineInputs {
-    PlayerInput player[3];
-    bool coin[3] = {false, false, false};
+    PlayerInput player[kMaxPlayers];
+    bool coin[kMaxPlayers] = {};
     bool service = false;
 };
 

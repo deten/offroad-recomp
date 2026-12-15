@@ -21,6 +21,11 @@ std::uint16_t screen(const std::uint8_t* m) { return std::uint16_t(m[ram::kScree
 
 const char* track_name(int track) { return track >= 0 && track < kTrackCount ? kTracks[track] : nullptr; }
 
+int race_time_ms(const std::uint8_t* m) {
+    const std::uint8_t* d = m + ram::kClock;
+    return d[0] * 10000 + d[1] * 1000 + d[2] * 100 + d[3] * 10;
+}
+
 int RaceView::humans() const {
     int n = 0;
     for (const auto& t : truck) n += t.human ? 1 : 0;

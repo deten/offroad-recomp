@@ -32,6 +32,13 @@ public:
     // Mono, 48 kHz, -1 to 1, appended to `out`.
     void drain(std::vector<float>& out);
 
+    // Music and effects volumes (1: as the console mixes). The game says which channels play an
+    // effect now, a bit each (pulse 1, pulse 2, triangle, noise); the rest is music. The mixer
+    // isn't a plain sum, so effects are what the whole has over the music alone: at 1 and 1
+    // the two make exactly the whole. Not part of the state.
+    void set_sound_mix(float music, float effects) { music_ = music, effects_ = effects; }
+    void set_effect(int channel, bool on) { effect_ = std::uint8_t(on ? effect_ | 1u << channel : effect_ & ~(1u << channel)); }
+
     // For tests and research: what each channel puts out now (pulse 1, pulse 2, triangle,
     // noise: 0-15; samples: 0-127), and whether its length counter runs.
     std::array<int, 5> levels() const;
@@ -95,6 +102,8 @@ private:
     float sum_ = 0;                        // their running sum
     float high_in_ = 0, high_out_ = 0, low_ = 0;  // the console's output filters
     std::vector<float> out_;
+    float music_ = 1, effects_ = 1;
+    std::uint8_t effect_ = 0;
 };
 
 } // namespace offroad::nes

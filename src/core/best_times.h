@@ -30,6 +30,7 @@ private:
     std::map<int, std::vector<Entry>> times_;
 };
 
+std::string time_text_ms(int ms);  // "1:02.03", for the versions whose times are milliseconds
 std::string today_date();  // YYYY-MM-DD, local time
 
 } // namespace offroad

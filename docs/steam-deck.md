@@ -39,7 +39,7 @@ That works with Steam's default gamepad layout and needs no setup.
 1. **Keep Steam Input and let it turn motion into a stick.** In the controller settings for the shortcut, set the gyro to output "As Joystick" on the left stick, or the left trackpad to "Joystick". Leave the game's Steering setting on Stick.
 2. **Turn Steam Input off for the shortcut.** In the shortcut's controller settings, disable Steam Input. The game then reads the gyro and trackpads itself: choose Options > Controls > Steering > Gyro or Trackpad, and Options > Controls > Controller Test shows what arrives.
 
-**Three players.** Up to three controllers play at once. Options > Players shows who is which player. Select a player and press any button on the controller that should be that player, or use Left and Right to swap seats.
+**More players.** Up to three controllers play at once, four on the NES version and two on the SNES version. Options > Players shows who is which player. Select a player and press any button on the controller that should be that player, or use Left and Right to swap seats.
 
 **Rumble** follows each player's own truck: nitro, landings, wall hits, bumps, laps and wins. Set its strength in Options > Controls.
 

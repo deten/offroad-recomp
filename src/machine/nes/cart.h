@@ -26,6 +26,7 @@ enum class CartId {
 struct Cartridge {
     std::vector<std::uint8_t> prg;
     CartHeader header;
+    std::vector<std::uint8_t> file_header;  // the .nes file's first 16 bytes, for patches that count from them
     std::string sha1;    // of the ROM without its header, so a corrected header changes nothing
     CartId id = CartId::Other;
     std::string name;    // "Super Off Road (USA)" when known

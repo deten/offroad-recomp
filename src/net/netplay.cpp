@@ -368,15 +368,18 @@ void Session::send_inputs(Peer& peer, std::uint64_t now_ns) {
     w.u8(std::uint8_t(present_));
     w.u32(frame_);
     w.u32(peer.frame);
-    for (const std::uint32_t k : known_) w.u32(k);
+    for (int s = 0; s < seats(); ++s) w.u32(known_[std::size_t(s)]);  // as many as the machine seats
     w.u32(hash_frame_);
     w.u64(hash_);
-    // Ours, and from the host the other guest's: all that this side hasn't said it has.
+    // Ours, and from the host the other guests': all that this side hasn't said it has. The
+    // games keep within some 40 frames of each other's controls; with three seats' to pass on,
+    // fewer of each are sent so that a packet stays under what networks carry whole.
+    const std::uint32_t most = host_ && std::popcount(active_) > 3 ? kMaxInputsPerSeat * 2 / 3 : kMaxInputsPerSeat;
     for (int seat = 0; seat < kSeats; ++seat) {
         if (!active(seat) || seat == peer.seat || (!host_ && seat != seat_)) continue;
         const std::size_t i = std::size_t(seat);
         const std::uint32_t last = known_[i];
-        std::uint32_t first = std::max(peer.acked[i], last > kMaxInputsPerSeat ? last - kMaxInputsPerSeat : 0u);
+        std::uint32_t first = std::max(peer.acked[i], last > most ? last - most : 0u);
         // Only frames whose slot still holds them.
         auto held = [&](std::uint32_t f) {
             const Frame* s = find(f);
@@ -603,7 +606,7 @@ void Session::handle_welcome(const std::vector<std::uint8_t>& p) {
     const int delay = r.u8(), seat = r.u8();
     const unsigned active = r.u8();
     if (!r.ok || size < 4 || size > (64u << 20) || chunks != (size + kChunkBytes - 1) / kChunkBytes || seat < 1 ||
-        seat >= kSeats || !(active >> seat & 1) || !(active & 1) || active >= (1u << kSeats)) {
+        seat >= seats() || !(active >> seat & 1) || !(active & 1) || active >= (1u << seats())) {
         end(SessionState::Ended, "the host sent a game this can't read");
         return;
     }
@@ -672,7 +675,7 @@ void Session::handle_input(Peer& peer, const std::vector<std::uint8_t>& p) {
     const std::uint32_t their_frame = r.u32();
     const std::uint32_t their_view = r.u32();  // our frame, as they last heard
     std::array<std::uint32_t, kSeats> acks{};
-    for (auto& a : acks) a = r.u32();
+    for (int s = 0; s < seats(); ++s) acks[std::size_t(s)] = r.u32();
     const std::uint32_t hash_frame = r.u32();
     const std::uint64_t hash = r.u64();
     if (!r.ok) return;
@@ -688,7 +691,7 @@ void Session::handle_input(Peer& peer, const std::vector<std::uint8_t>& p) {
     while (r.at < p.size()) {
         const int seat = r.u8();
         const std::uint32_t first = r.u32(), count = r.u8();
-        if (!r.ok || seat >= kSeats || seat == seat_ || !active(seat) || (host_ && seat != peer.seat)) return;
+        if (!r.ok || seat >= seats() || seat == seat_ || !active(seat) || (host_ && seat != peer.seat)) return;
         for (std::uint32_t k = 0; k < count; ++k) {
             const SeatInput in = get_input(r);
             if (!r.ok) return;

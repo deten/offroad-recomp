@@ -686,10 +686,10 @@ No save RAM, so there's nothing to keep between sessions, as on the console. A d
 | 11b | Bus, bank switching, sprite DMA, controllers and the Four Score, NMI | done |
 | 11c | Picture (PPU) | done |
 | 11d | Sound (APU) | done |
-| 11e | In the app as a third edition | done, but for the fourth player |
+| 11e | In the app as a third edition | done |
 | 11f | Recompiler front end for the 6502 (§18.6) | done |
 | 11g | RAM map: events, rumble, presence, achievements (§18.7) | done |
-| 11h | The rest of what the other versions have: Time Trial, HD packs, mods, music and effects volumes, four players | |
+| 11h | The rest of what the other versions have: Time Trial, HD packs, mods, music and effects volumes, four players (§18.8) | done |
 
 ### 18.3 How it is built
 - **CPU** (`src/cpu/m6502`). Every bus access of every instruction, the extra reads and double writes included, and the undocumented instructions. Each access is one cycle, and the picture and sound run three dots and one tick for it, so a register written mid-line takes effect where it should. They may run late: they catch up when the CPU reads or writes them, or at the next cycle that could move an interrupt line, ask for a sample or finish the picture, and then take whole tiles and whole stretches between timers at once. Nothing the game can see differs from stepping every cycle.
@@ -722,6 +722,15 @@ What it brings. The game runs only about 9,300 instructions a frame and most of 
 `src/machine/nes/nes_ram.*` reads the fields in [nes-ram-map.md](nes-ram-map.md) after each frame and reports what players do, as the other versions' watchers do. Unlike the SNES game, this one records each truck's contact and time in the air, so landings, wall hits and bumps rumble too. Its achievement events start with `nes_`, and its money goes to leaderboard 3.
 
 How it was checked. Unit tests on made-up RAM; `offroad_tests --nes <dump>` runs the demo for 20,000 frames, which must report nothing, and a whole race with the game's own driver on player 1's truck, whose laps, place and money must agree. In the app: a race to its podium, a pause, and a rewind during a race. Not tried: the feel of the rumble on a real controller.
+
+### 18.8 What the other versions have
+- **Four players.** The machine had four pads from 11b; the app, the settings, the Players page and online play went from three seats to four. A session is sized by its machine's players, so arcade and SNES sessions send what they did before and still connect to 0.6.0 and 0.7.0. An NES session has another name than before (`nes4`), so it won't connect to a three-seat one.
+- **Mods** patch the `.nes` file, header included, before it's loaded, and the patched game is recompiled like the plain one.
+- **Music and effects** are told apart by the sound program's own slots ([nes-ram-map.md](nes-ram-map.md), Sound program).
+- **HD packs.** The picture chip records the tile, row and column of each pixel it draws, in the same form as the SNES's. The tiles are in RAM, so they are named as they are at that dot.
+- **Time Trial** runs the first race on a chosen layout, with the other trucks out of sight (nes-ram-map.md, Time Trial).
+
+How it was checked. `offroad_tests --nes <dump>`: music alone and effects alone add up to the whole; a 1x and a 3x pack made from a run's own tiles give back the same frames; all 16 Time Trial start lines and three whole runs, the others never drawn or heard; four copies over a made-up network agree with a plain run. In the app, with scripted keys: a trial to its finish, its ghost, the 100-second limit, a tile pack, a mod that changes the first race, and the Players and Sound pages. Not tried: four real controllers, four real computers, a person driving.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

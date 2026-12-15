@@ -4,6 +4,12 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Time Trial on the NES version: its eight tracks, each way, alone in a stock truck, with best times, the ghost of your best run and a leaderboard per track and direction (16 more, drafted into the achievement list). The NES game stops any race at 100 seconds; a trial that gets there goes back to the start line
+- Four players on the NES version, as its cartridge allows through the Four Score. The Players page has a fourth seat, 8 on the keyboard is player 4's Start, and online play takes a host and three guests. For the NES version everyone online needs this release; the arcade and SNES versions still connect to 0.7.0
+- Mods for the NES version: `nes.ips` or `nes.bps` in a mod's folder, made from the `.nes` file. One mod can hold patches for all three versions
+- Music and Effects volumes work on the NES version too
+- HD tile packs and the tile dump work on the NES version, for its backgrounds and its sprites
+- Recompiled Code is in the NES version's options, as in the others'
 - The NES version rumbles: on nitros, laps and wins, and on jump landings, wall hits and bumps, which the SNES version can't do. Each player feels only their own truck
 - The NES version has rich presence (the track, lap and place), its own achievements and a prize money leaderboard. The achievements are drafts until RecompLauncher has reviewed the list
 - The NES version's code is recompiled like the other versions': translated to C and compiled on your PC as the game starts, with code met while playing added as it is found. It plays exactly as before, and Recompiled Code in Options turns it off

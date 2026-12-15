@@ -23,7 +23,7 @@ namespace offroad::net {
 // The guests talk only to the host, which passes each one's controls on to the other, so only
 // the host must be reachable. Whenever a guest joins, the host sends its whole machine to
 // every guest and all start counting frames from 0 again: a new epoch, whose number is in
-// every packet that belongs to one. When one of two guests goes, the host plays that seat with
+// every packet that belongs to one. When one of several guests goes, the host plays that seat with
 // the controls let go, as if they came from the guest, and the others race on.
 
 // The way to and from the other sides, datagram by datagram (UDP, or a test's pipe). Each
@@ -81,7 +81,7 @@ enum class SessionState {
 
 class Session {
 public:
-    static constexpr int kSeats = 3;
+    static constexpr int kSeats = kMaxPlayers;
     static constexpr int kMaxRollback = 10;     // frames a side may run ahead of the others' controls
     static constexpr std::uint32_t kProtocol = 2;
 

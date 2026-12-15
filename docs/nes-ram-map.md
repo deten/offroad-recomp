@@ -15,6 +15,7 @@ Code addresses are bank:address, with the 32 KB bank at $8000.
 | 07A8 + d | Set once player d has quit | Set at the continue screen; the truck is the computer's from then on |
 | 07AF | Race number, from 1; 0 until the first race | Goes up by 1 as each race is announced |
 | 0723 | Track layout, set as a race loads (3:F94B, from a 43-entry table at 3:FB69). The low three bits are the track; **8 and up run it the other way** | Every one of the 16 was raced and its name read off the billboard |
+| 0737–073A | The race clock's digits: ten seconds, seconds, tenths, hundredths. 0737 goes to 10 at 100 seconds, when the game calls the race off (3:E6C2) | Matches the clock on the screen; it stops as the winner finishes |
 | 005A–005D | The four trucks in finishing order, winner first. Valid once the screen is $E3A2 after a race; scratch during one | Matches the podium |
 
 While a race loads, the game unpacks pictures over 0706–0745 for about 14 frames and puts back what was there. 072D reads 175 then, so the port ignores impossible numbers and reads the track only while racing.
@@ -58,3 +59,21 @@ And outside the records, per truck d:
 - **Jump landings** go by time in the air. The trucks hop some 90 times a minute, and most hops already land at the game's top falling speed, so speed doesn't tell them apart. The port reports landings after 17 frames or more off the ground, about 12 a minute.
 - **Wall hits** are 00DF going to 3 with no other truck touching. **Bumps** are two trucks starting to touch.
 - **The running order** shown in rich presence goes by lap, then checkpoint. Trucks between the same two checkpoints keep the order they came in, where the game goes on to compare distances.
+
+## Time Trial
+
+The port's Time Trial (see `NesMachine::trial_begin`) races red alone on a chosen track:
+
+- **The track.** The races take their layouts in order from the table at 3:FB69, and the code at 3:F94B writes 0723 from it as a race loads. The port puts the chosen layout in the table's first entry, in its own copy of the ROM, and puts the byte back on the start line.
+- **Getting to the start line.** From power-on, so that every trial starts from the same state: Start twice for one player, then A and the D-pad through the name, the country and the shop, with the stock truck. It takes about 2,550 frames.
+- **The other trucks.** 072D is set to 4, so the computer leaves them alone (3:A983, 3:EDBB), and their pads are kept empty. Each frame their speed is set to 0, X to 40, 120 and 200, and Y to 0. The code that draws the trucks picks the lowest one on the screen each time round and stops at a Y of 0 (3:83AF), so they aren't drawn; they make no sound, and nothing meets them there. Left to the computer at that spot they drive into the edge of the map, and on Cliffhanger the game then loses the picture. Setting 07A8 gives red to the computer, which tests use to reach the finish.
+- **The ghost.** A truck is up to four 8x8 sprites, tiles 10 + 4d to 13 + 4d in palette d, whose patterns the game redraws as it turns. The port keeps their picture and place after each frame. In the frame red finishes, the game's sprite table is half made and shows no truck.
+- **The time.** Red's lap (+3F) goes to 5 as it finishes, and the clock stops at the same moment: that is the time. The screen's clock and lap catch up within four frames.
+
+How it was checked: in the lab on all 16 layouts with red driven by the computer to the finish, and by `offroad_tests --nes`, which starts all 16 and finishes three.
+
+## Sound program
+
+The sound program is in bank 0, from $F300 or so to $F7FF. It plays music and effects on the same four channels, and keeps a slot for each: for channel n (the two pulses, the triangle and the noise), 0143 + 4·n for the music and **0153 + 4·n for the effect, which isn't 0 while an effect has the channel**. The music goes on being worked out then, but its writes to the channel are left out (0:F512).
+
+So each write to a channel is an effect's or the music's by that byte, and the port keeps two mixes: everything, and the music alone. The effects are the difference. At 100% each the sound is exactly the whole mix. The port checks the code at 0:F512 is there first: a mod with another sound program keeps the one volume.

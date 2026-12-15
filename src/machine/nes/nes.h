@@ -40,8 +40,10 @@ public:
 
     const Ppu& ppu() const { return ppu_; }
     const Apu& apu() const { return apu_; }
+    void record_tiles(const std::array<std::uint32_t, 512>* colours) { ppu_.record_tiles(colours); }  // see Ppu
     const m6502::Cpu& cpu() const { return cpu_; }
     const std::vector<std::uint8_t>& prg() const { return cart_.prg; }
+    void patch_prg(std::size_t at, std::uint8_t v) { if (at < cart_.prg.size()) cart_.prg[at] = v; }  // data, not code: recompiled code isn't remade
     const std::array<std::uint8_t, 0x800>& ram() const { return ram_; }
     void poke_ram(int addr, std::uint8_t v) { ram_[std::size_t(addr & 0x7ff)] = v; }
     int bank() const { return int(bank_ / 0x8000); }  // the 32 KB of ROM the CPU sees
@@ -49,6 +51,10 @@ public:
     std::uint64_t frame() const { return ppu_.frames(); }
 
     void drain_audio(std::vector<float>& out) { apu_.drain(out); }
+    // Music and effects volumes, for a sound driver that keeps a byte per channel in RAM, 4
+    // apart from `effects_at`, that is set while an effect has the channel; see Apu.
+    void set_effects_at(int addr) { effects_at_ = addr; }
+    void set_sound_mix(float music, float effects) { apu_.set_sound_mix(music, effects); }
     void serialize(StateIO& st);
 
     // Research hooks, for the interpreter only (no runtime set): before each instruction, and on each write below $8000, with the CPU as
@@ -69,6 +75,7 @@ private:
     void plan();
     void lines();  // the interrupt lines, as they are at the end of a cycle
     void run_dma();
+    void mark_effect(int channel) { apu_.set_effect(channel, ram_[std::size_t(effects_at_ + 4 * channel) & 0x7ff] != 0); }
 
     Cartridge cart_;
     m6502::Cpu cpu_;
@@ -90,6 +97,7 @@ private:
     // quick_.busy: the lines may have moved in this cycle, or a DMA is to start.
     m6502_quick quick_{};
     recomp::m65::Runtime* runtime_ = nullptr;
+    int effects_at_ = -1;
 };
 
 } // namespace offroad::nes

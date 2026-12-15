@@ -69,7 +69,7 @@ All bonus achievements too. Its eight tracks are the arcade's, so none has an ac
 | Cartridge Champion | Win a race in the NES version. | `nes_race_won` | 10 |
 | Bottles Unopened | Win an NES race without using a single nitro. | `nes_race_won_no_nitro` | 25 |
 | Controller Port Two | Win an NES race against another player. | `nes_race_won_multiplayer` | 10 |
-| Multitap Master | Win an NES race with three players. | `nes_race_won_three_players` | 25 |
+| Multitap Master | Win an NES race with three or more players. | `nes_race_won_three_players` | 25 |
 | Turned Around | Win an NES race on a track run in reverse. | `nes_race_won_reverse` | 10 |
 
 Green Flag is a progression achievement and Top Step the win, so a player has **Beaten** the game after both. Bragging Rights and Full Cabinet need other players, so they are bonus achievements and don't count towards **Mastered**.
@@ -128,8 +128,24 @@ Green Flag is a progression achievement and Top Step the win, so a player has **
 | 229 | Time Trial on Shortcut (reverse), SNES | Milliseconds, lower is better |
 | 230 | Time Trial on Pig Bog (reverse), SNES | Milliseconds, lower is better |
 | 231 | Time Trial on Volcano Valley (reverse), SNES | Milliseconds, lower is better |
+| 300 | Time Trial on Sidewinder, NES | Milliseconds, lower is better |
+| 301 | Time Trial on Huevos Grande, NES | Milliseconds, lower is better |
+| 302 | Time Trial on Big Dukes, NES | Milliseconds, lower is better |
+| 303 | Time Trial on Hurricane Gulch, NES | Milliseconds, lower is better |
+| 304 | Time Trial on Wipeout, NES | Milliseconds, lower is better |
+| 305 | Time Trial on Fandango, NES | Milliseconds, lower is better |
+| 306 | Time Trial on Blaster, NES | Milliseconds, lower is better |
+| 307 | Time Trial on Cliffhanger, NES | Milliseconds, lower is better |
+| 308 | Time Trial on Sidewinder (reverse), NES | Milliseconds, lower is better |
+| 309 | Time Trial on Huevos Grande (reverse), NES | Milliseconds, lower is better |
+| 310 | Time Trial on Big Dukes (reverse), NES | Milliseconds, lower is better |
+| 311 | Time Trial on Hurricane Gulch (reverse), NES | Milliseconds, lower is better |
+| 312 | Time Trial on Wipeout (reverse), NES | Milliseconds, lower is better |
+| 313 | Time Trial on Fandango (reverse), NES | Milliseconds, lower is better |
+| 314 | Time Trial on Blaster (reverse), NES | Milliseconds, lower is better |
+| 315 | Time Trial on Cliffhanger (reverse), NES | Milliseconds, lower is better |
 
-The Time Trial boards (100 + the track on the arcade, 200 + the track on the SNES; the track is the layout, plus 8 or 16 the other way round, as in `best-times.txt`) take every finished run, in milliseconds: the SNES race clock as it stops, and the arcade's ticks × 1000 ÷ 33 (as its results screen shows them). The SNES Boulder Hill has no reverse board, as the game never runs it that way. A run counts only as RecompLauncher counts any result: live, in the session, at the game's own speed (a trial always is) and without mods.
+The Time Trial boards (100 + the track on the arcade, 200 + the track on the SNES, 300 + the track on the NES; the track is the layout, plus 8 or 16 the other way round, as in `best-times.txt`) take every finished run, in milliseconds: the SNES's and the NES's race clock as it stops, and the arcade's ticks × 1000 ÷ 33 (as its results screen shows them). The SNES Boulder Hill has no reverse board, as the game never runs it that way. A run counts only as RecompLauncher counts any result: live, in the session, at the game's own speed (a trial always is) and without mods.
 
 ## Rich presence
 

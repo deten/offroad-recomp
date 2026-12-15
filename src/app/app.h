@@ -100,9 +100,9 @@ private:
     // Mods ({data}/mods): patches applied to the loaded game. A modded game keeps its saves,
     // code map and states in {data}/modded/<version>-<hash>, apart from the original's.
     std::vector<ModInfo> mods_found_;
-    std::uint32_t arcade_mods_hash_ = 0, snes_mods_hash_ = 0;
+    std::uint32_t arcade_mods_hash_ = 0, snes_mods_hash_ = 0, nes_mods_hash_ = 0;
     std::uint32_t edition_mods() const {  // the playing version's
-        return edition_ == Edition::Snes ? snes_mods_hash_ : edition_ == Edition::Nes ? 0 : arcade_mods_hash_;
+        return edition_ == Edition::Snes ? snes_mods_hash_ : edition_ == Edition::Nes ? nes_mods_hash_ : arcade_mods_hash_;
     }
     std::filesystem::path mods_dir() const { return data_dir_ / "mods"; }
     static std::string mod_folder_name(const char* version, std::uint32_t hash);
@@ -117,7 +117,10 @@ private:
     std::vector<std::string> mod_errors_;  // from the last load, shown on the Mods page
     void drop_snes_runtime();
     void drop_nes_runtime();
-    std::filesystem::path nes_dir() const { return data_dir_ / "versions" / "nes-usa"; }
+    std::filesystem::path nes_dir() const {
+        return nes_mods_hash_ ? data_dir_ / "modded" / mod_folder_name("nes-usa", nes_mods_hash_)
+                              : data_dir_ / "versions" / "nes-usa";
+    }
 
     // What the game is doing, read from its RAM after each real frame: rumble, achievement
     // events and rich presence.
@@ -132,7 +135,7 @@ private:
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, MusicVolume, EffectsVolume, PauseUnfocused,
-                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3,
+                      Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3, Seat4,
                       GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles, ShaderFolder, ShaderPreset, ToRa, RaEnable, RaUser, RaPassword, RaSignIn, RaSignOut,
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
                       ToMods, Mod, OpenModsFolder, AddMods, AddModSource, RescanSources,
@@ -188,7 +191,7 @@ private:
     std::string trial_time_text(int time) const;
     // The track's Time Trial leaderboard (docs/achievements.md): 100 + the track on the
     // arcade, 200 + the track on the SNES.
-    int trial_board(int track) const { return (edition_ == Edition::Snes ? 200 : 100) + track; }
+    int trial_board(int track) const { return (edition_ == Edition::Nes ? 300 : edition_ == Edition::Snes ? 200 : 100) + track; }
     bool trial_available() const;
     std::filesystem::path best_times_path() const { return game_dir_ / "best-times.txt"; }
     void start_trial();
@@ -289,7 +292,7 @@ private:
     snes::Watcher snes_watcher_;
     nes::Watcher nes_watcher_;
     std::vector<GameEvent> events_;
-    std::array<Uint64, 3> last_knock_{};  // last wall or bump rumble, per player (SDL ticks)
+    std::array<Uint64, kMaxPlayers> last_knock_{};  // last wall or bump rumble, per player (SDL ticks)
     std::string race_track_;  // the track of the race on, or last run; empty when unknown
     bool race_reverse_ = false;
     Achievements ach_;

@@ -21,6 +21,7 @@ std::uint8_t Ppu::bus_read(std::uint16_t a) const {
 
 void Ppu::bus_write(std::uint16_t a, std::uint8_t v) {
     a &= 0x3fff;
+    if (a < 0x2000 || a >= 0x3f00) refs_old_ = true;
     if (a < 0x2000) chr[a & 0x1fff] = v;
     else if (a < 0x3f00) vram[screen_ | (a & 0x3ff)] = v;
     else palette[(a & 0x13) == 0x10 ? a & 0x0f : a & 0x1f] = v & 0x3f;
@@ -70,6 +71,7 @@ void Ppu::write(int reg, std::uint8_t v) {
         break;
     case 1:
         mask_ = v;
+        refs_old_ = true;
         break;
     case 3:
         oam_addr_ = v;
@@ -133,6 +135,8 @@ void Ppu::increment_y() {
 void Ppu::load_shifters() {
     shifters_ = (shifters_ & 0xff00ff00ff00ff00ull) | next_lo_ | std::uint64_t(next_hi_) << 16 |
                 ((next_attr_ & 1) ? 0xffull << 32 : 0) | ((next_attr_ & 2) ? 0xffull << 48 : 0);
+    tile_old_ = tile_new_;
+    tile_new_ = tile_next_;
 }
 
 void Ppu::clear_sprites() {
@@ -154,7 +158,10 @@ void Ppu::fetch_background() {
         next_attr_ = a >> ((v_ >> 4 & 4) | (v_ & 2)) & 3;
         break;
     }
-    case 4: next_lo_ = bus_read(row); break;
+    case 4:
+        next_lo_ = bus_read(row);
+        tile_next_ = std::uint32_t(row >> 4) << 9 | std::uint32_t(next_attr_) << 6 | (row & 7u) << 3;
+        break;
     case 6: next_hi_ = bus_read(std::uint16_t(row | 8)); break;
     case 7: increment_x(); break;
     default: break;
@@ -200,8 +207,12 @@ void Ppu::find_sprites(int next_line) {
         for (int x = s[3], bit = 7; bit >= 0 && x < kScreenWidth; ++x, --bit) {
             const int c = (lo >> bit & 1) | (hi >> bit & 1) << 1;
             std::uint8_t& to = sprite_line_[std::size_t(x)];
-            if (c && !to)  // the first in the table wins, even behind the background
+            if (c && !to) {  // the first in the table wins, even behind the background
                 to = std::uint8_t(0x10 | (s[2] & 3) << 2 | c | (s[2] & 0x20 ? kBehind : 0) | (i == 0 ? kSprite0 : 0));
+                const int column = (s[2] & 0x40) ? bit : 7 - bit;
+                sprite_tile_[std::size_t(x)] = std::uint32_t(a >> 4) << 9 | (4u | (s[2] & 3u)) << 6 | (a & 7u) << 3 | unsigned(column) |
+                                               (s[2] & 0x40u) << 12 | (s[2] & 0x80u) << 12;
+            }
         }
     }
 }
@@ -225,9 +236,89 @@ void Ppu::draw_pixel() {
             if ((sprite & kSprite0) && back && x != 255) status_ |= 0x40;
             if (!back || !(sprite & kBehind)) entry = sprite & 0x1f;
         }
+        if (record_) note_pixel(x, (mask_ & 0x08) && (x >= 8 || (mask_ & 0x02)), (entry & 0x10) != 0);
     }
     const int colour = pal(entry) & ((mask_ & 1) ? 0x30 : 0x3f);
     frame_[std::size_t(line_) * kScreenWidth + std::size_t(x)] = std::uint16_t(colour | (mask_ >> 5) << 6);
+}
+
+void Ppu::sprite_pixels(int i, std::uint16_t* out64) const {
+    const std::uint8_t* s = &oam[std::size_t(i & 63) * 4];
+    const unsigned tile = ((ctrl_ & 0x08) ? 0x1000u : 0u) | unsigned(s[1]) << 4;
+    const std::uint8_t keep = (mask_ & 1) ? 0x30 : 0x3f;
+    const std::uint16_t tint = std::uint16_t((mask_ >> 5) << 6);
+    for (unsigned y = 0; y < 8; ++y) {
+        const unsigned row = (s[2] & 0x80) ? 7 - y : y;
+        const unsigned lo = chr[tile | row], hi = chr[tile | 8 | row];
+        for (unsigned x = 0; x < 8; ++x) {
+            const unsigned bit = (s[2] & 0x40) ? x : 7 - x;
+            const unsigned c = (lo >> bit & 1) | (hi >> bit & 1) << 1;
+            out64[y * 8 + x] = c ? std::uint16_t(0x8000 | (pal(std::uint16_t(0x10 | (s[2] & 3) << 2 | c)) & keep) | tint) : std::uint16_t(0);
+        }
+    }
+}
+
+void Ppu::record_tiles(const std::array<std::uint32_t, 512>* colours) {
+    if (record_ == colours) return;
+    record_ = colours;
+    recording_ = nullptr;
+    recorded_ = nullptr;
+}
+
+// The tile's number in the picture's record: its patterns and colours as they are now.
+std::uint32_t Ppu::tile_ref(unsigned tile, unsigned pal) {
+    if (refs_old_) {
+        refs_.fill(0);
+        refs_old_ = false;
+    }
+    std::uint32_t& n = refs_[tile * 8 + pal];
+    if (n) return n;
+    PixelTiles::Ref r;
+    const std::uint8_t keep = (mask_ & 1) ? 0x30 : 0x3f;
+    std::uint32_t colours[4];
+    for (unsigned c = 0; c < 4; ++c)
+        colours[c] = (*record_)[std::size_t((this->pal(std::uint16_t(c ? pal << 2 | c : 0)) & keep) | (mask_ >> 5) << 6)];
+    const unsigned first = pal < 4 ? 0 : 1;
+    std::uint64_t h = 1469598103934665603ull;  // FNV-1a over the 64 colour numbers
+    for (unsigned y = 0; y < 8; ++y) {
+        const unsigned lo = chr[tile << 4 | y], hi = chr[tile << 4 | 8 | y];
+        for (unsigned x = 0; x < 8; ++x) {
+            const unsigned c = (lo >> (7 - x) & 1) | (hi >> (7 - x) & 1) << 1;
+            h = (h ^ c) * 1099511628211ull;
+            r.argb[y * 8 + x] = c >= first ? 0xff000000u | colours[c] : 0;
+        }
+    }
+    r.tile = h;
+    std::uint32_t h2 = 2166136261u;  // and over the colours' red, green and blue bytes
+    for (unsigned c = first; c < 4; ++c)
+        for (int b = 16; b >= 0; b -= 8) h2 = (h2 ^ ((colours[c] >> b) & 0xff)) * 16777619u;
+    r.colours = h2;
+    n = std::uint32_t(recording_->refs.size());
+    recording_->refs.push_back(r);
+    return n;
+}
+
+// The tile pixel x shows: a sprite's, or the background's where that is on (its colour 0 too).
+// The shift registers hold two tiles: the older one's pixels leave first, from fine x on.
+void Ppu::note_pixel(int x, bool background, bool sprite) {
+    if (!recording_) {
+        recording_ = std::make_shared<PixelTiles>();
+        recording_->refs.resize(1);
+        recording_->pixel.assign(std::size_t(kScreenWidth) * kScreenHeight, 0);
+        recording_->bright.assign(kScreenHeight, 15);
+        refs_old_ = true;
+    }
+    std::uint32_t t;
+    if (sprite) {
+        t = sprite_tile_[std::size_t(x)];
+    } else if (background) {
+        const unsigned at = unsigned(x & 7) + fine_x_;
+        t = (at < 8 ? tile_old_ : tile_new_) | (at & 7);
+    } else {
+        return;
+    }
+    recording_->pixel[std::size_t(line_) * kScreenWidth + std::size_t(x)] =
+        tile_ref(t >> 9 & 511, t >> 6 & 7) << 8 | (t >> 18 & 1) << 7 | (t >> 19 & 1) << 6 | (t & 63);
 }
 
 void Ppu::tick() {
@@ -271,6 +362,10 @@ void Ppu::tick() {
     if (line_ == kScreenHeight) {
         ++frames_;
         picture_done = true;
+        if (record_) {
+            recorded_ = std::move(recording_);
+            recording_ = nullptr;
+        }
     }
     if (line_ == kLinesPerFrame) {
         line_ = 0;
@@ -289,6 +384,7 @@ void Ppu::run_tile() {
     const std::uint16_t row = std::uint16_t(((ctrl_ & 0x10) << 8) | next_tile_ << 4 | (v_ >> 12 & 7));
     next_lo_ = bus_read(row);
     next_hi_ = bus_read(std::uint16_t(row | 8));
+    tile_next_ = std::uint32_t(row >> 4) << 9 | std::uint32_t(next_attr_) << 6 | (row & 7u) << 3;
     increment_x();
     if (line_ < kScreenHeight) {
         const std::size_t x = std::size_t(dot_) - 1;
@@ -312,6 +408,7 @@ void Ppu::run_tile() {
                 }
             }
             to[i] = std::uint16_t((pal(entry) & keep) | tint);
+            if (record_) note_pixel(int(x + i), (mask_ & 0x08) != 0, (entry & 0x10) != 0);
         }
     }
     shifters_ = shifters_ << 7 & 0xff80ff80ff80ff80ull;
@@ -383,6 +480,10 @@ void Ppu::serialize(StateIO& st) {
     st.io(chr, vram, palette, oam, ctrl_, mask_, status_, oam_addr_, v_, t_, fine_x_, second_write_, buffer_, bus_,
           screen_, line_, dot_, frames_, odd_, hide_vblank_);
     st.io(shifters_, next_tile_, next_attr_, next_lo_, next_hi_, sprite_line_, any_sprites_, frame_);
+    if (st.loading()) {  // another picture than the one recorded
+        recording_ = nullptr;
+        recorded_ = nullptr;
+    }
 }
 
 } // namespace offroad::nes

@@ -1,6 +1,6 @@
 # Mods
 
-A mod changes the game itself: its text, tracks, graphics, rules or anything else in its program. Mods for this port are patches in the IPS or BPS format, the usual formats for ROM hacks. The game applies them to its own copy of your romset or SNES dump each time it loads, after checking your files. Your files are never changed.
+A mod changes the game itself: its text, tracks, graphics, rules or anything else in its program. Mods for this port are patches in the IPS or BPS format, the usual formats for ROM hacks. The game applies them to its own copy of your romset or SNES or NES dump each time it loads, after checking your files. Your files are never changed.
 
 ## Using mods
 
@@ -8,7 +8,7 @@ A mod changes the game itself: its text, tracks, graphics, rules or anything els
 2. Put each mod in its own folder there, as its author gives it: `mods/Faster Trucks/`, `mods/New Tracks/`. A mod's `.zip` can go there as it is: the game unpacks it into a folder of its own the next time it lists the mods.
 3. Back in Mods, switch the mod On. The game restarts with it.
 
-**With a controller, or on a Steam Deck or Steam Machine in Gaming Mode**, pick **Add Mods...** on the Mods page instead. It looks in your Downloads folder and on any USB stick or SD card plugged in (two folders deep), and lists the mods it finds: a mod's folder, a `.zip` of one, or a lone `.ips` or `.bps` patch. Pick one and it's copied into the mods folder, ready to switch on. Only a mod's `mod.ini` and patches are copied. A lone patch named for an arcade ROM file (`03-22121-04.u58t.ips`) is kept as it is; any other lone patch is taken as an SNES patch. Plug a stick in while the page is open and pick **Look Again**. In Gaming Mode, Open Mods Folder isn't on the page, since there's no file manager to open it in.
+**With a controller, or on a Steam Deck or Steam Machine in Gaming Mode**, pick **Add Mods...** on the Mods page instead. It looks in your Downloads folder and on any USB stick or SD card plugged in (two folders deep), and lists the mods it finds: a mod's folder, a `.zip` of one, or a lone `.ips` or `.bps` patch. Pick one and it's copied into the mods folder, ready to switch on. Only a mod's `mod.ini` and patches are copied. A lone patch named for an arcade ROM file (`03-22121-04.u58t.ips`) is kept as it is; any other lone patch is taken as one for the SNES or the NES version, by the size it was made for where the patch tells, then by its name, and otherwise for the version you are playing. Plug a stick in while the page is open and pick **Look Again**. In Gaming Mode, Open Mods Folder isn't on the page, since there's no file manager to open it in.
 
 Switch it Off the same way. With more than one mod on, they apply in the order of their folder names.
 
@@ -31,6 +31,8 @@ mods/
 **Arcade patches** are named after the MAME romset file they patch, with `.ips` or `.bps` added: `03-22121-04.u58t.ips` patches that file of the `offroad` (rev 4) set. A patch applies to whichever loaded version has a file of that name; a mod for rev 4's program files won't apply to rev 3, whose files are named differently. MAME's source (`leland.cpp`) lists every file of each set and where it sits in the board's memory. A patch must keep its file the same size.
 
 **SNES patches** are named `snes.ips` or `snes.bps`. They apply to the ROM without a copier header (a 512-byte header, if your dump has one, is removed first). A BPS patch may change the ROM's size.
+
+**NES patches** are named `nes.ips` or `nes.bps`. They apply to the `.nes` file as it is, 16-byte header included, which is what ROM hacking tools work on. A BPS patch made from the ROM without its header works too.
 
 BPS is the safer format: it records the checksum of the file it was made from, so a patch made for another version or a headered dump is refused with a message instead of damaging the game. IPS has no such check. Tools such as Floating IPS (`flips`) make both from an original and a changed file.
 

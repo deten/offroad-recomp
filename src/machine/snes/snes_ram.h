@@ -80,8 +80,6 @@ private:
 
 // The race clock in thousandths of a second.
 int race_time_ms(const std::uint8_t* wram);
-// "1:08.49": minutes, seconds and hundredths.
-std::string race_time_text(int ms);
 
 // One line for rich presence, e.g. "Fandango, lap 2 of 4, 1st place".
 std::string presence_text(const RaceView& v);

@@ -4,8 +4,10 @@
 // registers that can be written mid-frame, and the NMI at vertical blank.
 #include <array>
 #include <cstdint>
+#include <memory>
 
 #include "core/state_io.h"
+#include "machine/machine.h"
 
 namespace offroad::nes {
 
@@ -50,6 +52,17 @@ public:
     std::array<std::uint8_t, 32> palette{};
     std::array<std::uint8_t, 256> oam{};
 
+    // Sprite i as the chip has it: its eight by eight pixels, 0 where clear, else 0x8000 |
+    // the colour as in frame(). For 8x8 sprites, which is all this game uses.
+    void sprite_pixels(int i, std::uint16_t* out64) const;
+
+    // For HD tile packs: while given the console's 512 colours (by frame()'s values), keep
+    // which tile each pixel shows. A background tile is named with all four of its colours:
+    // where its colour 0 lets the backdrop through, the pixel is still the tile's. A sprite
+    // has three, and shows only its own pixels. Not part of the state.
+    void record_tiles(const std::array<std::uint32_t, 512>* colours);
+    std::shared_ptr<const PixelTiles> tiles_frame() const { return recorded_; }  // the last picture's
+
     void serialize(StateIO& st);
 
 private:
@@ -65,6 +78,8 @@ private:
     void find_sprites(int next_line);
     void draw_pixel();
     void run_tile();
+    void note_pixel(int x, bool background, bool sprite);
+    std::uint32_t tile_ref(unsigned tile, unsigned pal);
 
     std::uint8_t ctrl_ = 0, mask_ = 0, status_ = 0, oam_addr_ = 0;
     std::uint16_t v_ = 0, t_ = 0;  // the scroll: current and to come
@@ -87,6 +102,17 @@ private:
     std::uint8_t any_sprites_ = 0;
 
     std::array<std::uint16_t, kScreenWidth * kScreenHeight> frame_{};
+
+    // Recording: where each tile in the shift registers and each sprite pixel came from, as
+    // tile << 9 | palette << 6 | row << 3 | column, and for a sprite mirrored across << 18 |
+    // up-down << 19; and the picture's tiles so far, with each tile and palette's number in it.
+    const std::array<std::uint32_t, 512>* record_ = nullptr;
+    std::uint32_t tile_next_ = 0, tile_old_ = 0, tile_new_ = 0;
+    std::array<std::uint32_t, kScreenWidth> sprite_tile_{};
+    std::shared_ptr<PixelTiles> recording_;
+    std::shared_ptr<const PixelTiles> recorded_;
+    std::array<std::uint32_t, 512 * 8> refs_{};
+    bool refs_old_ = false;  // a pattern, a colour or the mask has changed since
 };
 
 } // namespace offroad::nes

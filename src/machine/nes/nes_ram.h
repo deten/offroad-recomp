@@ -17,8 +17,12 @@ constexpr std::uint16_t kRaceScreen = 0x81ef;    // a race, its countdown includ
 constexpr std::uint16_t kPausedScreen = 0x80a8;  // the same, paused
 constexpr std::uint16_t kMenuScreen = 0xe3a2;    // everything that isn't a track
 constexpr int kOrder = 0x005a;     // the four trucks in finishing order, once the race is over
+constexpr int kX = 0x0083;         // per truck: where it is on the screen
+constexpr int kY = 0x008b;         // 0 isn't drawn (3:83AF)
+constexpr int kSpeed = 0x0097;
 constexpr int kKnock = 0x00df;     // per truck: 3 as it is knocked back, by a wall or a truck
 constexpr int kContact = 0x0133;   // per pair (4 * other + truck): frames they have touched, to 5
+constexpr int kEffect = 0x0153;    // per sound channel, 4 apart: the effect that has it over the music, or 0
 constexpr int kTruck = 0x0300;     // the trucks' records, kTruckSize bytes each
 constexpr int kTruckSize = 0x47;
 constexpr int kMoney = 0x05;       // in a record: dollars, 8 bytes of one decimal digit, highest first
@@ -28,10 +32,13 @@ constexpr int kCheckpoint = 0x44;  // the next checkpoint: counts down, or up on
 constexpr int kAirborne = 0x46;    // 1 while off the ground
 constexpr int kChoosing = 0x0512;  // set from the choice of players on, and in the demo's
 constexpr int kTrack = 0x0723;     // track layout: 0-7, plus 8 the other way round
+constexpr int kClock = 0x0737;     // the race clock's digits: ten seconds, seconds, tenths, hundredths
 constexpr int kPlayers = 0x072d;   // players in the game: the first trucks are theirs
 constexpr int kOut = 0x07a8;       // per truck: set once its player has quit
 constexpr int kPlaying = 0x07ac;   // set while somebody is playing; 0 on the title and in its demo
 constexpr int kRace = 0x07af;      // race number, from 1; 0 until the first one
+constexpr int kRaceTable = 0x1fb69;  // in ROM (3:FB69): the races' track layouts, in order
+constexpr int kRaceTableSize = 43;
 constexpr int kTrucks = 4;         // red, yellow, blue, grey; pad n drives truck n
 constexpr int kLapsPerRace = 4;
 // A landing to report: after this many frames in the air. Trucks hop all the time, some 90
@@ -44,6 +51,11 @@ constexpr int kResultDelay = 4;
 
 constexpr int kTrackCount = 8;
 const char* track_name(int track);  // "Sidewinder", ...; nullptr when out of range
+
+// The race clock in milliseconds. It stops as the winner finishes, or at 100 seconds, when the
+// game calls the race off.
+int race_time_ms(const std::uint8_t* ram);
+constexpr int kTimeLimitMs = 100000;
 
 struct TruckView {
     bool human = false;

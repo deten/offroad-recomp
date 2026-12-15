@@ -796,7 +796,7 @@ void test_machine() {
     CHECK(red(0x40 | 0x20) > blue(0x40 | 0x20));  // the red emphasis dims the others
 
     NesMachine m(program(2));
-    CHECK(m.audio_channels() == 1 && m.players() == 3 && !m.splits_sound());
+    CHECK(m.audio_channels() == 1 && m.players() == 4 && !m.splits_sound());
     CHECK(std::abs(m.frame_rate_hz() - 60.0988) < 0.001);
     CHECK(m.frame().direct && m.frame().width == 256 && m.frame().height == 240);
     auto inputs = [](int f) {

@@ -1,6 +1,6 @@
 # Online play
 
-Friends race each other over the internet or a home network, each on their own computer with their own copy of the game files: up to three players on the arcade and NES versions, and two on the SNES version.
+Friends race each other over the internet or a home network, each on their own computer with their own copy of the game files: up to three players on the arcade version, four on the NES version and two on the SNES version.
 
 ## Playing
 
@@ -12,11 +12,11 @@ All players need the same version of the game: the same edition (arcade, SNES or
 
 From the command line, `--host` (or `--host 47801`) hosts at once, and `--join <address>` joins at once.
 
-When a guest joins, the host's game is sent to them and everyone starts from there, at the same moment of the same game. The host is player 1, the first guest player 2 and the next player 3. Each puts in their own coins (on the consoles, the number of players is picked at the start) and drives their own truck with their usual controls.
+When a guest joins, the host's game is sent to them and everyone starts from there, at the same moment of the same game. The host is player 1, the first guest player 2, and the next ones players 3 and 4. Each puts in their own coins (on the consoles, the number of players is picked at the start) and drives their own truck with their usual controls.
 
-On the arcade and NES versions a third player can join at any time, even during a race. The game stops for a moment while everyone gets the host's copy of it, and goes on. While there's a free seat, the host's Online Play page goes on showing the address. The page also lists the players and their pings.
+On the arcade and NES versions more players can join at any time, even during a race. The game stops for a moment while everyone gets the host's copy of it, and goes on. While there's a free seat, the host's Online Play page goes on showing the address. The page also lists the players and their pings.
 
-Pick **Leave** on the same page to stop. A guest goes back to their own game as it was before joining. If another guest is still there, the race goes on without the one who left: their truck stands still, and someone can take the seat. When a player's connection drops, the others wait up to 6 seconds for it before going on. When the last guest leaves, the host keeps playing alone. When the host leaves, it's over for everyone.
+Pick **Leave** on the same page to stop. A guest goes back to their own game as it was before joining. If other guests are still there, the race goes on without the one who left: their truck stands still, and someone can take the seat. When a player's connection drops, the others wait up to 6 seconds for it before going on. When the last guest leaves, the host keeps playing alone. When the host leaves, it's over for everyone.
 
 ## What changes while online
 
@@ -32,7 +32,7 @@ Online play uses rollback, the method fighting games use. Each frame, every comp
 
 Each press is also held back by a short **input delay**, 2 frames (30 ms) unless the host changes it under Input Delay. That gives the others' controls time to arrive, so fewer replays are needed. A longer delay means fewer replays and a less immediate feel.
 
-With three players, the guests talk only to the host, which passes each one's controls on to the other. That's why only the host needs a forwarded port, and why guests are further from each other than from the host. In tests on a made-up network, three players play smoothly up to a ping of about 150 ms between each guest and the host, and two up to nearly 300 ms. Beyond that the game has to wait at times, and slows down. A longer input delay helps. The player nearest the others makes the best host.
+With more than two players, the guests talk only to the host, which passes each one's controls on to the others. That's why only the host needs a forwarded port, and why guests are further from each other than from the host. In tests on a made-up network, three players play smoothly up to a ping of about 150 ms between each guest and the host, and two up to nearly 300 ms. Beyond that the game has to wait at times, and slows down. A longer input delay helps. The player nearest the others makes the best host.
 
 The copies check each other once a second: each guest and the host compare a fingerprint of the game's memory for an agreed frame. If a guest's ever differs, that guest's session stops with a message rather than going on with a different race. All copies must run the same game exactly, which is why everyone must play the same version and revision.
 

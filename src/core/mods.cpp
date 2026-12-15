@@ -250,13 +250,16 @@ std::vector<ModInfo> find_mods(const std::filesystem::path& dir) {
                     else if (k == "description") m.description = v;
                 }
             } else if (ext == ".ips" || ext == ".bps") {
-                if (lower(path_to_utf8(f.path().stem())) == "snes") m.snes_patches.push_back(f.path());
+                const std::string stem = lower(path_to_utf8(f.path().stem()));
+                if (stem == "snes") m.snes_patches.push_back(f.path());
+                else if (stem == "nes") m.nes_patches.push_back(f.path());
                 else m.arcade_patches.push_back(f.path());
             }
         }
         std::sort(m.arcade_patches.begin(), m.arcade_patches.end());
         std::sort(m.snes_patches.begin(), m.snes_patches.end());
-        if (!m.arcade_patches.empty() || !m.snes_patches.empty()) mods.push_back(std::move(m));
+        std::sort(m.nes_patches.begin(), m.nes_patches.end());
+        if (!m.arcade_patches.empty() || !m.snes_patches.empty() || !m.nes_patches.empty()) mods.push_back(std::move(m));
     }
     std::sort(mods.begin(), mods.end(), [](const ModInfo& a, const ModInfo& b) { return lower(a.id) < lower(b.id); });
     return mods;
@@ -276,11 +279,11 @@ bool arcade_rom_name(const std::string& stem) {
     return false;
 }
 
-// A patch file name as a mod folder holds it: snes.ips / snes.bps, or an arcade ROM's.
+// A patch file name as a mod folder holds it: snes.ips, nes.bps and the like, or an arcade ROM's.
 bool mod_patch_name(const std::string& file_lower) {
     const std::filesystem::path p(file_lower);
     const std::string ext = p.extension().string(), stem = p.stem().string();
-    return is_patch_ext(ext) && (stem == "snes" || arcade_rom_name(stem));
+    return is_patch_ext(ext) && (stem == "snes" || stem == "nes" || arcade_rom_name(stem));
 }
 
 std::FILE* open_read(const std::filesystem::path& p) {
@@ -460,7 +463,38 @@ std::vector<ModSource> find_mod_sources(const std::vector<ModPlace>& places, std
     return found;
 }
 
-bool install_mod(const ModSource& s, const std::filesystem::path& mods_dir, std::string* folder, std::string* error) {
+const char* lone_patch_console(const std::filesystem::path& file, bool nes) {
+    constexpr std::size_t kNesFile = 16 + (128u << 10);  // the dump the port knows, header and all
+    std::vector<std::uint8_t> p;
+    if (read_file(file, p) && p.size() > 8) {
+        const std::string magic(p.begin(), p.begin() + 4);
+        if (magic == "BPS1") {
+            std::uint64_t size = 0, shift = 1;
+            for (std::size_t i = 4; i < p.size() && i < 14; ++i) {
+                size += (p[i] & 0x7f) * shift;
+                if (p[i] & 0x80) break;
+                shift <<= 7;
+                size += shift;
+            }
+            return size <= kNesFile ? "nes" : "snes";
+        }
+        if (magic == "PATC") {
+            for (std::size_t at = 5; at + 5 <= p.size();) {
+                const std::size_t offset = std::size_t(p[at]) << 16 | std::size_t(p[at + 1]) << 8 | p[at + 2];
+                if (offset == 0x454f46) break;  // "EOF"
+                if (offset >= kNesFile) return "snes";
+                const std::size_t n = std::size_t(p[at + 3]) << 8 | p[at + 4];
+                at += n ? 5 + n : 8;
+            }
+        }
+    }
+    const std::string name = lower(path_to_utf8(file.stem()));
+    if (name.find("snes") != std::string::npos) return "snes";
+    if (name.find("nes") != std::string::npos) return "nes";
+    return nes ? "nes" : "snes";
+}
+
+bool install_mod(const ModSource& s, const std::filesystem::path& mods_dir, std::string* folder, std::string* error, bool nes) {
     std::error_code ec;
     std::filesystem::create_directories(mods_dir, ec);
     const std::string base = folder_name(s.name);
@@ -477,7 +511,7 @@ bool install_mod(const ModSource& s, const std::filesystem::path& mods_dir, std:
         case ModSource::Kind::Patch: {
             const std::string file = lower(path_to_utf8(s.path.filename()));
             const std::string ext = lower(s.path.extension().string());
-            const std::filesystem::path dest = to / (mod_patch_name(file) ? s.path.filename() : path_from_utf8("snes" + ext));
+            const std::filesystem::path dest = to / (mod_patch_name(file) ? s.path.filename() : path_from_utf8(lone_patch_console(s.path, nes) + ext));
             ok = std::filesystem::copy_file(s.path, dest, ec);
             if (!ok) *error = "can't copy it";
             break;
@@ -577,6 +611,34 @@ ModResult apply_snes_mods(const std::vector<ModInfo>& mods, std::vector<std::uin
             if (!apply_any(file, rom, patch, &err)) {
                 r.errors.push_back(m.id + ": " + fname + ": " + err);
                 continue;
+            }
+            h = fnv(h, patch.data(), patch.size());
+            r.applied.push_back(m.id + ": " + fname);
+        }
+    }
+    if (!r.applied.empty()) r.hash = h ? h : 1;
+    return r;
+}
+
+ModResult apply_nes_mods(const std::vector<ModInfo>& mods, std::vector<std::uint8_t>& nes_file) {
+    ModResult r;
+    std::uint32_t h = 2166136261u;
+    for (const auto& m : mods) {
+        for (const auto& file : m.nes_patches) {
+            const std::string fname = path_to_utf8(file.filename());
+            std::vector<std::uint8_t> patch;
+            std::string err;
+            if (!apply_any(file, nes_file, patch, &err)) {
+                // Made from the ROM without its header?
+                std::vector<std::uint8_t> bare;
+                if (nes_file.size() > 16) bare.assign(nes_file.begin() + 16, nes_file.end());
+                std::string bare_err;
+                if (lower(file.extension().string()) != ".bps" || !apply_bps(bare, patch, &bare_err)) {
+                    r.errors.push_back(m.id + ": " + fname + ": " + err);
+                    continue;
+                }
+                nes_file.resize(16);
+                nes_file.insert(nes_file.end(), bare.begin(), bare.end());
             }
             h = fnv(h, patch.data(), patch.size());
             r.applied.push_back(m.id + ": " + fname);
