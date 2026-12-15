@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
 - Online play for three on the arcade version. The third player can join at any time, even in a race: the game stops for a moment while everyone gets the host's copy, then goes on. If a guest leaves or drops out, the others race on and the seat is free again. Only the host needs a forwarded port. Everyone needs this release: it can't connect to earlier ones
 - Online: the Online Play page lists the players with their pings, and the game says who joined, who left and who it is waiting for
 - Online: a guest's controller rumbled for player 1's truck instead of their own, and any player's win counted for everyone's achievements. Both now follow your own truck
