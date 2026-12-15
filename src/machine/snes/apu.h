@@ -48,7 +48,13 @@ public:
 
     void serialize(StateIO& st);
 
+    // Music and effects volumes (linear, 1 = as they are), when the sound program running is
+    // the game's, whose records tell the two apart (docs/snes-ram-map.md, "Sound program").
+    void set_sound_mix(float music, float effects);
+    bool splits_sound() const;
+
 private:
+    std::uint8_t effect_voices() const;
     static std::uint8_t bus_read(void* ctx, std::uint16_t a);
     static void bus_write(void* ctx, std::uint16_t a, std::uint8_t v);
     std::uint8_t read(std::uint16_t a);
@@ -75,6 +81,7 @@ private:
     std::uint64_t cycle_ = 0;
     int sample_phase_ = 0;  // cycles towards the next 32 kHz sample
     std::vector<std::int16_t> out_;
+    int music_gain_ = 256, effects_gain_ = 256;  // settings, not saved
 
     enum class Loader : std::uint8_t { Off, Clearing, Ready, Block, Receiving, Byte } loader_ = Loader::Clearing;
     int clear_left_ = 0;  // cycles left in the current wait

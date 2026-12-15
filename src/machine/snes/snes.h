@@ -58,6 +58,7 @@ public:
     // Writes one byte of WRAM, as the tests do to set up a situation.
     void poke_wram(std::uint32_t addr, std::uint8_t value) { wram_[addr & 0x1ffff] = value; }
     const Apu& apu() const { return apu_; }
+    void set_sound_mix(float music, float effects) { apu_.set_sound_mix(music, effects); }
 
     // The whole console, for save states, rewind and run-ahead. The cartridge isn't in it.
     void serialize(StateIO& st);

@@ -92,6 +92,8 @@ struct Settings {
     std::array<std::string, kBindCount> pad_buttons = default_pad_buttons();
 
     int volume = 80;                    // 0..100; 0 = muted
+    int music_volume = 100;             // 0..100, under the volume above
+    int effects_volume = 100;
     SoundCharacter sound = SoundCharacter::Clean;
     bool stereo_wide = false;           // mono-safe widening: left and right still sum to the original
     int audio_latency = 1;              // 0 low (40 ms), 1 normal (60 ms), 2 safe (100 ms)

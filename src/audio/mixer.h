@@ -35,6 +35,7 @@ public:
     // Move produced samples out (appends).
     void drain(std::vector<float>& out);
     std::uint64_t now() const { return now_; }
+    float level(int source) const { return src_[std::size_t(source)].level; }
     int source_count() const { return count_; }
     // How much each source has moved since the last call (sum of |level steps|, before gain):
     // 0 for a silent source. For telling the sound channels apart; not part of save states.
@@ -49,10 +50,16 @@ public:
     void serialize(StateIO& s) {
         for (auto& src : src_) s.io(src.level);
         s.io(sum_, acc_, now_, next_sample_, dc_x_, dc_y_);
+        if (s.loading()) sum_ = mixed_level();  // the gains may have changed since the save
     }
 
 private:
     struct Source { float gain = 0, level = 0; };
+    double mixed_level() const {
+        double sum = 0;
+        for (int i = 0; i < count_; ++i) sum += double(src_[std::size_t(i)].gain) * double(src_[std::size_t(i)].level);
+        return sum;
+    }
     std::array<Source, kMaxSources> src_{};
     std::array<float, kMaxSources> activity_{};
     int count_ = 0;

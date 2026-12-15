@@ -220,7 +220,8 @@ void Dsp::sample(std::int16_t* left, std::int16_t* right) {
 
         for (int ch = 0; ch < 2; ++ch) {
             const int amp = (out * std::int8_t(r[ch])) >> 7;
-            main[ch] = clamp16(main[ch] + amp);
+            const int gain = (gain_mask_ & bit) ? gain_in_ : gain_out_;
+            main[ch] = clamp16(main[ch] + (gain == 256 ? amp : amp * gain / 256));
             if (reg_[kEon] & bit) echo_in[ch] = clamp16(echo_in[ch] + amp);
         }
         prev_out = out;

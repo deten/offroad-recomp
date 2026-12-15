@@ -255,6 +255,8 @@ void App::open_audio_output() {
 // and follow the game-speed setting.
 void App::pump_audio() {
     if (!machine_) return;
+    const float music = float(settings_.music_volume) / 100.0f, effects = float(settings_.effects_volume) / 100.0f;
+    machine_->set_sound_mix(music * music, effects * effects);
     audio_buf_.clear();
     if (net_ && net_->running()) net_->take_audio(audio_buf_);  // replays make no sound
     else machine_->drain_audio(audio_buf_);
@@ -882,6 +884,10 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Sound) {
         v.push_back({Item::Volume, {"Volume", settings_.volume ? std::to_string(settings_.volume) + "%" : "Muted", true}});
+        if (machine_ && machine_->splits_sound()) {
+            v.push_back({Item::MusicVolume, {"Music", settings_.music_volume ? std::to_string(settings_.music_volume) + "%" : "Off", true}});
+            v.push_back({Item::EffectsVolume, {"Effects", settings_.effects_volume ? std::to_string(settings_.effects_volume) + "%" : "Off", true}});
+        }
         // The cabinet character is the arcade speaker's; the SNES has its own stereo.
         if (!snes_playing()) {
             v.push_back({Item::SoundChar, {"Sound", settings_.sound == SoundCharacter::Cabinet ? "Cabinet" : "Clean", true}});
@@ -1417,6 +1423,8 @@ void App::menu_activate(int dir) {
             break;
         }
         case Item::Volume: settings_.volume = std::clamp(settings_.volume + step * 10, 0, 100); break;
+        case Item::MusicVolume: settings_.music_volume = std::clamp(settings_.music_volume + step * 10, 0, 100); break;
+        case Item::EffectsVolume: settings_.effects_volume = std::clamp(settings_.effects_volume + step * 10, 0, 100); break;
         case Item::Steering:
             settings_.steer_mode = SteerMode(cycle(int(settings_.steer_mode), 3));
             input_.configure(settings_);
@@ -2503,7 +2511,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::Options: return "Display, sound, controls and more";
         case Item::ControllerTest: return "See every button, stick and gyro as you use them";
         case Item::ToDisplay: return "View, scale, filters, the CRT look and the window";
-        case Item::ToSound: return "Volume, the cabinet's sound and latency";
+        case Item::ToSound: return "Volume, music and effects, the cabinet's sound and latency";
         case Item::ToControls: return "Steering, rumble, keys and buttons";
         case Item::ToPlayers: return "Which controller each player uses";
         case Item::ToGameplay: return "Speed, rewind, run-ahead and hints";
@@ -2533,6 +2541,8 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::UiScale: return "The size of the menus in the game";
         case Item::Hud: return "Frame rate and timing in a corner";
         case Item::Volume: return "How loud the game is";
+        case Item::MusicVolume: return "How loud the music is, under the volume above";
+        case Item::EffectsVolume: return "Nitro, crashes and the rest, under the volume above";
         case Item::SoundChar: return "Cabinet sounds like the arcade's speaker; Clean is the plain mix";
         case Item::Stereo: return "Wide or Stereo spreads the sound; Mono keeps it in the middle";
         case Item::Latency: return "Raise it if the sound crackles";
@@ -2595,6 +2605,8 @@ float App::item_level(Item it) const {
     auto f = [](int v, int lo, int hi) { return std::clamp(float(v - lo) / float(hi - lo), 0.0f, 1.0f); };
     switch (it) {
         case Item::Volume: return f(settings_.volume, 0, 100);
+        case Item::MusicVolume: return f(settings_.music_volume, 0, 100);
+        case Item::EffectsVolume: return f(settings_.effects_volume, 0, 100);
         case Item::Scanlines: return f(e.scanlines, 0, 100);
         case Item::Brightness: return f(e.brightness, -50, 50);
         case Item::Contrast: return f(e.contrast, 50, 150);

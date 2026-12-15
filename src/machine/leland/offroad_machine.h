@@ -40,6 +40,8 @@ public:
 
     void reset();
     void drain_audio(std::vector<float>& out) override { mixer_.drain(out); }
+    bool splits_sound() const override { return sound_->splits_sound(); }
+    void set_sound_mix(float music, float effects) override { sound_->set_sound_mix(music, effects); }
     bool save_state(std::vector<std::uint8_t>& out) override;
     bool load_state(const std::uint8_t* data, std::size_t size) override;
     std::uint64_t sync_hash() const override;

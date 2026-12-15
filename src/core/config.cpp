@@ -191,6 +191,8 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     }
     if (auto v = get("steer.invert")) s->steer_invert = parse_bool(*v, s->steer_invert);
     if (auto v = get("audio.volume")) s->volume = parse_int(*v, s->volume, 0, 100);
+    if (auto v = get("audio.music")) s->music_volume = parse_int(*v, s->music_volume, 0, 100);
+    if (auto v = get("audio.effects")) s->effects_volume = parse_int(*v, s->effects_volume, 0, 100);
     if (auto v = get("audio.character")) s->sound = *v == "cabinet" ? SoundCharacter::Cabinet : SoundCharacter::Clean;
     if (auto v = get("audio.stereo")) s->stereo_wide = *v == "wide";
     if (auto v = get("audio.device")) s->audio_device = *v;
@@ -264,6 +266,8 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "\n# Sound\n"
           << "# 0 to 100.\n"
           << "audio.volume = " << s.volume << "\n"
+          << "audio.music = " << s.music_volume << "\n"
+          << "audio.effects = " << s.effects_volume << "\n"
           << "# clean or cabinet (the arcade speaker's softer top end).\n"
           << "audio.character = " << sound_character_name(s.sound) << "\n"
           << "# mono or wide.\n"

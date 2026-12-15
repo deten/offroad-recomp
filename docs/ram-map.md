@@ -127,18 +127,35 @@ The master sends 16-bit commands to the sound board on ports F2 (low byte) and F
 |---|---|
 | 0x0C | Nitro (2–4 frames after each press) |
 | 0x13 | Lap completed (same frame as a truck's +86 stepping) |
-| 0x1C–0x1E | Engines, sent continuously while racing |
+| 0x1C–0x1E | Engines, sent continuously while racing. The board acts only on 0x1D, whose high byte sets the engine's pitch; 0x1C and 0x1E do nothing |
 | 0x20 | Landing thud (truck came down faster than 64) |
 | 0x21 | A truck hits a wall |
 | 0x22 | Two trucks bump |
 | 0x24 | Another impact from the same collision code, not yet tied to a field |
-| 0x5E | Menu blip (coin, initials) |
-| 0x03, 0x12, 0x51 | Around the finish |
+| 0x15 | Starts the engine sound, as a race loads; 0x1D sets its pitch and 0x19 stops it |
+| 0x29 | Coin |
+| 0x2C | A choice made in the menus (nitro pressed on the entry screens) |
+| 0x50–0x6B | Songs, but 0x51, which stops the music. 0x5E plays on the entry screens, 0x54 from just after a race loads |
+| 0x03, 0x12 | Around the finish. 0x03 stops the engine and every sound of priority F9 or less; 0x02 stops them all |
 | 0x28 | Set off by a countdown at E713, a timed track effect |
 
-## Sound channels
+## Sound program
 
-The sound board mixes six 8-bit DACs and a 10-bit DAC. Logging each one over a race with the gas held and the same race with it released showed that no channel has a fixed role: music and effects take whichever channel is free, and even the 10-bit DAC changes with the driving only part of the time. Sliders for music and effects need the sound board's own program decoded first (its command table and voice allocation). The headless runner's `OFFROAD_MIXLOG` and `OFFROAD_SOLO` options are the tools for that.
+The sound board mixes six 8-bit DACs and a 10-bit DAC, and music and effects take whichever is free, so no DAC has a fixed role. Its program (revision 4, at FABE:0000 in the 80186's ROM) keeps a record of what each one plays, which is how the port gives music and effects their own volumes. Addresses here are in the board's RAM, which the code reaches through DS = 1C00:
+
+| Address | Meaning |
+|---|---|
+| 0482 + 20·n | Voice n (DAC 0–5). +4 its sample pointer, +8 samples left, +1A the note it plays, +1C its port, +1F its volume |
+| 0548 + 28·n | Ten notes for those voices. +1 priority, +2 the sound's number, +24 its voice. A note is put in the voice's record just after its first sample is written, while SI points to it |
+| 06DE | The notes mixed into the 10-bit DAC: the first of a list, from six notes of 1A bytes at 06E6. +2 the sound's number, +0C the next note, +0E its script, +10 its sample pointer, +16 its bias |
+| 0782 | The 10-bit DAC's resting value: 200 less every listed note's bias. Each sample written is this plus one sample from each note, so this DAC can play music and effects at once |
+| 0AE0 | The music player. +6 is 2 while it plays, +1C the song position, +42 its instruments |
+
+- **Commands.** A command's number indexes the table at FABE:3565. 0x50–0x6B (but 0x51 and 0x62) each start a song, of which 17 are tunes of about five seconds and nine play on for longer; 0x51 stops the song. The others start, stop or retune an effect, or do nothing.
+- **Sounds.** The table at FABE:39B9 describes each sound by number. The music player starts only 20–26 (instruments) and 27–2E (drums), and no command starts one of those, so **a note is music when its sound's number is 20–2F**.
+- **Splitting the 10-bit DAC.** The music's share of a written value is the sum, over the listed music notes, of the sample each has just played less its bias; the rest is effects. A note that has just ended is already off the list while its last sample is still in the sum, so a sum with no effects in it counts as music.
+
+The port knows the program by a hash of its code and leaves any other alone (no separate volumes). `offroad_tests --romset` plays every command's sound alone with the music off and with the effects off: 26 songs and 23 effects, each silent on the other side. In the headless runner, `OFFROAD_SOUNDMIX=<music>,<effects>` sets the two volumes, `OFFROAD_MIXLOG` logs each DAC's activity for each, and `OFFROAD_SOLO` keeps one.
 
 ## Other versions
 

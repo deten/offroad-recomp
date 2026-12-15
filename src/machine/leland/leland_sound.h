@@ -31,6 +31,8 @@ public:
     std::uint8_t response_r() override { return response_; }
     void run_until(std::uint64_t master_cycles) override;
     void serialize(StateIO& s) override;
+    bool splits_sound() const override { return known_program_; }
+    void set_sound_mix(float music, float effects) override;
 
     const i186::Cpu& cpu() const { return cpu_; }
 
@@ -47,8 +49,15 @@ private:
     bool in_peripheral(std::uint32_t addr) const {
         return peripheral_active_ && addr >= peripheral_base_ && addr < peripheral_base_ + 0x300;
     }
-    void emit_dac(int dac);
+    void emit_dac(int dac, bool starting = false);
     void emit_dac9();
+    // The sound program's own records of what plays (docs/ram-map.md, "Sound program").
+    std::uint16_t ram16(std::uint32_t a) const {
+        return std::uint16_t(ram_[a & 0x3fff] | (ram_[(a + 1) & 0x3fff] << 8));
+    }
+    bool music_note(std::uint16_t note) const;
+    struct Dac9 { int music = 0; bool effects = false; };  // the music's share, and if effects play
+    Dac9 split_dac9() const;
     std::uint64_t mixer_tick() const { return cpu_.current_cycle() * 3; }  // 8 MHz -> 24 MHz
 
     // bus callbacks
@@ -70,8 +79,11 @@ private:
     struct PitLink { LelandSoundBoard* board; int pit; } pit_link_[2]{};
 
     audio::Mixer* mixer_;
-    int mix_dac_[6] = {};
-    int mix_dac9_ = 0;
+    // Each DAC is two mixer sources, one for while it plays an effect and one for music, so
+    // the two have their own volumes. The 10-bit DAC can play both at once.
+    int mix_dac_[6] = {}, mix_dac_music_[6] = {};
+    int mix_dac9_ = 0, mix_dac9_music_ = 0;
+    bool known_program_ = false;  // the revision 4 sound program, whose records are known
 
     std::uint8_t dac_value_[6] = {};
     std::uint8_t dac_volume_[6] = {};

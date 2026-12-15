@@ -4,6 +4,7 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Music and Effects volumes, on Options, Sound, under the main volume and shared by both versions. Each can be turned down or off on its own; at 100% the sound is exactly as before. On the arcade they need the revision 4 romset, whose sound program the port knows
 - Time Trial leaderboards: every finished run posts its time to the track's board through RecompLauncher, one board per track and direction (16 for the arcade, 31 for the SNES), in milliseconds, lower is better. They are drafted into the achievement list (`packaging/achievements.json`, `docs/achievements.md`) for RecompLauncher's review
 - Time Trial's ghost: a new best time keeps the run as the track's ghost, and later runs on that track race it, a faint copy of your truck going round as it did then, in both versions and every view, shader and HD pack. Ghost On/Off is on the Time Trial page (on to start with); the ghosts go in a `ghosts` folder beside `best-times.txt`, about 25-50 KB each
 

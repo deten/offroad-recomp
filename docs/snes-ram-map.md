@@ -68,6 +68,16 @@ The port's Time Trial (see `SnesMachine::trial_begin`) races driver 1 alone on a
 - **The ghost.** After each frame the port finds red's truck and shadow in the sprite table (tile 0, palettes 0 and 4) and keeps their picture and place. The sprite table read after a frame is the one the next frame shows, so the recording starts a frame late.
 - **The time.** 04E5 for red goes to 5 as it finishes, and the race clock stops at the same moment: that is the time, shown in minutes, seconds and hundredths.
 
+## Sound program
+
+The game's program for the sound unit starts at $0400 of its RAM and plays eight tracks, track n on voice n. The main CPU bumps port 0 once a frame to step it, and sends a command in port 2 with a number in port 3: 1 starts a song, 2 starts an effect, 3 fades the volume.
+
+- A song loads all eight tracks, from tables at $0E20 (two tables of pointers per track). Songs 5 to 14 end tracks 6 and 7 at once; only songs 2, 3, 4, 15 and 16 play on them.
+- An effect takes over track 6, or 7 when 6 is busy, by priority ($04CE; pointers at $1060 and $1070, priorities at $1080). There are eight effects.
+- Each track's place in its data is at $30 + 2·n. The effects' data starts at $434A, past the songs' tracks 6 and 7, so **voices 6 and 7 play an effect while their track's pointer is at or past effect 1's** and everything else is music.
+
+The port uses this for the Music and Effects volumes, which change only what is heard: the registers, the echo and the RAM stay as they were. `offroad_tests --snes` runs the console whole, with music only and with effects only: the game runs the same, and the two parts add up to the whole within 1 of 32,767 wherever the console's own mix doesn't clip.
+
 ## Not mapped
 
 The game keeps no per-truck record of hard landings, wall hits or bumps that the port could find. Wall hits send sound effect 3 to the sound unit (the code at $00:848A), but not which truck made it. So the SNES version rumbles for laps, nitros and wins, not for contact.

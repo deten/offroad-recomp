@@ -105,6 +105,10 @@ public:
     static constexpr int kAudioRate = 48000;
     virtual void drain_audio(std::vector<float>& /*out*/) {}
     virtual int audio_channels() const { return 1; }
+    // Music and effects volumes of their own (linear, 1 = as the game mixes them). Settings,
+    // not part of save states. splits_sound(): the machine can tell the two apart.
+    virtual bool splits_sound() const { return false; }
+    virtual void set_sound_mix(float /*music*/, float /*effects*/) {}
 
     // Timing: frames last frame_ticks() of a clock_hz() clock (the arcade board's by default).
     virtual std::int64_t clock_hz() const { return timing::kVideoXtalHz; }

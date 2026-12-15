@@ -19,6 +19,10 @@ public:
     // Bring the board up to `master_cycles` (6 MHz master Z80 time).
     virtual void run_until(std::uint64_t master_cycles) = 0;
     virtual void serialize(StateIO& s) = 0;
+    // Music and effects volumes (linear, 1 = as the board plays them), for a sound program
+    // the port can tell them apart in; splits_sound() says whether this is one.
+    virtual bool splits_sound() const { return false; }
+    virtual void set_sound_mix(float /*music*/, float /*effects*/) {}
 };
 
 // Latches only; no CPU. Lets the main board run while the 80186 is brought up.

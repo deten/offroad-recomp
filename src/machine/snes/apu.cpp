@@ -1,6 +1,7 @@
 #include "machine/snes/apu.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace offroad::snes {
 
@@ -9,6 +10,14 @@ constexpr int kCyclesPerSample = Apu::kClockHz / Apu::kSampleRate;  // 32
 constexpr int kTimerPeriod[3] = {128, 128, 16};                      // 8 kHz, 8 kHz, 64 kHz
 // The boot ROM clears the direct page before it says it's ready, which takes about this long.
 constexpr int kClearCycles = 2400;
+
+// The game's sound program: eight tracks, one per voice. A song loads all eight; an effect
+// takes over track 6 or 7. The start of its routine that starts an effect identifies it.
+constexpr std::uint16_t kEffectStart = 0x04ce;
+constexpr std::uint8_t kEffectCode[] = {0xfd, 0xe5, 0xfd, 0x02, 0xf0, 0x13, 0xe5, 0xff, 0x02, 0xf0, 0x1a, 0xf6,
+                                        0x80, 0x10, 0x65, 0x00, 0x03, 0xb0, 0x06, 0x65, 0x01, 0x03, 0xb0, 0x0d};
+constexpr std::uint16_t kTrackPointer = 0x30;                        // two bytes per track
+constexpr std::uint16_t kEffectLow = 0x1060, kEffectHigh = 0x1070;  // where each effect's track is
 } // namespace
 
 Apu::Apu() : dsp_(ram_.data()) {
@@ -97,11 +106,35 @@ void Apu::tick(int cycles) {
     sample_phase_ += cycles;
     while (sample_phase_ >= kCyclesPerSample) {
         sample_phase_ -= kCyclesPerSample;
+        if (music_gain_ != 256 || effects_gain_ != 256) dsp_.set_gains(effect_voices(), effects_gain_, music_gain_);
         std::int16_t l, r;
         dsp_.sample(&l, &r);
         out_.push_back(l);
         out_.push_back(r);
     }
+}
+
+bool Apu::splits_sound() const {
+    return loader_ != Loader::Off || std::equal(std::begin(kEffectCode), std::end(kEffectCode), ram_.begin() + kEffectStart);
+}
+
+void Apu::set_sound_mix(float music, float effects) {
+    if (!splits_sound()) music = effects = 1.0f;
+    music_gain_ = int(std::lround(music * 256.0f));
+    effects_gain_ = int(std::lround(effects * 256.0f));
+    if (music_gain_ == 256 && effects_gain_ == 256) dsp_.set_gains(0, 256, 256);
+}
+
+// The voices playing an effect: those of tracks 6 and 7 while they read the effects' data,
+// which lies past every song's.
+std::uint8_t Apu::effect_voices() const {
+    const int first = ram_[kEffectLow + 1] | ram_[kEffectHigh + 1] << 8;  // effect 1 is the lowest
+    std::uint8_t mask = 0;
+    for (int v = 6; v < 8; ++v) {
+        const int at = ram_[std::size_t(kTrackPointer + v * 2)] | ram_[std::size_t(kTrackPointer + v * 2 + 1)] << 8;
+        if (at >= first) mask |= std::uint8_t(1 << v);
+    }
+    return mask;
 }
 
 void Apu::drain(std::vector<std::int16_t>& out) {

@@ -24,6 +24,14 @@ public:
     // One 32 kHz stereo sample.
     void sample(std::int16_t* left, std::int16_t* right);
 
+    // Voices in `mask` play at gain `in`, the rest at `out` (256 = as they are). Only what
+    // sample() returns changes: not the registers, nor the echo it keeps in RAM.
+    void set_gains(std::uint8_t mask, int in, int out) {
+        gain_mask_ = mask;
+        gain_in_ = in;
+        gain_out_ = out;
+    }
+
     void serialize(StateIO& st) {
         st.io(reg_, counter_, noise_, kon_, echo_offset_, echo_length_, echo_hist_);
         for (Voice& v : voices_) st.one(v);
@@ -58,6 +66,8 @@ private:
     std::uint8_t kon_ = 0;      // key-on bits not yet acted on
     int echo_offset_ = 0, echo_length_ = 0;
     std::int16_t echo_hist_[2][8] = {};
+    std::uint8_t gain_mask_ = 0;  // settings, not saved
+    int gain_in_ = 256, gain_out_ = 256;
 };
 
 } // namespace offroad::snes

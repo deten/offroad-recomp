@@ -22,6 +22,8 @@ public:
 
     void drain_audio(std::vector<float>& out) override;
     int audio_channels() const override { return 2; }
+    bool splits_sound() const override { return snes_->apu().splits_sound(); }
+    void set_sound_mix(float music, float effects) override { snes_->set_sound_mix(music, effects); }
     std::int64_t clock_hz() const override { return kMasterHz; }
     std::int64_t frame_ticks() const override { return std::int64_t(kDotsPerLine) * kLinesPerFrame; }
     int players() const override { return 2; }

@@ -115,13 +115,21 @@ int main(int argc, char** argv) {
             .write(reinterpret_cast<const char*>(m.slave_rom().data()), std::streamsize(m.slave_rom().size()));
     }
     // OFFROAD_MIXLOG=1: per frame, how much each mixer source moved (main-board DACs 0-1,
-    // sound board DACs 2-7, its 10-bit DAC 8), for telling the channels apart.
+    // sound board DACs 2-7 and its 10-bit DAC 8 playing effects, the same seven playing
+    // music 9-15), for telling the channels apart.
     const bool mixlog = std::getenv("OFFROAD_MIXLOG") != nullptr;
     // OFFROAD_SOLO=<source>: mute every other mixer source, to hear one channel alone in audio.wav.
     if (const char* solo = std::getenv("OFFROAD_SOLO")) {
         const int keep = std::atoi(solo);
         for (int s = 0; s < m.mixer().source_count(); ++s)
             if (s != keep) m.mixer().set_gain(s, 0.0f);
+    }
+    // OFFROAD_SOUNDMIX=<music>,<effects>: their volumes, 1 = as the game mixes them.
+    if (const char* x = std::getenv("OFFROAD_SOUNDMIX")) {
+        float music = 1.0f, effects = 1.0f;
+        std::sscanf(x, "%f,%f", &music, &effects);
+        m.set_sound_mix(music, effects);
+        if (!m.splits_sound()) std::printf("this romset's sound program isn't known: music and effects stay together\n");
     }
     // OFFROAD_RAMDUMP=<file>: master then slave RAM (4 KB each) after every frame.
     std::ofstream ram_dump;

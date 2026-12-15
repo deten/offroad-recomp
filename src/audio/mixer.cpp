@@ -17,17 +17,18 @@ int Mixer::add_source(float gain) {
 
 void Mixer::set_gain(int source, float gain) {
     Source& s = src_[std::size_t(source)];
-    sum_ += double(s.level) * (double(gain) - double(s.gain));
+    if (s.gain == gain) return;
     s.gain = gain;
+    sum_ = mixed_level();
 }
 
 void Mixer::set_level(int source, std::uint64_t tick, float level) {
     Source& s = src_[std::size_t(source)];
     if (s.level == level) return;
     advance_to(tick);
-    sum_ += double(s.gain) * (double(level) - double(s.level));
     activity_[std::size_t(source)] += std::abs(level - s.level);
     s.level = level;
+    sum_ = mixed_level();
 }
 
 void Mixer::advance_to(std::uint64_t tick) {

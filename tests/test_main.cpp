@@ -45,6 +45,7 @@
 #include "cpu/w65816/w65816.h"
 #include "cpu/spc700/spc700.h"
 #include "machine/leland/eeprom_93c46.h"
+#include "machine/leland/leland_sound.h"
 #include "machine/leland/pit8254.h"
 #include "machine/leland/offroad_machine.h"
 #include "machine/leland/offroad_ram.h"
@@ -216,6 +217,8 @@ static void test_settings_roundtrip() {
     a.sound = SoundCharacter::Cabinet;
     a.stereo_wide = true;
     a.audio_latency = 2;
+    a.music_volume = 30;
+    a.effects_volume = 0;
     a.audio_device = "Speakers (USB Audio)";
     a.enhanced.gamma = 130;
     a.colour_filter = ColourFilter::Deutan;
@@ -240,6 +243,7 @@ static void test_settings_roundtrip() {
     CHECK(b.ui_scale == 150 && !b.pause_unfocused && !b.control_hints && b.game_version == "offroad3");
     CHECK(b.frame_limit == FrameLimit::Game && b.enhanced.blur_border);
     CHECK(b.sound == SoundCharacter::Cabinet && b.stereo_wide && b.audio_latency == 2);
+    CHECK(b.music_volume == 30 && b.effects_volume == 0);
     CHECK(b.audio_device == "Speakers (USB Audio)" && b.enhanced.gamma == 130 && b.colour_filter == ColourFilter::Deutan);
     CHECK(b.keys == a.keys && b.pad_buttons == a.pad_buttons);
     // An older file with the on/off smooth filter.
@@ -2343,6 +2347,18 @@ static void test_mixer() {
     CHECK(out.size() == 3);
     CHECK(out[0] > 0.2499f && out[0] < 0.2501f);   // box average, then DC blocker (first sample passes)
     CHECK(out[1] > 0.0f && out[2] < out[1]);       // DC blocker decays a held level
+
+    // A state saved under one volume and loaded under another plays at the new one.
+    StateIO save = StateIO::saver();
+    m.serialize(save);
+    audio::Mixer loud;
+    loud.add_source(1.0f);
+    StateIO load = StateIO::loader(save.buffer().data(), save.buffer().size());
+    loud.serialize(load);
+    loud.advance_to(audio::Mixer::kTicksPerSample * 4);
+    out.clear();
+    loud.drain(out);
+    CHECK(load.ok() && out.size() == 1 && out[0] > 0.9f && out[0] < 1.0f);  // up by the extra 0.5
 }
 
 static void test_leland_blank_romset() {
@@ -3797,6 +3813,116 @@ static bool romset_lookup_check(const std::filesystem::path& zip) {
     return ok;
 }
 
+static float peak(const std::vector<float>& v) {
+    float p = 0;
+    for (const float s : v) p = std::max(p, std::abs(s));
+    return p;
+}
+
+// Music and effects volumes on the arcade's sound board: plays every sound the game can ask
+// for alone, through the port as the main board does, with the music off and with the effects
+// off. Each must come out whole on one side and silent on the other.
+static bool arcade_sound_split_check(const Romset& r) {
+    bool ok = true;
+    int songs = 0, effects = 0;
+    for (int command = 1; command < 0x6c; ++command) {
+        // 1 is the cabinet's sound test, 2 and 3 stop sounds, 4 is a tone for the service menu.
+        if (command < 5) continue;
+        float peaks[2] = {};
+        for (int side = 0; side < 2; ++side) {
+            audio::Mixer mixer;
+            leland::LelandSoundBoard board(r.region(Region::AudioCpu), &mixer);
+            if (!board.splits_sound()) {
+                std::printf("Music and effects: this sound program isn't known\n");
+                return false;
+            }
+            board.set_sound_mix(side == 0 ? 1.0f : 0.0f, side == 0 ? 0.0f : 1.0f);
+            std::uint64_t now = 0;
+            auto run = [&](double seconds) { board.run_until(now += std::uint64_t(seconds * 6e6)); };
+            auto send = [&](int low, int high) {
+                board.command_hi_w(std::uint8_t(high));
+                board.command_lo_w(std::uint8_t(low));
+            };
+            board.control_w(0x78);
+            run(0.01);
+            send(0xff, 0xff);
+            board.control_w(0xf8);
+            run(0.2);
+            send(0, 0);
+            run(0.05);
+            std::vector<float> sound;
+            mixer.drain(sound);
+            sound.clear();
+            send(command | 0x80, 0x40);
+            board.control_w(0xd8);  // the interrupt that says a command is there
+            run(0.0001);
+            board.control_w(0xf8);
+            run(3.0);
+            mixer.drain(sound);
+            peaks[side] = peak(sound);
+        }
+        if (peaks[0] == 0.0f && peaks[1] == 0.0f) continue;  // not a sound
+        const bool song = command >= 0x50;
+        (song ? songs : effects)++;
+        if (peaks[song ? 0 : 1] < 0.001f || peaks[song ? 1 : 0] != 0.0f) {
+            std::printf("  sound command %02X: music side %.4f, effects side %.4f\n", command, peaks[0], peaks[1]);
+            ok = false;
+        }
+    }
+    std::printf("Music and effects, arcade: %d songs and %d effects, each on its own side only: %s\n", songs, effects,
+                ok ? "as expected" : "WRONG");
+    return ok && songs == 26 && effects > 20;
+}
+
+// The same on the SNES: the console run three times over the same presses, whole, music only
+// and effects only. The game must run the same, the two parts must add up to the whole, and
+// the effects must be silent while only the title's music plays.
+static bool snes_sound_split_check(const snes::Cartridge& c) {
+    std::unique_ptr<snes::Snes> all[3];  // whole, music only, effects only
+    for (auto& s : all) s = std::make_unique<snes::Snes>(c);
+    static const int presses[][2] = {{620, 0x1000}, {700, 0x2000}, {800, 0x8000}, {840, 0x8000}, {880, 0x8000}, {940, 0x0800},
+                                     {1000, 0x8000}, {1300, 0x0100}, {1340, 0x0400}, {1380, 0x0400}, {1440, 0x8000}};
+    bool same = true;
+    long samples = 0, clipped = 0;
+    int off = 0, title_effects = 0, music_peak = 0, effects_peak = 0, effect_frames = 0;
+    for (int f = 0; f < 4200; ++f) {
+        int pad = f > 1500 ? 0x8000 : 0;
+        for (const auto& p : presses)
+            if (f >= p[0] && f < p[0] + 6) pad |= p[1];
+        if (f > 1600 && f % 400 < 6) pad |= 0x0100;
+        std::vector<std::int16_t> out[3];
+        for (int i = 0; i < 3; ++i) {
+            // As the app does, every frame: the sound program isn't loaded yet at the start.
+            if (i > 0) all[i]->set_sound_mix(i == 1 ? 1.0f : 0.0f, i == 1 ? 0.0f : 1.0f);
+            all[i]->set_pad(0, std::uint16_t(pad));
+            all[i]->run_frame();
+            all[i]->drain_audio(out[i]);
+        }
+        same = same && out[0].size() == out[1].size() && out[0].size() == out[2].size();
+        if (!same) break;
+        int frame_peak = 0;
+        for (std::size_t i = 0; i < out[0].size(); ++i) {
+            // The console clips loud moments at 32767 x 127 / 128; those can't add up.
+            if (std::max({std::abs(int(out[0][i])), std::abs(int(out[1][i])), std::abs(int(out[2][i]))}) >= 32500) ++clipped;
+            else off = std::max(off, std::abs(out[0][i] - out[1][i] - out[2][i]));
+            ++samples;
+            music_peak = std::max(music_peak, std::abs(int(out[1][i])));
+            frame_peak = std::max(frame_peak, std::abs(int(out[2][i])));
+        }
+        if (f < 600) title_effects = std::max(title_effects, frame_peak);
+        effects_peak = std::max(effects_peak, frame_peak);
+        effect_frames += frame_peak > 100;
+    }
+    for (int i = 1; i < 3; ++i) same = same && all[i]->wram() == all[0]->wram() && all[i]->apu().ram() == all[0]->apu().ram();
+    // Each part is rounded on its own, voice by voice and again at the end.
+    const bool ok = same && off <= 4 && clipped * 50 < samples && title_effects == 0 && music_peak > 1000 && effects_peak > 1000;
+    std::printf("Music and effects, SNES: the game %s, the parts add up to within %d (%.2f%% of samples clip), peaks %d and %d, effects in %d of 4200 "
+                "frames and %d in the title: %s\n",
+                same ? "runs the same" : "DIFFERS", off, 100.0 * double(clipped) / double(std::max(samples, 1L)), music_peak, effects_peak, effect_frames, title_effects,
+                ok ? "as expected" : "WRONG");
+    return ok;
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 && std::string(argv[1]) == "--w65816-tests" && std::string(argv[3]) == "recompiled")
         return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), true);
@@ -3813,7 +3939,8 @@ int main(int argc, char** argv) {
         const bool hd_ok = snes_hd_check(c);
         const bool net_ok = netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600);
         const bool trial_ok = snes_time_trial_check(c);
-        return hd_ok && net_ok && trial_ok ? 0 : 1;
+        const bool split_ok = snes_sound_split_check(c);
+        return hd_ok && net_ok && trial_ok && split_ok ? 0 : 1;
     }
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;
@@ -3829,7 +3956,8 @@ int main(int argc, char** argv) {
         const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
         const bool hd_ok = hd_pack_check(r);
         const bool net_ok = netplay_romset_check(r);
-        return ok && rc_ok && ev_ok && lookup_ok && hd_ok && net_ok ? 0 : 1;
+        const bool split_ok = arcade_sound_split_check(r);
+        return ok && rc_ok && ev_ok && lookup_ok && hd_ok && net_ok && split_ok ? 0 : 1;
     }
     test_sha1();
     test_crc32();
