@@ -48,5 +48,5 @@ Without it, the page shows the folder's name.
 ### Notes for makers
 
 - The game's code is recompiled from the patched program each time it starts, so changed code runs as fast as the original.
-- Some of the port's extras read the game's memory: rumble, the control hints, Up and Down on the game's menus, rich presence and achievements. A mod that moves those variables may confuse them. [ram-map.md](ram-map.md) and [snes-ram-map.md](snes-ram-map.md) list what they read.
+- Some of the port's extras read the game's memory: rumble, the control hints, Up and Down on the game's menus, rich presence and achievements. A mod that moves those variables may confuse them. [ram-map.md](ram-map.md), [snes-ram-map.md](snes-ram-map.md) and [nes-ram-map.md](nes-ram-map.md) list what they read.
 - Say in `description` which version you made and tested the mod on.

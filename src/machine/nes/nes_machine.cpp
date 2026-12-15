@@ -76,6 +76,8 @@ void NesMachine::run_frame(const MachineInputs& in) {
     for (int i = 0; i < 3; ++i) nes_->set_pad(i, pad_bits(in.player[i], in.coin[i]));
     nes_->run_frame();
     update_frame();
+    start_pressed_ = in.coin[0] || in.coin[1] || in.coin[2] ? 60 : std::max(0, start_pressed_ - 1);
+    choosing_ = nes_->ram()[ram::kChoosing] != 0 && nes_->ram()[ram::kPlaying] == 0 && (choosing_ || start_pressed_ > 0);
 }
 
 void NesMachine::update_frame() {

@@ -29,11 +29,18 @@
     {"id": 23, "title": "Leapin' Lizards Victor", "description": "Win on Leapin' Lizards in the SNES version.", "points": 10, "event": "snes_race_won_leapin_lizards", "bonus": true},
     {"id": 24, "title": "Shortcut Victor", "description": "Win on Shortcut in the SNES version.", "points": 10, "event": "snes_race_won_shortcut", "bonus": true},
     {"id": 25, "title": "Pig Bog Victor", "description": "Win on Pig Bog in the SNES version.", "points": 10, "event": "snes_race_won_pig_bog", "bonus": true},
-    {"id": 26, "title": "Volcano Valley Victor", "description": "Win on Volcano Valley in the SNES version.", "points": 25, "event": "snes_race_won_volcano_valley", "bonus": true}
+    {"id": 26, "title": "Volcano Valley Victor", "description": "Win on Volcano Valley in the SNES version.", "points": 25, "event": "snes_race_won_volcano_valley", "bonus": true},
+    {"id": 27, "title": "Eight-Bit Debut", "description": "Finish a race in the NES version.", "points": 5, "event": "nes_race_finished", "bonus": true},
+    {"id": 28, "title": "Cartridge Champion", "description": "Win a race in the NES version.", "points": 10, "event": "nes_race_won", "bonus": true},
+    {"id": 29, "title": "Bottles Unopened", "description": "Win an NES race without using a single nitro.", "points": 25, "event": "nes_race_won_no_nitro", "bonus": true},
+    {"id": 30, "title": "Controller Port Two", "description": "Win an NES race against another player.", "points": 10, "event": "nes_race_won_multiplayer", "bonus": true},
+    {"id": 31, "title": "Multitap Master", "description": "Win an NES race with three players.", "points": 25, "event": "nes_race_won_three_players", "bonus": true},
+    {"id": 32, "title": "Turned Around", "description": "Win an NES race on a track run in reverse.", "points": 10, "event": "nes_race_won_reverse", "bonus": true}
   ],
   "leaderboards": [
     {"id": 1, "title": "Prize Money", "description": "Your money after a race, in dollars.", "format": "score"},
     {"id": 2, "title": "SNES Prize Money", "description": "Your money after a race in the SNES version, in dollars.", "format": "score"},
+    {"id": 3, "title": "NES Prize Money", "description": "Your money after a race in the NES version, in dollars.", "format": "score"},
     {"id": 100, "title": "Blaster Time Trial", "description": "Your fastest four laps alone on Blaster in Time Trial.", "format": "millisecs", "lower_is_better": true},
     {"id": 101, "title": "Big Dukes Time Trial", "description": "Your fastest four laps alone on Big Dukes in Time Trial.", "format": "millisecs", "lower_is_better": true},
     {"id": 102, "title": "Sidewinder Time Trial", "description": "Your fastest four laps alone on Sidewinder in Time Trial.", "format": "millisecs", "lower_is_better": true},

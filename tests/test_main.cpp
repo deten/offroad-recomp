@@ -9,6 +9,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <set>
 #include <sstream>
@@ -4185,6 +4186,58 @@ static bool nes_recompiled_check(const nes::Cartridge& cart, MachineInputs (*inp
 // A real NES dump, when given: --nes <file> [folder for pictures]. From the title through the
 // choice of players, a name, a flag and into a race with the gas held; then a save state in
 // the race, and three consoles online.
+// The events read from the game's RAM: left alone through the title and two rounds of its
+// demo, then over a whole race, which the game's own driver runs for player 1 (its choice
+// between a pad and the computer, at 3:A983, is patched to the computer).
+static bool nes_events_check(nes::Cartridge c, const std::function<MachineInputs(int)>& input) {
+    std::vector<GameEvent> ev;
+    bool demo_ok = true;
+    {
+        auto m = std::make_unique<nes::NesMachine>(c);
+        nes::Watcher w;
+        for (int f = 0; f < 20000; ++f) {
+            m->run_frame({});
+            w.update(m->console().ram().data(), ev);
+            demo_ok = demo_ok && (f < 10 || (m->attract_mode() && w.view().attract));
+        }
+        demo_ok = demo_ok && ev.empty();
+    }
+    const std::uint8_t pad_or_computer[] = {0xec, 0x2d, 0x07}, computer[] = {0x38, 0xea, 0xea};  // cpx $072d; sec, nop, nop
+    auto at = c.prg.begin() + 3 * 0x8000 + 0x2983;
+    if (!std::equal(std::begin(pad_or_computer), std::end(pad_or_computer), at)) return false;
+    std::copy(std::begin(computer), std::end(computer), at);
+    auto m = std::make_unique<nes::NesMachine>(c);
+    nes::Watcher w;
+    int count[7] = {}, place = 0, money = 0, laps = 0, last = -1, end = 0;
+    bool laps_ok = true;
+    std::string track, presence;
+    for (int f = 0; f < 9000 && place == 0; ++f) {
+        m->run_frame(input(f));
+        ev.clear();
+        w.update(m->console().ram().data(), ev);
+        if (w.position(0) >= 0) last = w.position(0) + 1;
+        if (w.view().racing && w.view().truck[0].laps == 3) presence = nes::presence_text(w);
+        for (const auto& e : ev) {
+            ++count[int(e.kind)];
+            if (e.kind == GameEventKind::RaceStart) track = nes::track_name(e.value) ? nes::track_name(e.value) : "?";
+            if (e.kind == GameEventKind::Lap) laps_ok = laps_ok && e.value == ++laps;
+            if (e.kind == GameEventKind::RaceResult) {
+                place = e.value;
+                money = w.view().truck[0].money;
+                end = f;
+            }
+        }
+    }
+    const auto n = [&](GameEventKind k) { return count[int(k)]; };
+    const bool ok = demo_ok && track == "Fandango" && laps_ok && laps >= 3 && place >= 1 && place <= 4 && place == last && money >= 70000 &&
+                    n(GameEventKind::RaceStart) == 1 && n(GameEventKind::RaceResult) == 1;
+    std::printf("Events, NES: the demo %s; a race on %s: %d laps, %d nitros, %d long jumps, %d walls, %d bumps, place %d at frame %d "
+                "(last seen running %d), $%d; \"%s\": %s\n",
+                demo_ok ? "reports nothing" : "REPORTS SOMETHING", track.c_str(), laps, n(GameEventKind::Nitro), n(GameEventKind::Landing),
+                n(GameEventKind::WallHit), n(GameEventKind::Bump), place, end, last, money, presence.c_str(), ok ? "as expected" : "WRONG");
+    return ok;
+}
+
 static int nes_dump_check(const std::filesystem::path& file, const std::filesystem::path& shots = {}) {
     nes::Cartridge c;
     std::string err;
@@ -4232,22 +4285,23 @@ static int nes_dump_check(const std::filesystem::path& file, const std::filesyst
             pcm.push_back(std::int16_t(v * 32767));
             pcm.push_back(std::int16_t(v * 32767));
         }
-        const bool title = m->attract_mode(), racing = m->racing();
+        const bool title = m->attract_mode(), racing = nes::RaceView::read(m->console().ram().data()).racing;
         if ((f > 10 && f < 500 && !title) || (f > 560 && title) || (f > 2600 && !racing) || (f < 2500 && racing)) ++wrong;
         if (!shots.empty() && f % 100 == 99)
             write_bmp(shots / ("nes" + std::to_string(f + 1) + ".bmp"), m->frame().xrgb.data(), 256, 240);
     }
     int peak = 0;
     for (const auto v : pcm) peak = std::max(peak, std::abs(int(v)));
-    const int nitros = m->console().ram()[nes::ram::kNitro];
+    const int nitros = m->console().ram()[nes::ram::kTruck + nes::ram::kNitro];
     std::printf("From the title into a race: %s; %d nitros left of 25; sound peak %d; %.2f ms a frame\n",
                 wrong ? "WRONG" : "as expected", nitros, peak, ms / 3000);
     if (!shots.empty()) write_wav(shots / "nes.wav", pcm, Machine::kAudioRate);
     const bool recompiled = nes_recompiled_check(c, input, 3000);
+    const bool events = nes_events_check(c, input);
     const bool state = save_state_check(*m, 0, 1200);
     std::printf("Save state check, NES (20 s of racing): %s\n", state ? "identical" : "DIFFERENT");
     const bool net_ok = netplay_machine_check("NES", [&] { return std::make_unique<nes::NesMachine>(c); }, 600, 3);
-    return wrong == 0 && nitros == 24 && peak > 3000 && recompiled && state && net_ok ? 0 : 1;
+    return wrong == 0 && nitros == 24 && peak > 3000 && recompiled && events && state && net_ok ? 0 : 1;
 }
 
 int main(int argc, char** argv) {

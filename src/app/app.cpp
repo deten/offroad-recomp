@@ -1710,8 +1710,12 @@ void App::watch_game() {
     ach_.ra_hold(!snes_playing() || snes_mods_hash_ != 0);
     ach_.frame();
     show_ra_notices();
-    if (nes_playing()) {  // its RAM isn't mapped yet: no events
-        ach_.presence("Playing the NES version");
+    if (nes_playing()) {
+        if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
+        events_.clear();
+        nes_watcher_.update(nes_->console().ram().data(), events_);
+        for (const auto& e : events_) on_game_event(e);
+        ach_.presence(nes::presence_text(nes_watcher_));
         return;
     }
     if (snes_playing()) {
@@ -2131,11 +2135,14 @@ void App::apply_hd_pack() {
     show_toast("HD tile pack: " + std::to_string(hd_pack_.count()) + " tiles");
 }
 
-// Events from either version's watcher. The SNES version's achievement events and its
-// leaderboard are its own ("snes_" names, board 2): a win there isn't an arcade win.
+// Events from each version's watcher. The SNES and NES versions' achievement events and
+// leaderboards are their own ("snes_" and "nes_" names, boards 2 and 3): a win there isn't an
+// arcade win.
 void App::on_game_event(const GameEvent& e) {
     using K = GameEventKind;
-    const bool snes = snes_playing();
+    const bool snes = snes_playing(), nes = nes_playing();
+    // The NES game has seats for four; a truck without a controller here is nobody's.
+    if (e.truck >= machine_->players()) return;
     // Online, this player's truck only: the others' are felt, and won with, on their own
     // computers. Its controller here is the first.
     const bool net = net_ && net_->running();
@@ -2143,9 +2150,9 @@ void App::on_game_event(const GameEvent& e) {
     const int pad = net ? 0 : e.truck;
     switch (e.kind) {
         case K::RaceStart: {
-            const char* name = snes ? snes::track_name(e.value) : leland::track_name(e.value);
+            const char* name = snes ? snes::track_name(e.value) : nes ? nes::track_name(e.value) : leland::track_name(e.value);
             race_track_ = name ? name : "";
-            race_reverse_ = snes && snes_watcher_.view().reverse;
+            race_reverse_ = snes ? snes_watcher_.view().reverse : nes && nes_watcher_.view().reverse;
             race_start_ns_ = SDL_GetTicksNS();
             SDL_Log("Race start: %s%s", name ? name : "unknown track", race_reverse_ ? " (reverse)" : "");
             break;
@@ -2176,9 +2183,10 @@ void App::on_game_event(const GameEvent& e) {
         }
         case K::RaceResult: {
             if (trial_ != TrialStage::Off) break;  // alone on the track: no race to win
-            const std::string pre = snes ? "snes_" : "";
-            const int humans = snes ? snes_watcher_.view().humans() : watcher_.view().humans();
-            const int used = snes ? snes_watcher_.nitros_used(e.truck) : watcher_.nitros_used(e.truck);
+            const std::string pre = snes ? "snes_" : nes ? "nes_" : "";
+            const int humans = snes ? snes_watcher_.view().humans() : nes ? nes_watcher_.view().humans() : watcher_.view().humans();
+            const int used = snes ? snes_watcher_.nitros_used(e.truck)
+                             : nes ? nes_watcher_.nitros_used(e.truck) : watcher_.nitros_used(e.truck);
             ach_.event(pre + "race_finished");
             if (e.value == 1) {
                 input_.rumble(pad, 0.6f, 0.9f, 900);
@@ -2196,9 +2204,10 @@ void App::on_game_event(const GameEvent& e) {
                 if (race_reverse_) ach_.event(pre + "race_won_reverse");
                 if (used == 0) ach_.event(pre + "race_won_no_nitro");
                 if (humans >= 2) ach_.event(pre + "race_won_multiplayer");
-                if (!snes && humans >= 3) ach_.event("race_won_three_players");
+                if (humans >= 3) ach_.event(pre + "race_won_three_players");
             }
             if (snes) ach_.lboard(2, snes_watcher_.view().driver[e.truck].money);
+            else if (nes) ach_.lboard(3, nes_watcher_.view().truck[e.truck].money);
             else ach_.lboard(1, watcher_.view().truck[e.truck].money * 1000);
             break;
         }
@@ -2894,7 +2903,7 @@ std::string App::control_hint() const {
                (console_playing() ? "  Start" : "  Insert coin") + (b.keyboard ? "   F1  Original view" : "");
     if (nes_playing()) {
         const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;
-        if (!nes_->racing())
+        if (!nes_watcher_.view().racing)  // the players, names, flags, the shop, the results
             return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas + "  Pick   Name: pick FINISH   Shop: Next Race   " +
                    b.menu + "  Menu";
         return steer + "  Steer   " + gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " + b.menu + "  Menu";
@@ -3278,7 +3287,7 @@ void App::render() {
     float hint_h = 0;
     if (page_ == Page::Closed && !show_pads_ && settings_.control_hints && !on_board && !(launch_screen() && launch_resting_)) {
         const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
-        const bool racing = nes_playing()    ? nes_->racing()
+        const bool racing = nes_playing()    ? nes_watcher_.view().racing
                             : snes_playing() ? snes_watcher_.view().racing
                                            : arcade_playing() && !offroad_->attract_mode() &&
                                                  romset_.version == GameVersion::Rev4 && watcher_.view().racing;

@@ -992,6 +992,158 @@ void test_recompiled() {
 
 } // namespace
 
+// The game's events, on hand-made RAM: a two-player race on a reversed track with laps, a
+// nitro, landings, a wall and bumps, the running order, a pause, and the result read once the
+// results screen is up; the demo reports nothing.
+void test_watcher() {
+    namespace R = nes::ram;
+    using K = GameEventKind;
+    std::vector<std::uint8_t> m(0x800, 0);
+    auto screen = [&](std::uint16_t a) {
+        m[R::kScreen] = std::uint8_t(a);
+        m[R::kScreen + 1] = std::uint8_t(a >> 8);
+    };
+    auto rec = [&](int t, int field) -> std::uint8_t& { return m[std::size_t(R::kTruck + R::kTruckSize * t + field)]; };
+    nes::Watcher w;
+    std::vector<GameEvent> ev;
+    auto step = [&] {
+        ev.clear();
+        w.update(m.data(), ev);
+    };
+    screen(R::kMenuScreen);
+    m[R::kPlaying] = 0xff;
+    m[R::kPlayers] = 2;
+    step();
+    CHECK(ev.empty() && !w.view().attract && w.view().humans() == 2);
+    CHECK(nes::presence_text(w) == "Getting ready to race");
+    m[R::kRace] = 1;
+    m[R::kPlayers] = 175;  // the picture unpacked over it
+    step();
+    CHECK(ev.empty() && w.view().humans() == 0 && nes::presence_text(w) == "Between races");
+    m[R::kPlayers] = 2;
+    m[R::kTrack] = 8 + 5;
+    for (int t = 0; t < 4; ++t) {
+        rec(t, R::kLap) = 1;
+        rec(t, R::kNitro) = 25;
+        rec(t, R::kCheckpoint) = t ? 4 : 0;
+    }
+    screen(R::kRaceScreen);
+    step();
+    CHECK(ev.size() == 1 && ev[0].kind == K::RaceStart && ev[0].value == 5 && w.view().reverse);
+    CHECK(std::string(nes::track_name(5)) == "Fandango" && nes::track_name(8) == nullptr);
+    CHECK(w.position(0) == -1);
+    CHECK(nes::presence_text(w) == "Fandango (reverse), lap 1 of 4 (2 players)");
+    // Checkpoints count up on a reversed track; trucks level on them keep their order.
+    rec(2, R::kCheckpoint) = 8;
+    step();
+    CHECK(ev.empty() && w.position(2) == 0 && w.position(1) == 1 && w.position(3) == 2 && w.position(0) == 3);
+    rec(0, R::kCheckpoint) = 8;
+    step();
+    CHECK(w.position(2) == 0 && w.position(0) == 1);
+    rec(0, R::kLap) = 2;
+    rec(0, R::kCheckpoint) = 0;
+    rec(2, R::kLap) = 2;  // the computer's: no event
+    rec(1, R::kNitro) = 24;
+    step();
+    CHECK(ev.size() == 2 && ev[0].kind == K::Lap && ev[0].truck == 0 && ev[0].value == 1);
+    CHECK(ev[1].kind == K::Nitro && ev[1].truck == 1 && ev[1].value == 24 && w.nitros_used(1) == 1);
+    CHECK(nes::presence_text(w) == "Fandango (reverse), lap 2 of 4, 2nd place (2 players)");
+    // In the air and down: a long jump, one with a pause in it, a hop, then a computer truck's.
+    auto jump = [&](int t, int frames, int paused = 0) {
+        rec(t, R::kAirborne) = 1;
+        for (int i = 0; i < frames + paused; ++i) {
+            screen(i >= frames / 2 && i < frames / 2 + paused ? R::kPausedScreen : R::kRaceScreen);
+            step();
+            CHECK(ev.empty());
+        }
+        rec(t, R::kAirborne) = 0;
+        step();
+    };
+    jump(0, 20);
+    CHECK(ev.size() == 1 && ev[0].kind == K::Landing && ev[0].truck == 0 && ev[0].value == 91);
+    jump(1, 17, 50);
+    CHECK(ev.size() == 1 && ev[0].truck == 1 && ev[0].value == 64);
+    jump(1, 10, 50);
+    CHECK(ev.empty());
+    jump(2, 20);
+    CHECK(ev.empty());
+    // A wall, and the knock wearing off.
+    for (const int k : {3, 2, 1, 0}) {
+        m[R::kKnock + 1] = std::uint8_t(k);
+        step();
+        CHECK(ev.size() == (k == 3 ? 1u : 0u));
+        if (k == 3 && !ev.empty()) CHECK(ev[0].kind == K::WallHit && ev[0].truck == 1);
+    }
+    // Yellow runs into blue, then blue into red: the knock is the bump's, not a wall's.
+    m[R::kContact + 4 * 2 + 1] = 1;
+    m[R::kKnock + 2] = 3;
+    step();
+    CHECK(ev.size() == 1 && ev[0].kind == K::Bump && ev[0].truck == 1 && ev[0].value == 2);
+    m[R::kContact + 4 * 2 + 1] = 2;
+    step();
+    CHECK(ev.empty());
+    m[R::kContact + 4 * 2 + 1] = 0;
+    m[R::kContact + 4 * 0 + 2] = 1;
+    m[R::kKnock + 0] = 3;
+    step();
+    CHECK(ev.size() == 1 && ev[0].kind == K::Bump && ev[0].truck == 0 && ev[0].value == 2);
+    // A pause is still the race.
+    screen(R::kPausedScreen);
+    step();
+    CHECK(ev.empty() && w.view().racing);
+    screen(R::kRaceScreen);
+    step();
+    CHECK(ev.empty());
+    // The race over: nothing until the results screen, which has the order and the prizes.
+    screen(0x81cd);
+    for (int i = 0; i < 25; ++i) {
+        step();
+        CHECK(ev.empty() && !w.view().racing);
+    }
+    screen(R::kMenuScreen);
+    const std::uint8_t order[4] = {1, 3, 0, 2};
+    for (int i = 0; i < 4; ++i) m[std::size_t(R::kOrder + i)] = order[i];
+    rec(1, R::kMoney + 2) = 1;
+    rec(1, R::kMoney + 3) = 6;
+    for (int i = 1; i < R::kResultDelay; ++i) {
+        step();
+        CHECK(ev.empty());
+    }
+    step();
+    CHECK(ev.size() == 2 && ev[0].kind == K::RaceResult && ev[0].truck == 0 && ev[0].value == 3);
+    CHECK(ev.size() == 2 && ev[1].truck == 1 && ev[1].value == 1 && w.view().truck[1].money == 160000);
+    for (int i = 0; i < 10; ++i) {
+        step();
+        CHECK(ev.empty());
+    }
+    // A player who has quit is the computer's; loading a state while results wait drops them.
+    m[R::kOut] = 0xff;
+    screen(R::kRaceScreen);
+    step();
+    CHECK(ev.size() == 1 && w.view().humans() == 1 && !w.view().truck[0].human);
+    screen(0x81cd);
+    step();
+    w.resync();
+    screen(R::kMenuScreen);
+    for (int i = 0; i < 10; ++i) {
+        step();
+        CHECK(ev.empty());
+    }
+    // The demo: nobody playing.
+    m[R::kPlaying] = 0;
+    screen(R::kRaceScreen);
+    step();
+    rec(1, R::kLap) = 4;
+    rec(1, R::kNitro) = 9;
+    step();
+    screen(R::kMenuScreen);
+    for (int i = 0; i < 10; ++i) {
+        step();
+        CHECK(ev.empty());
+    }
+    CHECK(nes::presence_text(w) == "On the title screen");
+}
+
 int nes_unit_tests() {
     test_against_65816();
     test_cycle_counts();
@@ -1004,6 +1156,7 @@ int nes_unit_tests() {
     test_batches();
     test_console();
     test_machine();
+    test_watcher();
     test_recompiled();
     return failures;
 }

@@ -82,6 +82,7 @@ add_library(offroad_core STATIC
     src/machine/nes/cart.cpp
     src/machine/nes/nes.cpp
     src/machine/nes/nes_machine.cpp
+    src/machine/nes/nes_ram.cpp
     src/machine/nes/ppu.cpp
     src/machine/snes/apu.cpp
     src/machine/snes/cart.cpp

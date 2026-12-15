@@ -4,6 +4,8 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- The NES version rumbles: on nitros, laps and wins, and on jump landings, wall hits and bumps, which the SNES version can't do. Each player feels only their own truck
+- The NES version has rich presence (the track, lap and place), its own achievements and a prize money leaderboard. The achievements are drafts until RecompLauncher has reviewed the list
 - The NES version's code is recompiled like the other versions': translated to C and compiled on your PC as the game starts, with code met while playing added as it is found. It plays exactly as before, and Recompiled Code in Options turns it off
 - The NES version needs less than half the processor time it did, with or without recompiled code, which leaves more room for run-ahead and online play on slower machines
 

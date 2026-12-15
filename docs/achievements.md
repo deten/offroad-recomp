@@ -17,7 +17,9 @@ The list leaves out `console`: the format has no arcade value yet, and an events
 | `race_won_three_players` | A player finishes 1st with three players racing |
 | `race_won_fandango`, `race_won_huevos_grande`, `race_won_sidewinder`, `race_won_big_dukes`, `race_won_blaster`, `race_won_hurricane_gulch`, `race_won_cliffhanger` | A player finishes 1st on that track |
 
-The SNES version fires the same events with `snes_` in front (`snes_race_finished`, `snes_race_won`, `snes_race_won_no_nitro`, `snes_race_won_multiplayer` for two players) and `snes_race_won_reverse` for a win on a track run backwards. It fires `snes_race_won_<track>` for each of its 16 tracks, named as in [snes-ram-map.md](snes-ram-map.md) (`snes_race_won_leapin_lizards`, `snes_race_won_redoubt_about`). A win in one version never unlocks the other's achievements.
+The SNES version fires the same events with `snes_` in front (`snes_race_finished`, `snes_race_won`, `snes_race_won_no_nitro`, `snes_race_won_multiplayer` for two players) and `snes_race_won_reverse` for a win on a track run backwards. It fires `snes_race_won_<track>` for each of its 16 tracks, named as in [snes-ram-map.md](snes-ram-map.md) (`snes_race_won_leapin_lizards`, `snes_race_won_redoubt_about`). A win in one version never unlocks another's achievements.
+
+The NES version's start with `nes_`: `nes_race_finished`, `nes_race_won`, `nes_race_won_no_nitro`, `nes_race_won_multiplayer`, `nes_race_won_three_players`, `nes_race_won_reverse`, and `nes_race_won_<track>` for its eight tracks, named as in [nes-ram-map.md](nes-ram-map.md).
 
 ## Draft achievements
 
@@ -57,6 +59,19 @@ All bonus achievements, so a player without the cartridge can still master the g
 | Pig Bog Victor | Win on Pig Bog in the SNES version. | `snes_race_won_pig_bog` | 10 |
 | Volcano Valley Victor | Win on Volcano Valley in the SNES version. | `snes_race_won_volcano_valley` | 25 |
 
+### NES version
+
+All bonus achievements too. Its eight tracks are the arcade's, so none has an achievement of its own here.
+
+| Title | Description | Event | Points |
+|---|---|---|---|
+| Eight-Bit Debut | Finish a race in the NES version. | `nes_race_finished` | 5 |
+| Cartridge Champion | Win a race in the NES version. | `nes_race_won` | 10 |
+| Bottles Unopened | Win an NES race without using a single nitro. | `nes_race_won_no_nitro` | 25 |
+| Controller Port Two | Win an NES race against another player. | `nes_race_won_multiplayer` | 10 |
+| Multitap Master | Win an NES race with three players. | `nes_race_won_three_players` | 25 |
+| Turned Around | Win an NES race on a track run in reverse. | `nes_race_won_reverse` | 10 |
+
 Green Flag is a progression achievement and Top Step the win, so a player has **Beaten** the game after both. Bragging Rights and Full Cabinet need other players, so they are bonus achievements and don't count towards **Mastered**.
 
 ## Leaderboards
@@ -65,6 +80,7 @@ Green Flag is a progression achievement and Top Step the win, so a player has **
 |---|---|---|
 | 1 | A player's money after each race, in dollars | Score, higher is better |
 | 2 | The same in the SNES version | Score, higher is better |
+| 3 | The same in the NES version | Score, higher is better |
 | 100 | Time Trial on Blaster, arcade | Milliseconds, lower is better |
 | 101 | Time Trial on Big Dukes, arcade | Milliseconds, lower is better |
 | 102 | Time Trial on Sidewinder, arcade | Milliseconds, lower is better |
@@ -117,7 +133,7 @@ The Time Trial boards (100 + the track on the arcade, 200 + the track on the SNE
 
 ## Rich presence
 
-Sent when it changes, for example: "On the title screen", "In the Speed Shop", "Fandango, lap 2 of 4, 1st place", "Blaster, lap 4 of 4, 3rd place (2 players)". The SNES version says "Between races" off the track and marks reversed tracks: "Pig Bog (reverse), lap 1 of 4, 2nd place".
+Sent when it changes, for example: "On the title screen", "In the Speed Shop", "Fandango, lap 2 of 4, 1st place", "Blaster, lap 4 of 4, 3rd place (2 players)". The SNES and NES versions say "Between races" off the track and mark reversed tracks: "Pig Bog (reverse), lap 1 of 4, 2nd place".
 
 ## Casual
 

@@ -688,7 +688,7 @@ No save RAM, so there's nothing to keep between sessions, as on the console. A d
 | 11d | Sound (APU) | done |
 | 11e | In the app as a third edition | done, but for the fourth player |
 | 11f | Recompiler front end for the 6502 (§18.6) | done |
-| 11g | RAM map: events, rumble, presence, achievements | |
+| 11g | RAM map: events, rumble, presence, achievements (§18.7) | done |
 | 11h | The rest of what the other versions have: Time Trial, HD packs, mods, music and effects volumes, four players | |
 
 ### 18.3 How it is built
@@ -698,14 +698,7 @@ No save RAM, so there's nothing to keep between sessions, as on the console. A d
 - **Machine** (`nes_machine.*`) wraps it in the interface the other versions use, which is why save states, rewind, run-ahead and netplay needed nothing new.
 
 ### 18.4 The game
-A is gas and picks in menus, B is nitro, Start begins. After the title comes a choice of one to four players, then names (ending with FINISH), flags and the race. Memory found so far, enough for the hints and the demo check; 11g will do the rest:
-
-| Address | Meaning |
-|---|---|
-| `$072D` | Players in the game, 0 at the title and in the demo's race |
-| `$0555` | `$FF` while the demo goes through the menus |
-| `$0048` | Odd on a track [provisional: seen on Fandango only] |
-| `$0310` + `$47` per truck | Nitros left, 25 at the start |
+A is gas and picks in menus, B is nitro, Start begins. After the title comes a choice of one to four players, then names (ending with FINISH), flags and the race. What it keeps in RAM is in [nes-ram-map.md](nes-ram-map.md).
 
 ### 18.5 How it was checked
 - Unit tests, which need no game files: the 151 documented instructions, 300 random cases each, against the 65816 core's emulation mode (which passes the public 65816 tests); every opcode's cycle count; bus traces; interrupt timing; the picture pixel by pixel on made-up tiles; each sound channel's pitch, length, envelope and sweep; and a small made-up cartridge that switches banks, copies sprites and reads four pads.
@@ -724,6 +717,11 @@ A is gas and picks in menus, B is nitro, Start begins. After the title comes a c
 How it was checked. Every opcode, the undocumented ones too, runs 200 times from random states with the interrupt lines moving in the middle of it, against the interpreter: the same registers and the same bus accesses in the same order. `offroad_tests --nes <dump>` runs two consoles side by side, one recompiled, through a scripted race and then random controls for three players: the whole state, the picture and the sound are the same after every frame. `OFFROAD_NES_FRAMES` and `OFFROAD_NES_SEED` make that longer or different. The catching up was compared with release 0.7.0 frame by frame in the same way, and has unit tests of its own against stepping one dot or cycle at a time.
 
 What it brings. The game runs only about 9,300 instructions a frame and most of the time goes to the picture, so recompiled code is no faster than the interpreter here: both take about 0.4 ms a frame on the development PC. The time saved since 0.7.0 comes from the catching up.
+
+### 18.7 Events from RAM
+`src/machine/nes/nes_ram.*` reads the fields in [nes-ram-map.md](nes-ram-map.md) after each frame and reports what players do, as the other versions' watchers do. Unlike the SNES game, this one records each truck's contact and time in the air, so landings, wall hits and bumps rumble too. Its achievement events start with `nes_`, and its money goes to leaderboard 3.
+
+How it was checked. Unit tests on made-up RAM; `offroad_tests --nes <dump>` runs the demo for 20,000 frames, which must report nothing, and a whole race with the game's own driver on player 1's truck, whose laps, place and money must agree. In the app: a race to its podium, a pause, and a rewind during a race. Not tried: the feel of the rumble on a real controller.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

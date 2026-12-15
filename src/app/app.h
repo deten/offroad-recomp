@@ -23,6 +23,7 @@
 #include "core/best_times.h"
 #include "core/ghost.h"
 #include "machine/leland/offroad_ram.h"
+#include "machine/nes/nes_ram.h"
 #include "machine/snes/snes_ram.h"
 #include "core/mods.h"
 #include "net/netplay.h"
@@ -122,7 +123,7 @@ private:
     // events and rich presence.
     void watch_game();
     void on_game_event(const GameEvent& e);
-    void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); }
+    void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); nes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
     enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes };
@@ -286,6 +287,7 @@ private:
     bool online() const { return net_ != nullptr; }
     void handle_address_typing(const SDL_Event& e);
     snes::Watcher snes_watcher_;
+    nes::Watcher nes_watcher_;
     std::vector<GameEvent> events_;
     std::array<Uint64, 3> last_knock_{};  // last wall or bump rumble, per player (SDL ticks)
     std::string race_track_;  // the track of the race on, or last run; empty when unknown
