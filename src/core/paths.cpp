@@ -76,28 +76,35 @@ std::optional<std::filesystem::path> find_romset_nearby() {
     return std::nullopt;
 }
 
-std::optional<std::filesystem::path> find_snes_nearby() {
+std::optional<std::filesystem::path> find_dump_in(const std::filesystem::path& dir,
+                                                  std::initializer_list<const char*> extensions,
+                                                  bool (*fits)(const std::filesystem::path&)) {
+    std::error_code ec;
+    std::optional<std::filesystem::path> zipped;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& p = it->path();
+        auto lower = [](std::string s) {
+            for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+            return s;
+        };
+        const std::string ext = lower(path_to_utf8(p.extension()));
+        for (const char* e : extensions)
+            if (ext == e && fits(p)) return p;
+        // A zip named for the game, if no bare dump is found. The versions' zips have much the
+        // same name, so what is inside decides.
+        if (ext == ".zip" && !zipped && lower(path_to_utf8(p.filename())).find("super off road") != std::string::npos && fits(p))
+            zipped = p;
+    }
+    return zipped;
+}
+
+std::optional<std::filesystem::path> find_dump_nearby(std::initializer_list<const char*> extensions,
+                                                      bool (*fits)(const std::filesystem::path&)) {
     std::error_code ec;
     const std::filesystem::path bases[] = {exe_dir(), std::filesystem::current_path(ec)};
-    for (const auto& b : bases) {
-        for (const auto& dir : {b, b / "roms"}) {
-            std::optional<std::filesystem::path> zipped;
-            for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-                const auto& p = it->path();
-                std::string ext = p.extension().string();
-                for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-                if (ext == ".sfc" || ext == ".smc") return p;
-                // A zip named for the game ("Super Off Road (USA).zip"), if no bare dump is found.
-                if (ext == ".zip" && !zipped) {
-                    std::string name = p.filename().string();
-                    for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
-                    if (name.find("super off road") != std::string::npos) zipped = p;
-                }
-            }
-            ec.clear();
-            if (zipped) return zipped;
-        }
-    }
+    for (const auto& b : bases)
+        for (const auto& dir : {b, b / "roms"})
+            if (auto p = find_dump_in(dir, extensions, fits)) return p;
     return std::nullopt;
 }
 

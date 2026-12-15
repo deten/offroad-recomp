@@ -34,6 +34,7 @@
 
 namespace offroad::leland { class OffroadMachine; }
 namespace offroad::snes { class SnesMachine; }
+namespace offroad::nes { class NesMachine; }
 
 namespace offroad {
 
@@ -51,18 +52,29 @@ private:
     bool load_romset_from(const std::filesystem::path& p);
     // The SNES version: a cartridge dump (.sfc, .smc, or a zip holding one).
     bool load_snes_from(const std::filesystem::path& p);
-    // A file chosen or dropped: a SNES dump or the arcade romset, whichever it is. The
+    // The NES version: a cartridge dump (.nes, or a zip holding one).
+    bool load_nes_from(const std::filesystem::path& p);
+    // A file chosen or dropped: a console's dump or the arcade romset, whichever it is. The
     // version it holds is the one played next.
     void open_file(const std::filesystem::path& p);
     void open_romset_dialog();
 
-    // Arcade and SNES: both stay loaded, so switching between them is instant. Each keeps
-    // its own save states and saves; settings are shared.
-    enum class Edition { Arcade, Snes };
+    // Arcade, SNES and NES: all stay loaded, so switching between them is instant. Each
+    // keeps its own save states and saves; settings are shared.
+    enum class Edition { Arcade, Snes, Nes };
+    static constexpr Edition kEditions[] = {Edition::Arcade, Edition::Snes, Edition::Nes};
+    static const char* edition_name(Edition e);  // "Arcade", "SNES", "NES"
+    Machine* edition_machine(Edition e) const;   // null until its file is there
     void set_edition(Edition e);
-    void toggle_edition();               // to the other version, or ask for its file
-    std::string edition_label() const;   // for the menu: "Arcade", "SNES - add Arcade version to use"...
+    void switch_edition(Edition e);      // as the player asks for it: with a word on screen, not online
+    void next_edition(int dir);          // the next version that is loaded, or ask for a file
+    void add_edition();                  // ask for the file of a version that isn't loaded
+    std::string missing_editions() const;  // "SNES", "SNES or NES", ""
+    std::string edition_label() const;   // for the menu: "Arcade", "SNES - add another to switch"...
     bool snes_playing() const;
+    bool nes_playing() const;
+    // A home console's version, steered with a D-pad and started with Start.
+    bool console_playing() const { return snes_playing() || nes_playing(); }
     leland::OffroadMachine* arcade_playing() const;  // the arcade machine when it is the one playing
     bool attract_mode() const;           // the playing version's title and demo screens
     double effective_speed() const;      // the Game Speed setting for the playing machine's frame rate
@@ -86,6 +98,9 @@ private:
     // code map and states in {data}/modded/<version>-<hash>, apart from the original's.
     std::vector<ModInfo> mods_found_;
     std::uint32_t arcade_mods_hash_ = 0, snes_mods_hash_ = 0;
+    std::uint32_t edition_mods() const {  // the playing version's
+        return edition_ == Edition::Snes ? snes_mods_hash_ : edition_ == Edition::Nes ? 0 : arcade_mods_hash_;
+    }
     std::filesystem::path mods_dir() const { return data_dir_ / "mods"; }
     static std::string mod_folder_name(const char* version, std::uint32_t hash);
     std::vector<ModInfo> enabled_mods() const;
@@ -98,6 +113,7 @@ private:
     void toggle_mod(int index);
     std::vector<std::string> mod_errors_;  // from the last load, shown on the Mods page
     void drop_snes_runtime();
+    std::filesystem::path nes_dir() const { return data_dir_ / "versions" / "nes-usa"; }
 
     // What the game is doing, read from its RAM after each real frame: rumble, achievement
     // events and rich presence.
@@ -137,7 +153,7 @@ private:
     bool launch_screen() const;     // attract mode, no menu, offline
     bool launch_visible() const;    // ... and not resting: the menu is shown
     bool board() const;             // the main menu or a page it opened is on screen
-    enum class Launch { Play, TimeTrial, Online, HowTo, Options, Mods, Switch, Exit };
+    enum class Launch { Play, TimeTrial, Online, HowTo, Options, Mods, ToArcade, ToSnes, ToNes, AddVersion, Exit };
     std::vector<Launch> launch_ids() const;  // the main menu's lines, in order
     void launch_press(int i);
     std::vector<MenuLine> launch_lines() const;
@@ -314,10 +330,11 @@ private:
     std::optional<RomsetReport> report_;
     std::unique_ptr<Machine> arcade_;               // the arcade board, once a romset loads
     std::unique_ptr<snes::SnesMachine> snes_;       // the SNES, once a cartridge loads
+    std::unique_ptr<nes::NesMachine> nes_;          // the NES, the same
     Machine* machine_ = nullptr;                    // the one playing
     Edition edition_ = Edition::Arcade;
     std::filesystem::path arcade_dir_;              // the arcade version's NVRAM, code map and states
-    std::string snes_error_;                        // why the last SNES file didn't load
+    std::string snes_error_, nes_error_;            // why the last SNES or NES file didn't load
     leland::OffroadMachine* offroad_ = nullptr;     // arcade_, for the recompiler
 
     // The compiler outlives every runtime: compiled code belongs to its library.

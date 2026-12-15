@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
 #include <string>
 
@@ -19,8 +20,13 @@ std::filesystem::path resolve_data_dir(const std::optional<std::string>& cli_dat
 
 // Places to look for a romset when none is given or remembered.
 std::optional<std::filesystem::path> find_romset_nearby();
-// A SNES dump next to the executable or in the current folder (or their roms folders): the
-// first .sfc or .smc, else a zip named "Super Off Road...".
-std::optional<std::filesystem::path> find_snes_nearby();
+// A console's cartridge dump next to the executable or in the current folder (or their roms
+// folders): the first file with one of the extensions (".sfc"), else the first zip with
+// "super off road" in its name, that `fits` says holds the game.
+std::optional<std::filesystem::path> find_dump_nearby(std::initializer_list<const char*> extensions,
+                                                      bool (*fits)(const std::filesystem::path&));
+std::optional<std::filesystem::path> find_dump_in(const std::filesystem::path& dir,
+                                                  std::initializer_list<const char*> extensions,
+                                                  bool (*fits)(const std::filesystem::path&));
 
 } // namespace offroad

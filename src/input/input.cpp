@@ -52,8 +52,8 @@ void Input::configure(const Settings& s) {
 
 bool Input::key_held(const bool* k, Bind b) const {
     for (SDL_Scancode c : keys_[int(b)]) {
-        // On the SNES the Up and Down arrows are the D-pad's, whatever else they are bound to.
-        if (snes_ && (c == SDL_SCANCODE_UP || c == SDL_SCANCODE_DOWN)) continue;
+        // On the consoles the Up and Down arrows are the D-pad's, whatever else they are bound to.
+        if (dpad_ && (c == SDL_SCANCODE_UP || c == SDL_SCANCODE_DOWN)) continue;
         if (k[c]) return true;
     }
     return false;
@@ -375,7 +375,7 @@ MachineInputs Input::sample_frame() {
         const Sint16 stick = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
         const int dpad = int(SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) -
                          int(SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT));
-        // Held directions, for the SNES's D-pad: the D-pad itself, or the stick past halfway.
+        // Held directions, for a console's D-pad: the D-pad itself, or the stick past halfway.
         {
             const Sint16 sy = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
             const int sx_dir = stick > 16000 ? 1 : stick < -16000 ? -1 : 0;

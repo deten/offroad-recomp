@@ -25,10 +25,11 @@ Args parse_args(int argc, char** argv) {
         if (arg == "--game" || arg == "--romset") a.romset = value(arg.c_str());
         else if (arg == "--data") a.data_dir = value("--data");
         else if (arg == "--snes") a.snes = value("--snes");
+        else if (arg == "--nes") a.nes = value("--nes");
         else if (arg == "--edition") {
             a.edition = value("--edition");
-            if (a.edition && *a.edition != "arcade" && *a.edition != "snes")
-                a.errors.push_back("--edition takes arcade or snes");
+            if (a.edition && *a.edition != "arcade" && *a.edition != "snes" && *a.edition != "nes")
+                a.errors.push_back("--edition takes arcade, snes or nes");
         }
         else if (arg == "--host") {
             // The port is optional: --host, --host=47800 or --host 47800.
@@ -54,11 +55,13 @@ Args parse_args(int argc, char** argv) {
 }
 
 const char* usage_text() {
-    return "offroad-recomp [--game <offroad.zip|folder>] [--snes <file>] [--edition arcade|snes] [--data <dir>]\n"
+    return "offroad-recomp [--game <offroad.zip|folder>] [--snes <file>] [--nes <file>]\n"
+           "               [--edition arcade|snes|nes] [--data <dir>]\n"
            "               [--fullscreen|--windowed] [--host [port]] [--join <address>] [--verify] [--version]\n"
            "  --game     your MAME 'offroad' (rev 4) romset (--romset also works)\n"
            "  --snes     your Super Off Road (USA) SNES cartridge dump (.sfc, .smc, or a zip of one)\n"
-           "  --edition  start in the arcade (the default) or the SNES version\n"
+           "  --nes      your Super Off Road (USA) NES cartridge dump (.nes, or a zip of one)\n"
+           "  --edition  start in the arcade (the default), the SNES or the NES version\n"
            "  --data     folder for settings, saves, logs and caches (RecompLauncher passes {data})\n"
            "  --host     host an online game for a friend to join (port 47800 unless given)\n"
            "  --join     join a friend's online game at an address (host or host:port)\n"

@@ -38,6 +38,7 @@
 #include "audio/post.h"
 #include "core/args.h"
 #include "input/bindings.h"
+#include "machine/nes/nes_machine.h"
 #include "machine/snes/cart.h"
 #include "machine/snes/dsp.h"
 #include "machine/snes/snes.h"
@@ -2143,6 +2144,10 @@ static void test_args() {
         const Args a = parse({"--game=offroad.zip", "--snes=Super Off Road (USA).sfc", "--edition", "snes"});
         CHECK(a.errors.empty() && a.snes && *a.snes == "Super Off Road (USA).sfc" && a.edition && *a.edition == "snes");
     }
+    {
+        const Args a = parse({"--nes", "Super Off Road (USA).nes", "--edition=nes"});
+        CHECK(a.errors.empty() && a.nes && *a.nes == "Super Off Road (USA).nes" && a.edition && *a.edition == "nes");
+    }
     CHECK(!parse({"--edition", "genesis"}).errors.empty());
     CHECK(!parse({"--snes"}).errors.empty());
 }
@@ -4087,7 +4092,80 @@ static bool snes_sound_split_check(const snes::Cartridge& c) {
     return ok;
 }
 
+int nes_unit_tests();  // test_nes.cpp
+
+// A real NES dump, when given: --nes <file> [folder for pictures]. From the title through the
+// choice of players, a name, a flag and into a race with the gas held; then a save state in
+// the race, and three consoles online.
+static int nes_dump_check(const std::filesystem::path& file, const std::filesystem::path& shots = {}) {
+    nes::Cartridge c;
+    std::string err;
+    if (!nes::load_cart(file, &c, &err)) {
+        std::printf("NES dump: %s\n", err.c_str());
+        return 1;
+    }
+    std::printf("NES dump: %s (%s), %u KB, board %d.%d, reset %04X NMI %04X IRQ %04X\n",
+                c.name.empty() ? "not a known Super Off Road" : c.name.c_str(), c.source.c_str(), c.header.prg_kb,
+                c.header.mapper, c.header.submapper, c.header.reset, c.header.nmi, c.header.irq);
+    if (c.id != nes::CartId::Known) return 1;
+    struct Press { int frame, held; bool start, gas, nitro; int x, y; };
+    static constexpr Press kPresses[] = {
+        {500, 6, true, false, false, 0, 0}, {620, 6, true, false, false, 0, 0},      // Start: one player
+        {780, 10, false, true, false, 0, 0}, {850, 120, false, false, false, 0, 1},  // a name
+        {1000, 10, false, true, false, 0, 0}, {1200, 10, false, true, false, 0, 0}, {1350, 10, false, true, false, 0, 0},
+        {1500, 120, false, false, false, 0, 1}, {1640, 40, false, false, false, 1, 0},  // down to FINISH
+        {1700, 10, false, true, false, 0, 0}, {1900, 10, false, true, false, 0, 0}, {2100, 10, false, true, false, 0, 0},
+        {2640, 360, false, true, false, 0, 0}, {2700, 10, false, true, true, 0, 0},  // gas, and a nitro
+    };
+    auto input = [](int f) {
+        MachineInputs in;
+        for (const auto& p : kPresses)
+            if (f >= p.frame && f < p.frame + p.held) {
+                in.coin[0] = in.coin[0] || p.start;
+                if (p.gas) in.player[0].pedal = 255;
+                in.player[0].nitro = in.player[0].nitro || p.nitro;
+                if (p.x) in.player[0].steer = std::int8_t(p.x);
+                if (p.y) in.player[0].vertical = std::int8_t(p.y);
+            }
+        return in;
+    };
+    auto m = std::make_unique<nes::NesMachine>(c);
+    std::vector<float> sound;
+    std::vector<std::int16_t> pcm;
+    int wrong = 0;
+    double ms = 0;
+    for (int f = 0; f < 3000; ++f) {
+        const auto t0 = std::chrono::steady_clock::now();
+        m->run_frame(input(f));
+        ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        sound.clear();
+        m->drain_audio(sound);
+        for (const float v : sound) {
+            pcm.push_back(std::int16_t(v * 32767));
+            pcm.push_back(std::int16_t(v * 32767));
+        }
+        const bool title = m->attract_mode(), racing = m->racing();
+        if ((f > 10 && f < 500 && !title) || (f > 560 && title) || (f > 2600 && !racing) || (f < 2500 && racing)) ++wrong;
+        if (!shots.empty() && f % 100 == 99)
+            write_bmp(shots / ("nes" + std::to_string(f + 1) + ".bmp"), m->frame().xrgb.data(), 256, 240);
+    }
+    int peak = 0;
+    for (const auto v : pcm) peak = std::max(peak, std::abs(int(v)));
+    const int nitros = m->console().ram()[nes::ram::kNitro];
+    std::printf("From the title into a race: %s; %d nitros left of 25; sound peak %d; %.2f ms a frame\n",
+                wrong ? "WRONG" : "as expected", nitros, peak, ms / 3000);
+    if (!shots.empty()) write_wav(shots / "nes.wav", pcm, Machine::kAudioRate);
+    const bool state = save_state_check(*m, 0, 1200);
+    std::printf("Save state check, NES (20 s of racing): %s\n", state ? "identical" : "DIFFERENT");
+    const bool net_ok = netplay_machine_check("NES", [&] { return std::make_unique<nes::NesMachine>(c); }, 600, 3);
+    return wrong == 0 && nitros == 24 && peak > 3000 && state && net_ok ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
+    if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--nes") {
+        auto path = [&](int i) { return std::filesystem::path(std::u8string(argv[i], argv[i] + std::strlen(argv[i]))); };
+        return nes_dump_check(path(2), argc == 4 ? path(3) : std::filesystem::path());
+    }
     if (argc == 4 && std::string(argv[1]) == "--w65816-tests" && std::string(argv[3]) == "recompiled")
         return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), true);
     if (argc == 3 && std::string(argv[1]) == "--w65816-tests")
@@ -4174,6 +4252,7 @@ int main(int argc, char** argv) {
     test_game_watcher();
     test_snes_watcher();
     test_leland_recompiled_blank();
+    g_failures += nes_unit_tests();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }

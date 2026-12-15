@@ -45,8 +45,8 @@ struct BoardMeter {
 // What the main menu shows: its own lines, or a page opened from it.
 struct BoardView {
     std::string crumb;    // the page's name; empty on the main menu itself
-    std::string version;  // "ARCADE" or "SNES"
-    bool snes = false;    // the SNES's colours
+    std::string version;  // "ARCADE", "SNES" or "NES"
+    int look = 0;         // whose colours: 0 the arcade's, 1 the SNES's, 2 the NES's
     std::vector<MenuLine> lines;
     int selected = 0;
     std::string help;     // along the kerb line when the selected line has none
@@ -79,7 +79,7 @@ public:
     // the background and the TV and returns where the game's picture goes (window pixels);
     // board draws the rest over it and returns each line's area for the mouse (empty for
     // lines not drawn as a bar).
-    SDL_FRect board_back(bool snes);
+    SDL_FRect board_back(int look);
     std::vector<SDL_FRect> board(const BoardView& v);
     // A one-line bar of control hints along the bottom (or top) edge; returns its height.
     float hint_bar(const std::string& hints, float alpha, bool top = false);

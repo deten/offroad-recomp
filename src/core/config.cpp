@@ -142,6 +142,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     if (auto v = get("romset")) s->romset = *v;
     if (auto v = get("game.version")) s->game_version = *v;
     if (auto v = get("snes")) s->snes_file = *v;
+    if (auto v = get("nes")) s->nes_file = *v;
     if (auto v = get("view")) s->original_view = (*v == "original");
     if (auto v = get("fullscreen")) s->fullscreen = parse_bool(*v, s->fullscreen);
     if (auto v = get("vsync")) s->vsync = parse_bool(*v, s->vsync);
@@ -221,6 +222,8 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "game.version = " << s.game_version << "\n"
           << "# Your SNES cartridge dump (Super Off Road (USA): .sfc, .smc or a zip of one), as last opened.\n"
           << "snes = " << s.snes_file << "\n"
+          << "# Your NES cartridge dump (Super Off Road (USA): .nes or a zip of one), as last opened.\n"
+          << "nes = " << s.nes_file << "\n"
           << "# Run the game's code recompiled (1) or on the interpreter only (0). It plays the same either way.\n"
           << "cpu.recompile = " << (s.recompile ? 1 : 0) << "\n"
           << "\n# Display\n"

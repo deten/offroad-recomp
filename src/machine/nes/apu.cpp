@@ -1,0 +1,389 @@
+#include "machine/nes/apu.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace offroad::nes {
+
+namespace {
+
+constexpr std::uint8_t kLengths[32] = {10, 254, 20, 2,  40, 4,  80, 6,  160, 8,  60, 10, 14, 12, 26, 14,
+                                       12, 16,  24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30};
+constexpr std::uint8_t kDuty[4] = {0b01000000, 0b01100000, 0b01111000, 0b10011111};
+constexpr std::uint16_t kNoisePeriods[16] = {4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068};
+constexpr std::uint16_t kSamplePeriods[16] = {428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54};
+
+constexpr std::uint32_t kPerCycle = 352, kPerSample = 13125;  // 48000 / 1789772.73
+constexpr int kPhases = 64;
+
+// A step of height 1, limited to what 48 kHz can hold: the differences between its samples,
+// for each place the step can fall between two of them.
+struct StepTable {
+    static constexpr int kTaps = 16;
+    float t[kPhases][kTaps];
+    StepTable() {
+        constexpr double kPi = 3.14159265358979323846;
+        for (int p = 0; p < kPhases; ++p) {
+            double sum = 0, v[kTaps];
+            for (int i = 0; i < kTaps; ++i) {
+                const double x = i - (kTaps / 2 - 1) - double(p) / kPhases;
+                const double w = 0.42 + 0.5 * std::cos(2 * kPi * x / kTaps) + 0.08 * std::cos(4 * kPi * x / kTaps);
+                const double c = 0.9 * x;
+                v[i] = (std::abs(x) < 1e-9 ? 1.0 : std::sin(kPi * c) / (kPi * c)) * (std::abs(x) < kTaps / 2.0 ? w : 0.0);
+                sum += v[i];
+            }
+            for (int i = 0; i < kTaps; ++i) t[p][i] = float(v[i] / sum);
+        }
+    }
+};
+const StepTable kStep;
+
+// The mixer isn't a plain sum: each group of channels pulls its output up less the louder it is.
+struct MixTables {
+    float pulse[31];
+    float rest[203];  // by 3 x triangle + 2 x noise + samples
+    MixTables() {
+        pulse[0] = rest[0] = 0;
+        for (int i = 1; i < 31; ++i) pulse[i] = float(95.88 / (8128.0 / i + 100.0));
+        for (int i = 1; i < 203; ++i) rest[i] = float(163.67 / (24329.0 / i + 100.0));
+    }
+};
+const MixTables kMix;
+
+} // namespace
+
+void Apu::Envelope::clock() {
+    if (start) {
+        start = 0;
+        decay = 15;
+        divider = volume;
+    } else if (divider) {
+        --divider;
+    } else {
+        divider = volume;
+        if (decay) --decay;
+        else if (loop) decay = 15;
+    }
+}
+
+int Apu::Pulse::target() const {
+    const int change = period >> sweep_shift;
+    if (!sweep_down) return period + change;
+    return std::max(0, period - change - (second ? 0 : 1));
+}
+
+void Apu::Pulse::clock_sweep() {
+    if (sweep_divider == 0 && sweep_on && sweep_shift && period >= 8 && target() <= 0x7ff) period = std::uint16_t(target());
+    if (sweep_divider == 0 || sweep_reload) {
+        sweep_divider = sweep_period;
+        sweep_reload = 0;
+    } else {
+        --sweep_divider;
+    }
+}
+
+int Apu::Pulse::out() const {
+    if (!length || period < 8 || (!sweep_down && target() > 0x7ff)) return 0;
+    return (kDuty[duty] >> (7 - step) & 1) ? env.out() : 0;
+}
+
+void Apu::reset() {
+    pulse_ = {};
+    pulse_[1].second = 1;
+    tri_ = {};
+    noise_ = {};
+    noise_.shift = 1;
+    noise_.period = kNoisePeriods[0];
+    dmc_ = {};
+    dmc_.period = kSamplePeriods[0];
+    dmc_.bits = 8;
+    dmc_.silent = 1;
+    dmc_.start = dmc_.addr = 0xc000;
+    dmc_.size = 1;
+    enabled_ = 0;
+    five_step_ = irq_off_ = frame_irq_ = 0;
+    frame_pos_ = 0;
+    frame_reset_ = 0;
+}
+
+void Apu::write(std::uint16_t addr, std::uint8_t v) {
+    changed_ = 1;
+    switch (addr) {
+    case 0x4000: case 0x4004: {
+        Pulse& p = pulse_[addr >> 2 & 1];
+        p.duty = v >> 6;
+        p.env.loop = v >> 5 & 1;
+        p.env.constant = v >> 4 & 1;
+        p.env.volume = v & 15;
+        break;
+    }
+    case 0x4001: case 0x4005: {
+        Pulse& p = pulse_[addr >> 2 & 1];
+        p.sweep_on = v >> 7;
+        p.sweep_period = v >> 4 & 7;
+        p.sweep_down = v >> 3 & 1;
+        p.sweep_shift = v & 7;
+        p.sweep_reload = 1;
+        break;
+    }
+    case 0x4002: case 0x4006: {
+        Pulse& p = pulse_[addr >> 2 & 1];
+        p.period = std::uint16_t((p.period & 0x700) | v);
+        break;
+    }
+    case 0x4003: case 0x4007: {
+        const int i = addr >> 2 & 1;
+        Pulse& p = pulse_[std::size_t(i)];
+        p.period = std::uint16_t((p.period & 0xff) | (v & 7) << 8);
+        if (enabled_ >> i & 1) p.length = kLengths[v >> 3];
+        p.step = 0;
+        p.env.start = 1;
+        break;
+    }
+    case 0x4008:
+        tri_.control = v >> 7;
+        tri_.linear_load = v & 0x7f;
+        break;
+    case 0x400a:
+        tri_.period = std::uint16_t((tri_.period & 0x700) | v);
+        break;
+    case 0x400b:
+        tri_.period = std::uint16_t((tri_.period & 0xff) | (v & 7) << 8);
+        if (enabled_ & 4) tri_.length = kLengths[v >> 3];
+        tri_.reload = 1;
+        break;
+    case 0x400c:
+        noise_.env.loop = v >> 5 & 1;
+        noise_.env.constant = v >> 4 & 1;
+        noise_.env.volume = v & 15;
+        break;
+    case 0x400e:
+        noise_.short_mode = v >> 7;
+        noise_.period = kNoisePeriods[v & 15];
+        break;
+    case 0x400f:
+        if (enabled_ & 8) noise_.length = kLengths[v >> 3];
+        noise_.env.start = 1;
+        break;
+    case 0x4010:
+        dmc_.irq_on = v >> 7;
+        dmc_.loop = v >> 6 & 1;
+        dmc_.period = kSamplePeriods[v & 15];
+        if (!dmc_.irq_on) dmc_.irq = 0;
+        break;
+    case 0x4011:
+        dmc_.level = v & 0x7f;
+        break;
+    case 0x4012:
+        dmc_.start = std::uint16_t(0xc000 | v << 6);
+        break;
+    case 0x4013:
+        dmc_.size = std::uint16_t(v << 4 | 1);
+        break;
+    case 0x4015:
+        enabled_ = v & 0x1f;
+        if (!(v & 1)) pulse_[0].length = 0;
+        if (!(v & 2)) pulse_[1].length = 0;
+        if (!(v & 4)) tri_.length = 0;
+        if (!(v & 8)) noise_.length = 0;
+        if (!(v & 16)) {
+            dmc_.left = 0;
+        } else if (dmc_.left == 0) {
+            dmc_.addr = dmc_.start;
+            dmc_.left = dmc_.size;
+        }
+        dmc_.irq = 0;
+        break;
+    case 0x4017:
+        five_step_ = v >> 7;
+        irq_off_ = v >> 6 & 1;
+        if (irq_off_) frame_irq_ = 0;
+        frame_reset_ = odd_ ? 4 : 3;
+        break;
+    default:
+        break;
+    }
+}
+
+std::uint8_t Apu::read_status() {
+    const std::uint8_t v = std::uint8_t(lengths_running() | (dmc_.left > 0) << 4 | frame_irq_ << 6 | dmc_.irq << 7);
+    frame_irq_ = 0;
+    return v;
+}
+
+std::uint8_t Apu::lengths_running() const {
+    return std::uint8_t((pulse_[0].length > 0) | (pulse_[1].length > 0) << 1 | (tri_.length > 0) << 2 |
+                        (noise_.length > 0) << 3);
+}
+
+void Apu::give_sample(std::uint8_t v) {
+    if (dmc_.left == 0) return;
+    dmc_.buffer = v;
+    dmc_.full = 1;
+    dmc_.addr = dmc_.addr == 0xffff ? 0x8000 : std::uint16_t(dmc_.addr + 1);
+    if (--dmc_.left == 0) {
+        if (dmc_.loop) {
+            dmc_.addr = dmc_.start;
+            dmc_.left = dmc_.size;
+        } else if (dmc_.irq_on) {
+            dmc_.irq = 1;
+        }
+    }
+}
+
+void Apu::quarter() {
+    changed_ = 1;
+    for (auto& p : pulse_) p.env.clock();
+    noise_.env.clock();
+    if (tri_.reload) tri_.linear = tri_.linear_load;
+    else if (tri_.linear) --tri_.linear;
+    if (!tri_.control) tri_.reload = 0;
+}
+
+void Apu::half() {
+    for (auto& p : pulse_) {
+        if (p.length && !p.env.loop) --p.length;
+        p.clock_sweep();
+    }
+    if (tri_.length && !tri_.control) --tri_.length;
+    if (noise_.length && !noise_.env.loop) --noise_.length;
+}
+
+void Apu::tick() {
+    // The frame counter, in CPU cycles: four steps of about 1/240 s, or five.
+    if (frame_reset_ && --frame_reset_ == 0) {
+        frame_pos_ = 0;
+        if (five_step_) {
+            quarter();
+            half();
+        }
+    } else {
+        ++frame_pos_;
+        switch (frame_pos_) {
+        case 7457: case 22371: quarter(); break;
+        case 14913: quarter(); half(); break;
+        case 29828: if (!five_step_ && !irq_off_) frame_irq_ = 1; break;
+        case 29829:
+            if (!five_step_) {
+                quarter();
+                half();
+                if (!irq_off_) frame_irq_ = 1;
+            }
+            break;
+        case 29830:
+            if (!five_step_) {
+                if (!irq_off_) frame_irq_ = 1;
+                frame_pos_ = 0;
+            }
+            break;
+        case 37281: quarter(); half(); break;
+        case 37282: frame_pos_ = 0; break;
+        default: break;
+        }
+    }
+
+    // The triangle's timer runs at the CPU's rate, the others' at half of it (the noise and
+    // sample tables already count CPU cycles).
+    if (tri_.timer) {
+        --tri_.timer;
+    } else {
+        tri_.timer = tri_.period;
+        // A period under 2 is above hearing; on the console it settles in the middle.
+        if (tri_.length && tri_.linear && tri_.period >= 2) {
+            tri_.step = (tri_.step + 1) & 31;
+            changed_ = 1;
+        }
+    }
+    odd_ ^= 1;
+    if (odd_) {
+        for (auto& p : pulse_) {
+            if (p.timer) {
+                --p.timer;
+            } else {
+                p.timer = p.period;
+                p.step = (p.step + 1) & 7;
+                changed_ = 1;
+            }
+        }
+    }
+    if (noise_.timer) {
+        --noise_.timer;
+    } else {
+        noise_.timer = std::uint16_t(noise_.period - 1);
+        const int bit = (noise_.shift ^ noise_.shift >> (noise_.short_mode ? 6 : 1)) & 1;
+        noise_.shift = std::uint16_t(noise_.shift >> 1 | bit << 14);
+        changed_ = 1;
+    }
+    if (dmc_.timer) {
+        --dmc_.timer;
+    } else {
+        dmc_.timer = std::uint16_t(dmc_.period - 1);
+        if (!dmc_.silent) {
+            if (dmc_.shift & 1) {
+                if (dmc_.level <= 125) dmc_.level = std::uint8_t(dmc_.level + 2);
+            } else if (dmc_.level >= 2) {
+                dmc_.level = std::uint8_t(dmc_.level - 2);
+            }
+            changed_ = 1;
+        }
+        dmc_.shift >>= 1;
+        if (--dmc_.bits == 0) {
+            dmc_.bits = 8;
+            dmc_.silent = !dmc_.full;
+            if (dmc_.full) {
+                dmc_.shift = dmc_.buffer;
+                dmc_.full = 0;
+            }
+        }
+    }
+    mix();
+}
+
+std::array<int, 5> Apu::levels() const {
+    const int t = tri_.step < 16 ? 15 - tri_.step : tri_.step - 16;
+    const int n = noise_.length && !(noise_.shift & 1) ? noise_.env.out() : 0;
+    return {pulse_[0].out(), pulse_[1].out(), t, n, dmc_.level};
+}
+
+// Adds the step from the level before to this one.
+void Apu::step_to(const std::array<int, 5>& l) {
+    const float now = kMix.pulse[l[0] + l[1]] + kMix.rest[3 * l[2] + 2 * l[3] + l[4]];
+    if (now != level_) {
+        const float change = now - level_;
+        const float* step = kStep.t[moment_ * kPhases / kPerSample];
+        for (std::size_t i = 0; i < ahead_.size(); ++i) ahead_[i] += change * step[i];
+        level_ = now;
+    }
+}
+
+void Apu::mix() {
+    if (changed_) {
+        changed_ = 0;
+        step_to(levels());
+    }
+    moment_ += kPerCycle;
+    if (moment_ < kPerSample) return;
+    moment_ -= kPerSample;
+    sum_ += ahead_[0];
+    std::copy(ahead_.begin() + 1, ahead_.end(), ahead_.begin());
+    ahead_.back() = 0;
+    // The console's own output: 90 Hz high-pass, 14 kHz low-pass.
+    constexpr float kHigh = 0.98836f, kLow = 0.64703f;
+    high_out_ = kHigh * (high_out_ + sum_ - high_in_);
+    high_in_ = sum_;
+    low_ += kLow * (high_out_ - low_);
+    out_.push_back(low_);
+}
+
+void Apu::drain(std::vector<float>& out) {
+    out.insert(out.end(), out_.begin(), out_.end());
+    out_.clear();
+}
+
+void Apu::serialize(StateIO& st) {
+    st.mark(state_tag("NAPU"));
+    st.io(pulse_, tri_, noise_, dmc_, enabled_, five_step_, irq_off_, frame_irq_, odd_, frame_pos_, frame_reset_, changed_);
+    st.io(level_, moment_, ahead_, sum_, high_in_, high_out_, low_);
+}
+
+} // namespace offroad::nes

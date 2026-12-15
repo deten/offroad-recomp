@@ -1,10 +1,10 @@
 # Online play
 
-Friends race each other over the internet or a home network, each on their own computer with their own copy of the game files: up to three players on the arcade version, and two on the SNES version, as the original games take.
+Friends race each other over the internet or a home network, each on their own computer with their own copy of the game files: up to three players on the arcade and NES versions, and two on the SNES version.
 
 ## Playing
 
-All players need the same version of the game: the same edition (arcade or SNES), and for the arcade, the same romset revision. They need the same release of this port, too. Each player uses their own romset or SNES dump; nothing from the game files is sent.
+All players need the same version of the game: the same edition (arcade, SNES or NES), and for the arcade, the same romset revision. They need the same release of this port, too. Each player uses their own romset or dump; nothing from the game files is sent.
 
 **To host:** open Options, Online Play, and pick **Host a Game**. The page shows your address on the local network. For friends over the internet, give them your public address and forward UDP port 47800 (or the port you chose) on your router to your computer. Only the host needs this. The game waits for the first player to join, then starts.
 
@@ -12,9 +12,9 @@ All players need the same version of the game: the same edition (arcade or SNES)
 
 From the command line, `--host` (or `--host 47801`) hosts at once, and `--join <address>` joins at once.
 
-When a guest joins, the host's game is sent to them and everyone starts from there, at the same moment of the same game. The host is player 1, the first guest player 2 and the next player 3. Each puts in their own coins and drives their own truck with their usual controls.
+When a guest joins, the host's game is sent to them and everyone starts from there, at the same moment of the same game. The host is player 1, the first guest player 2 and the next player 3. Each puts in their own coins (on the consoles, the number of players is picked at the start) and drives their own truck with their usual controls.
 
-On the arcade version a third player can join at any time, even during a race. The game stops for a moment while everyone gets the host's copy of it, and goes on. While there's a free seat, the host's Online Play page goes on showing the address. The page also lists the players and their pings.
+On the arcade and NES versions a third player can join at any time, even during a race. The game stops for a moment while everyone gets the host's copy of it, and goes on. While there's a free seat, the host's Online Play page goes on showing the address. The page also lists the players and their pings.
 
 Pick **Leave** on the same page to stop. A guest goes back to their own game as it was before joining. If another guest is still there, the race goes on without the one who left: their truck stands still, and someone can take the seat. When a player's connection drops, the others wait up to 6 seconds for it before going on. When the last guest leaves, the host keeps playing alone. When the host leaves, it's over for everyone.
 

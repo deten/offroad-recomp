@@ -53,6 +53,7 @@ add_subdirectory(third_party/rl-achievements/sdk EXCLUDE_FROM_ALL)
 # --- Core library: everything except the window/main loop, so tests can link it
 add_library(offroad_core STATIC
     src/cpu/z80/z80.cpp
+    src/cpu/m6502/m6502.cpp
     src/cpu/w65816/w65816.cpp
     src/cpu/spc700/spc700.cpp
     src/cpu/i186/i186.cpp
@@ -77,6 +78,11 @@ add_library(offroad_core STATIC
     src/audio/mixer.cpp
     src/audio/post.cpp
     src/input/bindings.cpp
+    src/machine/nes/apu.cpp
+    src/machine/nes/cart.cpp
+    src/machine/nes/nes.cpp
+    src/machine/nes/nes_machine.cpp
+    src/machine/nes/ppu.cpp
     src/machine/snes/apu.cpp
     src/machine/snes/cart.cpp
     src/machine/snes/dsp.cpp
@@ -162,7 +168,7 @@ install(FILES packaging/recomplauncher.json THIRD_PARTY_NOTICES.md README.md DES
 # --- Tests -------------------------------------------------------------------------
 if(OFFROAD_BUILD_TESTS)
     enable_testing()
-    add_executable(offroad_tests tests/test_main.cpp)
+    add_executable(offroad_tests tests/test_main.cpp tests/test_nes.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
     target_compile_definitions(offroad_tests PRIVATE OFFROAD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_dependencies(offroad_tests tcc)

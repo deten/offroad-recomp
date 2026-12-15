@@ -90,8 +90,8 @@ public:
     // On those menus: an Up (-1) or Down (+1) tap by a player this frame, repeating while
     // held; 0 otherwise.
     int menu_vertical(int player) const { return menu_vertical_[player]; }
-    // Playing the SNES version: the Up and Down arrows are its D-pad, never gas.
-    void set_snes(bool on) { snes_ = on; }
+    // Playing the SNES or NES version: the Up and Down arrows are its D-pad, never gas.
+    void set_dpad(bool on) { dpad_ = on; }
     // The next controller to press a button takes this seat (-1: cancel). That press does
     // nothing else.
     void claim_seat(int player) { claiming_ = player; }
@@ -124,7 +124,7 @@ private:
     std::vector<PadInfo> pads_;  // index = player (first 3 pads play)
     int claiming_ = -1;
     bool menu_steering_ = false;
-    bool snes_ = false;
+    bool dpad_ = false;
     StepRepeat menu_step_[3];
     StepRepeat menu_vstep_[3];
     int menu_vertical_[3] = {};

@@ -1,0 +1,82 @@
+#pragma once
+// The NES around an AxROM cartridge: the 2A03's bus, its sprite and sample DMA, up to four
+// controllers through the Four Score adapter, the picture processor (ppu.h) and the sound
+// (apu.h). The NES plan is in docs/phase0-research.md §18.
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include "cpu/m6502/m6502.h"
+#include "machine/nes/apu.h"
+#include "machine/nes/cart.h"
+#include "machine/nes/ppu.h"
+
+namespace offroad::nes {
+
+// NTSC timing, in master clocks: 12 to a CPU cycle, 4 to a dot. A frame is 89,341.5 dots,
+// as every other one drops a dot while the picture is on.
+constexpr std::uint32_t kMasterHz = 21477272;
+constexpr std::uint32_t kFrameMasterClocks = 357366;
+
+class Nes {
+public:
+    explicit Nes(Cartridge cart);
+    Nes(const Nes&) = delete;
+    Nes& operator=(const Nes&) = delete;
+
+    void reset();
+    // Runs to the end of the next picture, just before its vertical blank. Games read the
+    // controllers in the blank, so the pads set before this are the ones the picture shows.
+    void run_frame();
+
+    // Controllers 0-3, a bit a button in the order the console reads them: bit 0 is A, then
+    // B, Select, Start, Up, Down, Left, Right.
+    void set_pad(int pad, std::uint8_t buttons) { pads_[std::size_t(pad & 3)] = buttons; }
+
+    const Ppu& ppu() const { return ppu_; }
+    const Apu& apu() const { return apu_; }
+    const m6502::Cpu& cpu() const { return cpu_; }
+    const std::vector<std::uint8_t>& prg() const { return cart_.prg; }
+    const std::array<std::uint8_t, 0x800>& ram() const { return ram_; }
+    void poke_ram(int addr, std::uint8_t v) { ram_[std::size_t(addr & 0x7ff)] = v; }
+    int bank() const { return int(bank_ / 0x8000); }  // the 32 KB of ROM the CPU sees
+    std::uint64_t cycles() const { return cycles_; }
+    std::uint64_t frame() const { return ppu_.frames(); }
+
+    void drain_audio(std::vector<float>& out) { apu_.drain(out); }
+    void serialize(StateIO& st);
+
+    // Research hooks: before each instruction, and on each write below $8000, with the CPU as
+    // it is then.
+    void (*step_hook)(void* ctx, const Nes& nes) = nullptr;
+    void (*write_hook)(void* ctx, std::uint16_t addr, std::uint8_t v, const Nes& nes) = nullptr;
+    void* hook_ctx = nullptr;
+
+private:
+    std::uint8_t read(std::uint16_t a);
+    void write(std::uint16_t a, std::uint8_t v);
+    std::uint8_t peek(std::uint16_t a);  // an access without its time
+    void load_pads();
+    std::uint8_t read_pad(int port);
+    void tick();
+    void lines();  // the interrupt lines, as they are at the end of a cycle
+    void run_dma();
+
+    Cartridge cart_;
+    m6502::Cpu cpu_;
+    m6502::Bus bus_;
+    Ppu ppu_;
+    Apu apu_;
+
+    std::array<std::uint8_t, 0x800> ram_{};
+    std::uint32_t bank_ = 0;
+    std::uint8_t data_ = 0;  // what is left on the data bus
+    std::array<std::uint8_t, 4> pads_{};
+    std::array<std::uint32_t, 2> serial_{};
+    std::uint8_t strobe_ = 0;
+    std::int16_t sprite_page_ = -1;  // a sprite DMA waiting to start
+    std::uint8_t nmi_was_ = 0;
+    std::uint64_t cycles_ = 0;
+};
+
+} // namespace offroad::nes

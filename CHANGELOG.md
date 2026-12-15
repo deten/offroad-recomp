@@ -4,6 +4,11 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- The NES version, a third base game beside the arcade and SNES versions. Add your own dump of *Ivan "Ironman" Stewart's Super Off Road* (USA), `.nes` or a zip holding one, with Add NES Version on the main menu, with `--nes`, or by dropping it onto the window; a dump next to the arcade romset is found by itself. It plays from title to podium with picture and sound, up to three players, save states, rewind, run-ahead and online play for three, and keeps its own saves
+- The main menu offers each of the other versions, and the Version line in the pause menu goes through all three. `--edition nes` starts on the NES version
+- Not on the NES version yet: recompiled code (it runs on the interpreter), rumble, Time Trial, achievements, HD packs, mods, separate music and effects volumes, and the fourth player the cartridge allows
+- The SNES dump next to the romset is now recognised by what's in the file rather than by its name alone
+
 ## [0.6.0] - 2026-12-15
 
 - Online play for three on the arcade version. The third player can join at any time, even in a race: the game stops for a moment while everyone gets the host's copy, then goes on. If a guest leaves or drops out, the others race on and the seat is free again. Only the host needs a forwarded port. Everyone needs this release: it can't connect to earlier ones

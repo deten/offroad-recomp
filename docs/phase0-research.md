@@ -461,6 +461,7 @@ How it works:
 | 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders (done, 8e), optional RetroAchievements (done, 8f) |
 | 9 | Time trials (§16) | Birth years from 2000, a Time Trial mode with best times, a ghost truck, time leaderboards |
 | 10 | Online play for three (§17) | The arcade version's third player online, joining and leaving at any time |
+| 11 | **NES version** as another base (§18): 6502, picture and sound cores, a recompiler front end, its own RAM map | Save states, rewind, run-ahead and online play from the start; RAM-driven features after its map |
 
 ---
 
@@ -662,6 +663,56 @@ The cabinet takes three players; 8b's online play took two. The session (`src/ne
 - The packets changed, so the protocol number is 2 and earlier releases are refused with a message.
 
 How it was checked. The unit tests of 8b run for two and three players, the guests' clocks 0.5% and 1% fast: every frame's controls agree on all sides, a plain run of them reaches the same RAM, and over 99% of frames play on time. Another test has a third join mid-game, a fourth refused, a guest's link cut (the others wait 6 seconds, then go on), the seat taken by someone new, a guest leaving, a guest whose game drifts, and the host leaving. Twenty starts over a link losing 30% of packets connect, half of them with three. Three sessions run over real sockets on 127.0.0.1. `offroad_tests --romset` races three real arcade machines for 2,400 frames, identical to a plain run. In a simulated network with 2% loss, three players keep 99% of frames on time up to 70-80 ms each way between a guest and the host, and 91% at 80-90 ms; two players keep 99% at 130-140 ms. In the app, three copies on one PC played together, the third joining late and leaving first. Not tried: three computers over the real internet, and rumble with a controller in hand.
+
+## 18. Phase 11: the NES version
+
+### 18.1 The cartridge [verified on a dump]
+*Ivan "Ironman" Stewart's Super Off Road* for the NES (Rare, published by Tradewest, 1990) keeps the single-screen overhead view and takes up to four players.
+
+| Field | Value |
+|---|---|
+| SHA-1, without the 16-byte header | `61df677041a4899a8cd6eeeb1f789a2c70adb482` |
+| Board | iNES mapper 7 (AxROM), submapper 2: one 32 KB program bank at a time, one of two single screens, bus conflicts on the bank register |
+| Memory | 128 KB program ROM, 8 KB character RAM, no save RAM |
+| Controllers | Four, through the Four Score adapter |
+| Vectors | NMI `$FFEC`, reset `$FFE4`, IRQ `$FE8E` |
+
+No save RAM, so there's nothing to keep between sessions, as on the console. A dump with the same credits in its program but another hash is taken with a warning; any other game is refused.
+
+### 18.2 Stages
+| Stage | What | State |
+|---|---|---|
+| 11a | Cartridge and 6502 core | done |
+| 11b | Bus, bank switching, sprite DMA, controllers and the Four Score, NMI | done |
+| 11c | Picture (PPU) | done |
+| 11d | Sound (APU) | done |
+| 11e | In the app as a third edition | done, but for the fourth player |
+| 11f | Recompiler front end for the 6502 | |
+| 11g | RAM map: events, rumble, presence, achievements | |
+| 11h | The rest of what the other versions have: Time Trial, HD packs, mods, music and effects volumes, four players | |
+
+### 18.3 How it is built
+- **CPU** (`src/cpu/m6502`). Every bus access of every instruction, the extra reads and double writes included, and the undocumented instructions. Each access is one cycle, and the picture and sound run three dots and one tick for it, so a register written mid-line takes effect where it should.
+- **Picture** (`src/machine/nes/ppu.*`). Dot by dot: background shifters, sprite evaluation with the eight-sprite limit, sprite 0's hit, the skipped dot, the blank flag's race. The console has no RGB palette; the colours are computed from its video signal.
+- **Sound** (`apu.*`). Two pulses, triangle, noise and samples, mixed with the console's non-linear curves. Level changes are added as band-limited steps at 48 kHz, so high notes don't alias.
+- **Machine** (`nes_machine.*`) wraps it in the interface the other versions use, which is why save states, rewind, run-ahead and netplay needed nothing new.
+
+### 18.4 The game
+A is gas and picks in menus, B is nitro, Start begins. After the title comes a choice of one to four players, then names (ending with FINISH), flags and the race. Memory found so far, enough for the hints and the demo check; 11g will do the rest:
+
+| Address | Meaning |
+|---|---|
+| `$072D` | Players in the game, 0 at the title and in the demo's race |
+| `$0555` | `$FF` while the demo goes through the menus |
+| `$0048` | Odd on a track [provisional: seen on Fandango only] |
+| `$0310` + `$47` per truck | Nitros left, 25 at the start |
+
+### 18.5 How it was checked
+- Unit tests, which need no game files: the 151 documented instructions, 300 random cases each, against the 65816 core's emulation mode (which passes the public 65816 tests); every opcode's cycle count; bus traces; interrupt timing; the picture pixel by pixel on made-up tiles; each sound channel's pitch, length, envelope and sweep; and a small made-up cartridge that switches banks, copies sprites and reads four pads.
+- `offroad_tests --nes <dump> [folder]` drives the real game from the title into a race and uses a nitro there, checks that save states replay identically over 20 seconds of racing, and runs three consoles over a bad link for 2,400 frames, identical to a plain run.
+- The demo ran for 24,000 frames with its screens drawn as they should be. A frame takes about 0.9 ms on the development PC.
+- In the app: the main menu, a race, save and load, rewind, two frames of run-ahead, switching versions, and three copies online up to the name screen.
+- Not tried: the sound by ear against a real console, real controllers, other dumps, and the public 6502 test suites.
 
 ## Sources
 - SNES: Wikipedia, "Super Off Road" (https://en.wikipedia.com/wiki/Super_Off-Road); SNES Central (https://snescentral.com/article.php?id=0678); MobyGames, *Super Off Road: The Baja* (https://mobygames.com/game/47253/super-off-road-the-baja)

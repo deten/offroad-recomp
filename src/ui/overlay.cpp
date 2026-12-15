@@ -347,13 +347,15 @@ void Overlay::meter(float x, float y, float w, float level) {
     }
 }
 
-SDL_FRect Overlay::board_back(bool snes) {
+SDL_FRect Overlay::board_back(int look) {
     begin_canvas();
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
-    // The background, over the whole window: night blue (or the SNES's purple) to dusty brown.
-    const SDL_Color top = snes ? SDL_Color{36, 20, 74, 255} : SDL_Color{19, 24, 63, 255};
-    const SDL_Color mid = snes ? SDL_Color{18, 10, 38, 255} : SDL_Color{10, 13, 38, 255};
+    // The background, over the whole window: night blue (the SNES's purple, the NES's red) to
+    // dusty brown.
+    static constexpr SDL_Color kTop[] = {{19, 24, 63, 255}, {36, 20, 74, 255}, {74, 16, 24, 255}};
+    static constexpr SDL_Color kMid[] = {{10, 13, 38, 255}, {18, 10, 38, 255}, {34, 9, 16, 255}};
+    const SDL_Color top = kTop[std::clamp(look, 0, 2)], mid = kMid[std::clamp(look, 0, 2)];
     const SDL_Color low{42, 22, 12, 255};
     const float l = -cv_.x / cv_.s, r = (float(ow) - cv_.x) / cv_.s, t = -cv_.y / cv_.s, b = (float(oh) - cv_.y) / cv_.s;
     quad({{l, t}, {r, t}, {r, 360}, {l, 360}}, top, mid);

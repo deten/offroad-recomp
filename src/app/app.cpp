@@ -14,6 +14,7 @@
 
 #include "core/paths.h"
 #include "machine/leland/offroad_machine.h"
+#include "machine/nes/nes_machine.h"
 #include "machine/snes/snes_machine.h"
 
 namespace offroad {
@@ -66,6 +67,20 @@ constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 } // namespace
 
 App::App() = default;
+
+namespace {
+// Whether a file holds a console version of the game, going by its contents.
+bool is_snes_dump(const std::filesystem::path& p) {
+    snes::Cartridge cart;
+    std::string err;
+    return snes::load_cart(p, &cart, &err) && cart.id != snes::CartId::Other;
+}
+bool is_nes_dump(const std::filesystem::path& p) {
+    nes::Cartridge cart;
+    std::string err;
+    return nes::load_cart(p, &cart, &err) && cart.id != nes::CartId::Other;
+}
+} // namespace
 
 App::~App() {
     drop_ghost();
@@ -162,15 +177,24 @@ int App::run(int argc, char** argv) {
     if (rom_path) load_romset_from(*rom_path);
 
     // The SNES version: --snes, then the remembered one, then one next to the executable.
-    std::optional<std::filesystem::path> snes_path;
+    std::optional<std::filesystem::path> snes_path, nes_path;
     if (args_.snes && !args_.snes->empty()) snes_path = path_from_utf8(*args_.snes);
     else if (!settings_.snes_file.empty()) snes_path = path_from_utf8(settings_.snes_file);
-    else snes_path = find_snes_nearby();
+    else snes_path = find_dump_nearby({".sfc", ".smc"}, is_snes_dump);
     if (snes_path) load_snes_from(*snes_path);
-    // The arcade version starts unless --edition snes asks for the SNES, or it is all there is.
-    if (args_.edition && *args_.edition == "snes" && snes_) set_edition(Edition::Snes);
-    else if (arcade_) set_edition(Edition::Arcade);
-    else if (snes_) set_edition(Edition::Snes);
+    // The NES version: the same, with --nes.
+    if (args_.nes && !args_.nes->empty()) nes_path = path_from_utf8(*args_.nes);
+    else if (!settings_.nes_file.empty()) nes_path = path_from_utf8(settings_.nes_file);
+    else nes_path = find_dump_nearby({".nes"}, is_nes_dump);
+    if (nes_path) load_nes_from(*nes_path);
+    // The arcade version starts unless --edition asks for another, or it isn't there.
+    Edition first = Edition::Arcade;
+    if (args_.edition) first = *args_.edition == "snes" ? Edition::Snes : *args_.edition == "nes" ? Edition::Nes : first;
+    for (const Edition e : {first, Edition::Arcade, Edition::Snes, Edition::Nes})
+        if (edition_machine(e)) {
+            set_edition(e);
+            break;
+        }
     // --host / --join: straight into online play.
     if (args_.join) {
         settings_.net_address = *args_.join;
@@ -275,7 +299,8 @@ void App::pump_audio() {
                 audio_buf_[i] = audio_buf_[i + 1] = 0.5f * (audio_buf_[i] + audio_buf_[i + 1]);
         stereo_buf_.swap(audio_buf_);
     } else {
-        post_.configure(settings_.sound == SoundCharacter::Cabinet, settings_.stereo_wide, Machine::kAudioRate);
+        // The cabinet character is the arcade's: the NES plays clean, through the same Stereo setting.
+        post_.configure(settings_.sound == SoundCharacter::Cabinet && !console_playing(), settings_.stereo_wide, Machine::kAudioRate);
         post_.process(audio_buf_.data(), audio_buf_.size(), stereo_buf_);
     }
 
@@ -371,6 +396,27 @@ bool App::load_snes_from(const std::filesystem::path& p) {
     return true;
 }
 
+bool App::load_nes_from(const std::filesystem::path& p) {
+    nes::Cartridge cart;
+    std::string err;
+    const bool read = nes::load_cart(p, &cart, &err);
+    if (!read || cart.id == nes::CartId::Other) {
+        nes_error_ = read ? "a NES game, but not Super Off Road" : err;
+        SDL_Log("NES: %s: %s", path_to_utf8(p).c_str(), nes_error_.c_str());
+        return false;
+    }
+    SDL_Log("NES: %s (%s%s)", (cart.name.empty() ? cart.source : cart.name).c_str(), cart.sha1.c_str(),
+            cart.id == nes::CartId::Known ? "" : ", not a known dump: it may not play as tested");
+    nes_error_.clear();
+    const bool playing = nes_playing();
+    if (playing) machine_ = nullptr;
+    nes_ = std::make_unique<nes::NesMachine>(std::move(cart));
+    settings_.nes_file = path_to_utf8(std::filesystem::absolute(p));
+    save();
+    if (playing || !machine_) set_edition(Edition::Nes);
+    return true;
+}
+
 void App::drop_snes_runtime() {
     if (snes_) snes_->set_runtime(nullptr);
     snes_runtime_.reset();
@@ -380,11 +426,8 @@ void App::drop_snes_runtime() {
 void App::open_file(const std::filesystem::path& p) {
     std::string ext = p.extension().string();
     for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-    // A SNES dump, bare or zipped (an arcade romset holds no .sfc), else the arcade romset.
-    snes::Cartridge probe;
-    std::string err;
-    const bool is_snes = ext == ".sfc" || ext == ".smc" || (ext == ".zip" && snes::load_cart(p, &probe, &err));
-    if (is_snes) {
+    // A console's dump, bare or zipped (an arcade romset holds none), else the arcade romset.
+    if (ext == ".sfc" || ext == ".smc" || (ext == ".zip" && is_snes_dump(p))) {
         if (load_snes_from(p)) {
             set_edition(Edition::Snes);
             show_toast("SNES version added");
@@ -393,15 +436,35 @@ void App::open_file(const std::filesystem::path& p) {
         }
         return;
     }
+    if (ext == ".nes" || (ext == ".zip" && is_nes_dump(p))) {
+        if (load_nes_from(p)) {
+            set_edition(Edition::Nes);
+            show_toast("NES version added");
+        } else {
+            show_toast("Not the NES version: " + nes_error_);
+        }
+        return;
+    }
     if (load_romset_from(p)) {
         set_edition(Edition::Arcade);
-        if (snes_) show_toast("Arcade version added");
+        if (snes_ || nes_) show_toast("Arcade version added");
     } else if (machine_) {
         show_toast("Not a romset for this game: see the log for details");
     }
 }
 
 bool App::snes_playing() const { return snes_ && machine_ == snes_.get(); }
+bool App::nes_playing() const { return nes_ && machine_ == nes_.get(); }
+
+const char* App::edition_name(Edition e) {
+    return e == Edition::Snes ? "SNES" : e == Edition::Nes ? "NES" : "Arcade";
+}
+
+Machine* App::edition_machine(Edition e) const {
+    if (e == Edition::Snes) return snes_.get();
+    if (e == Edition::Nes) return nes_.get();
+    return arcade_.get();
+}
 
 leland::OffroadMachine* App::arcade_playing() const {
     return machine_ && machine_ == arcade_.get() ? offroad_ : nullptr;
@@ -409,6 +472,7 @@ leland::OffroadMachine* App::arcade_playing() const {
 
 bool App::attract_mode() const {
     if (auto* a = arcade_playing()) return a->attract_mode();
+    if (nes_playing()) return nes_->attract_mode();
     return snes_playing() && snes_->attract_mode();
 }
 
@@ -421,19 +485,19 @@ double App::effective_speed() const {
 }
 
 void App::set_edition(Edition e) {
-    Machine* next = e == Edition::Snes ? static_cast<Machine*>(snes_.get()) : arcade_.get();
+    Machine* next = edition_machine(e);
     if (!next) return;
     if (machine_ != next) drop_trial();
     if (machine_ && machine_ != next) machine_->save_nvram(game_dir_);
     const bool changed = machine_ != next;
     edition_ = e;
     machine_ = next;
-    game_dir_ = e == Edition::Snes ? snes_dir() : arcade_dir_;
+    game_dir_ = e == Edition::Snes ? snes_dir() : e == Edition::Nes ? nes_dir() : arcade_dir_;
     std::error_code ec;
     std::filesystem::create_directories(game_dir_, ec);
     clock_.set_rate(machine_->clock_hz(), machine_->frame_ticks());
     clock_.set_speed_percent(effective_speed());
-    input_.set_snes(e == Edition::Snes);
+    input_.set_dpad(e != Edition::Arcade);
     input_.set_menu_steering(false);
     presenter_->submit(machine_->frame());
     if (changed) {
@@ -444,30 +508,47 @@ void App::set_edition(Edition e) {
         audio_buf_.clear();
         if (audio_) SDL_ClearAudioStream(audio_);
         resync_watchers();
-        SDL_Log("Playing the %s version", e == Edition::Snes ? "SNES" : "arcade");
-        if (e == Edition::Snes ? snes_mods_hash_ : arcade_mods_hash_) ach_.casual("mods");
+        SDL_Log("Playing the %s version", e == Edition::Arcade ? "arcade" : edition_name(e));
+        if (edition_mods() != 0) ach_.casual("mods");
         // Each version's code is compiled when it is first played.
-        if (e == Edition::Snes ? !snes_runtime_ : !runtime_[0]) start_recompile();
+        if (e == Edition::Snes ? !snes_runtime_ : e == Edition::Arcade && !runtime_[0]) start_recompile();
     }
 }
 
-void App::toggle_edition() {
+void App::switch_edition(Edition e) {
     if (online()) { show_toast("Leave online play to switch versions"); return; }
-    const Edition other = edition_ == Edition::Arcade ? Edition::Snes : Edition::Arcade;
-    const bool have = other == Edition::Snes ? snes_ != nullptr : arcade_ != nullptr;
-    if (have) {
-        set_edition(other);
-        show_toast(other == Edition::Snes ? "SNES version" : "Arcade version");
-        return;
+    if (e == edition_ || !edition_machine(e)) return;
+    set_edition(e);
+    show_toast(std::string(edition_name(e)) + " version");
+}
+
+void App::next_edition(int dir) {
+    const int n = int(std::size(kEditions));
+    for (int k = 1; k < n; ++k) {
+        const Edition e = kEditions[(int(edition_) + (dir < 0 ? n - k : k)) % n];
+        if (edition_machine(e)) { switch_edition(e); return; }
     }
-    show_toast(other == Edition::Snes ? "Choose your Super Off Road (USA) SNES dump (.sfc, .smc or .zip)"
-                                      : "Choose your arcade romset (offroad.zip)");
+    add_edition();
+}
+
+void App::add_edition() {
+    if (online()) { show_toast("Leave online play to add a version"); return; }
+    show_toast("Choose the " + missing_editions() + " version's file: " +
+               (arcade_ ? "a Super Off Road (USA) cartridge dump" : "offroad.zip, or a cartridge dump"));
     open_romset_dialog();
 }
 
+std::string App::missing_editions() const {
+    std::string out;
+    for (const Edition e : kEditions)
+        if (!edition_machine(e)) out += (out.empty() ? "" : " or ") + std::string(edition_name(e));
+    return out;
+}
+
 std::string App::edition_label() const {
-    if (edition_ == Edition::Arcade) return snes_ ? "Arcade" : "Arcade - add SNES version to use";
-    return arcade_ ? "SNES" : "SNES - add Arcade version to use";
+    for (const Edition e : kEditions)
+        if (e != edition_ && edition_machine(e)) return edition_name(edition_);
+    return std::string(edition_name(edition_)) + " - add another to switch";
 }
 
 // --- recompiled code ---------------------------------------------------------------------
@@ -506,7 +587,7 @@ void write_text(const std::filesystem::path& file, const std::string& text) {
 
 void App::start_recompile() {
     if (!settings_.recompile || recomp_thread_.joinable()) return;
-    if (!snes_playing() && !offroad_) return;
+    if (nes_playing() || (!snes_playing() && !offroad_)) return;  // the NES's code runs on the interpreter
     if (!compiler_tried_) {
         compiler_tried_ = true;
         if (!compiler_.load()) SDL_Log("Recompiled code unavailable, using the interpreter: %s", compiler_.error().c_str());
@@ -619,10 +700,11 @@ void App::open_romset_dialog() {
         dialog_open_ = true;
     }
     static const SDL_DialogFileFilter filters[] = {
-        {"Arcade romset (offroad.zip) or SNES dump", "zip;sfc;smc"},
+        {"Arcade romset (offroad.zip), SNES or NES dump", "zip;sfc;smc;nes"},
         {"Arcade romset (offroad.zip)", "zip"},
-        {"SNES dump (Super Off Road (USA))", "sfc;smc;zip"}};
-    SDL_ShowOpenFileDialog(on_dialog, this, window_, filters, 3, nullptr, false);
+        {"SNES dump (Super Off Road (USA))", "sfc;smc;zip"},
+        {"NES dump (Super Off Road (USA))", "nes;zip"}};
+    SDL_ShowOpenFileDialog(on_dialog, this, window_, filters, int(std::size(filters)), nullptr, false);
 }
 
 void App::save() {
@@ -721,8 +803,8 @@ void App::handle(Action a) {
 namespace {
 const char* on_off(bool b) { return b ? "On" : "Off"; }
 
-// The keyboard's gas keys on the SNES: the binding without the Up and Down arrows, which
-// are the SNES's D-pad there ("Up,Z" -> "Z").
+// The keyboard's gas keys on the consoles: the binding without the Up and Down arrows, which
+// are the D-pad there ("Up,Z" -> "Z").
 std::string snes_gas_keys(const Settings& st) {
     const std::string& all = st.keys[std::size_t(Bind::Gas)];
     std::string out;
@@ -876,7 +958,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             }
         }
         v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
-        const std::string game_rate = snes_playing() ? "Game Rate (60 Hz)" : "Game Rate (66 Hz)";
+        const std::string game_rate = console_playing() ? "Game Rate (60 Hz)" : "Game Rate (66 Hz)";
         const std::string limits[] = {"Screen Rate", game_rate, "Off"};
         v.push_back({Item::FrameLimit, {"Frame Limit", limits[int(settings_.frame_limit)], true}});
         v.push_back({Item::Fullscreen, {"Fullscreen", on_off((SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0), true}});
@@ -891,7 +973,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         }
         // The cabinet character is the arcade speaker's; the SNES has its own stereo.
         if (!snes_playing()) {
-            v.push_back({Item::SoundChar, {"Sound", settings_.sound == SoundCharacter::Cabinet ? "Cabinet" : "Clean", true}});
+            if (!nes_playing()) v.push_back({Item::SoundChar, {"Sound", settings_.sound == SoundCharacter::Cabinet ? "Cabinet" : "Clean", true}});
             v.push_back({Item::Stereo, {"Stereo", settings_.stereo_wide ? "Wide" : "Mono", true}});
         } else {
             v.push_back({Item::Stereo, {"Stereo", settings_.stereo_wide ? "Stereo" : "Mono", true}});
@@ -903,9 +985,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::AudioOut, {"Output", out, true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Controls) {
-        // The SNES steers with the D-pad (or the stick, as one): gyro, trackpad and
+        // The consoles steer with the D-pad (or the stick, as one): gyro, trackpad and
         // sensitivity are the arcade's dial.
-        if (!snes_playing()) {
+        if (!console_playing()) {
             static const char* steer[] = {"Stick", "Gyro", "Trackpad"};
             v.push_back({Item::Steering, {"Steering", steer[int(settings_.steer_mode) % 3], true}});
             v.push_back({Item::SteerSens, {"Steering Sensitivity", std::to_string(settings_.steer_sensitivity) + "%", true}});
@@ -943,16 +1025,16 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Gameplay) {
         const double sp = settings_.speed_percent;
-        const char* speed = sp == 100.0 ? (snes_playing() ? "Normal" : "Arcade") : (sp > 60.0 && sp < 100.0) ? "60 Hz Lock" : "Half";
+        const char* speed = sp == 100.0 ? (console_playing() ? "Normal" : "Arcade") : (sp > 60.0 && sp < 100.0) ? "60 Hz Lock" : "Half";
         v.push_back({Item::Speed, {"Game Speed", speed, true}});
         v.push_back({Item::Rewind, {"Rewind (hold R / left trigger)", on_off(settings_.rewind), true}});
         static const char* ahead[] = {"Off", "1 Frame", "2 Frames"};
         v.push_back({Item::RunAhead, {"Run-Ahead", ahead[std::clamp(settings_.run_ahead, 0, 2)], true}});
         v.push_back({Item::PauseUnfocused, {"Pause in Background", on_off(settings_.pause_unfocused), true}});
         v.push_back({Item::Hints, {"Control Hints", on_off(settings_.control_hints), true}});
-        if (!snes_playing() && report_ && report_->available.size() > 1)
+        if (!console_playing() && report_ && report_->available.size() > 1)
             v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
-        v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
+        if (!nes_playing()) v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Ra) {
         auto info = [&](const std::string& text) {
@@ -1076,10 +1158,11 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::Info, l});
         };
         auto keys = [&](Bind k) { return keys_label(settings_.keys[std::size_t(k)]); };
-        if (snes_playing()) {
+        if (console_playing()) {
             const std::string gas_keys = snes_gas_keys(settings_);
+            const char* start = nes_playing() ? "Start" : "Start, and join on the driver screen";
             if (b.keyboard) {
-                info("Start, and join on the driver screen", keys(Bind::Coin));
+                info(start, keys(Bind::Coin));
                 info("Steer", keys(Bind::Left) + " / " + keys(Bind::Right));
                 info("Move in menus", "Arrow keys");
                 info("Gas, and pick in menus", keys_label(gas_keys));
@@ -1088,7 +1171,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 info("Original / Enhanced view", "F1");
                 info("Menu", "Esc");
             } else {
-                info("Start, and join on the driver screen", b.coin);
+                info(start, b.coin);
                 info("Steer, and move in menus", "D-pad or left stick");
                 info("Gas, and pick in menus", b.gas);
                 info("Nitro (also picks)", b.nitro);
@@ -1231,7 +1314,7 @@ void App::menu_activate(int dir) {
         case Item::Exit: if (dir == 0) running_ = false; return;
         case Item::Edition: {
             const Edition before = edition_;
-            toggle_edition();
+            next_edition(dir);
             if (edition_ != before) close_menu();  // straight into the other version
             return;
         }
@@ -1576,6 +1659,10 @@ void App::watch_game() {
     ach_.ra_hold(!snes_playing() || snes_mods_hash_ != 0);
     ach_.frame();
     show_ra_notices();
+    if (nes_playing()) {  // its RAM isn't mapped yet: no events
+        ach_.presence("Playing the NES version");
+        return;
+    }
     if (snes_playing()) {
         if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
         events_.clear();
@@ -1703,9 +1790,9 @@ void App::toggle_mod(int index) {
 
 // What both sides must be playing: the version and, for the arcade, the romset revision.
 std::uint32_t App::net_game_id() const {
-    std::string what = snes_playing() ? "snes" : std::string("arcade:") + game_set(romset_.version).id;
+    std::string what = snes_playing() ? "snes" : nes_playing() ? "nes" : std::string("arcade:") + game_set(romset_.version).id;
     // Both must play the same mods, too.
-    what += ":" + std::to_string(snes_playing() ? snes_mods_hash_ : arcade_mods_hash_);
+    what += ":" + std::to_string(edition_mods());
     std::uint32_t h = 2166136261u;
     for (const char c : what) h = (h ^ std::uint8_t(c)) * 16777619u;
     return h;
@@ -2225,8 +2312,13 @@ bool App::board() const {
 
 std::vector<App::Launch> App::launch_ids() const {
     std::vector<Launch> v{Launch::Play};
-    v.push_back(Launch::TimeTrial);
-    for (Launch l : {Launch::Online, Launch::HowTo, Launch::Options, Launch::Mods, Launch::Switch, Launch::Exit}) v.push_back(l);
+    if (edition_ != Edition::Nes) v.push_back(Launch::TimeTrial);  // it needs the NES's RAM worked out
+    for (Launch l : {Launch::Online, Launch::HowTo, Launch::Options, Launch::Mods}) v.push_back(l);
+    static constexpr Launch kTo[] = {Launch::ToArcade, Launch::ToSnes, Launch::ToNes};
+    for (const Edition e : kEditions)
+        if (e != edition_ && edition_machine(e)) v.push_back(kTo[int(e)]);
+    if (!missing_editions().empty()) v.push_back(Launch::AddVersion);
+    v.push_back(Launch::Exit);
     return v;
 }
 
@@ -2234,7 +2326,7 @@ void App::launch_press(int i) {
     const auto ids = launch_ids();
     if (i < 0 || i >= int(ids.size())) return;
     switch (ids[std::size_t(i)]) {
-        case Launch::Play:  // a coin for player 1, as the coin button gives (the SNES takes it as Start)
+        case Launch::Play:  // a coin for player 1, as the coin button gives (the consoles take it as Start)
             play_frames_ = 1980;
             SDL_Log("Play chosen on the launch screen");
             break;
@@ -2269,28 +2361,30 @@ void App::launch_press(int i) {
             menu_sel_ = -1;
             menu_move(1);
             break;
-        case Launch::Switch:
-            toggle_edition();
+        case Launch::ToArcade: case Launch::ToSnes: case Launch::ToNes:
+            switch_edition(ids[std::size_t(i)] == Launch::ToArcade ? Edition::Arcade
+                           : ids[std::size_t(i)] == Launch::ToSnes ? Edition::Snes : Edition::Nes);
             title_hover_ = 0;  // Play, in the other version too
             break;
+        case Launch::AddVersion: add_edition(); break;
         case Launch::Exit: running_ = false; break;
     }
 }
 
 // The main menu's lines, with a sentence of help each.
 std::vector<MenuLine> App::launch_lines() const {
-    const bool snes = edition_ == Edition::Snes;
     auto line = [](const char* icon, std::string label, std::string help) {
         MenuLine l{std::move(label)};
         l.icon = icon;
         l.help = std::move(help);
         return l;
     };
-    const bool other = snes ? arcade_ != nullptr : snes_ != nullptr;
     std::vector<MenuLine> v;
     for (const Launch id : launch_ids()) switch (id) {
         case Launch::Play:
-            v.push_back(line(">", "Play", snes ? "Start the 1990 home version: one or two players" : "Insert a coin and race: up to three players"));
+            v.push_back(line(">", "Play", edition_ == Edition::Snes  ? "Start the Super NES version: one or two players"
+                                          : edition_ == Edition::Nes ? "Start the 1990 NES version: up to three players"
+                                                                     : "Insert a coin and race: up to three players"));
             break;
         case Launch::TimeTrial:
             v.push_back(line("%", "Time Trial", "Race alone against the clock in a stock truck, on the track you choose"));
@@ -2299,10 +2393,19 @@ std::vector<MenuLine> App::launch_lines() const {
         case Launch::HowTo: v.push_back(line("?", "How to Play", "The controls for this version, on the keyboard and a controller")); break;
         case Launch::Options: v.push_back(line("=", "Options", "Display, sound, controls, players and gameplay")); break;
         case Launch::Mods: v.push_back(line("+", "Mods", "Switch mods on and off, or add new ones")); break;
-        case Launch::Switch:
-            v.push_back(line("~", other ? (snes ? "Switch to Arcade" : "Switch to SNES") : (snes ? "Add Arcade Version" : "Add SNES Version"),
-                             other ? (snes ? "The 1989 arcade game: same settings, same controls" : "The 1990 home version: same settings, same controls")
-                                   : (snes ? "Choose your arcade romset (offroad.zip) to add it" : "Choose your Super Off Road (USA) dump to add it")));
+        case Launch::ToArcade:
+            v.push_back(line("~", "Switch to Arcade", "The 1989 arcade game: same settings, same controls"));
+            break;
+        case Launch::ToSnes:
+            v.push_back(line("~", "Switch to SNES", "The Super NES version: same settings, same controls"));
+            break;
+        case Launch::ToNes:
+            v.push_back(line("~", "Switch to NES", "The 1990 NES version: same settings, same controls"));
+            break;
+        case Launch::AddVersion:
+            v.push_back(line("~", "Add " + missing_editions() + " Version",
+                             std::string("Choose ") + (arcade_ ? "your Super Off Road (USA) cartridge dump" : "offroad.zip or a cartridge dump") +
+                                 " to add it"));
             break;
         case Launch::Exit: v.push_back(line("x", "Exit", "Close Super Off Road")); break;
     }
@@ -2618,7 +2721,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::Hints: return "The bar of controls along the edge of the screen";
         case Item::GameVersion: return "Which version of the arcade game; it restarts";
         case Item::Recompile: return "Run the recompiled game code";
-        case Item::Edition: return "The arcade game or the SNES version";
+        case Item::Edition: return "The arcade game, the SNES version or the NES version";
         case Item::RaEnable: return "Earn achievements on the SNES version";
         case Item::RaUser: case Item::RaPassword: return "Your RetroAchievements account";
         case Item::RaSignIn: return "Sign in to RetroAchievements";
@@ -2678,8 +2781,8 @@ float App::item_level(Item it) const {
 
 BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) const {
     BoardView v;
-    v.snes = edition_ == Edition::Snes;
-    v.version = v.snes ? "SNES" : "ARCADE";
+    v.look = int(edition_);
+    v.version = edition_ == Edition::Arcade ? "ARCADE" : edition_name(edition_);
     const auto b = input_.button_names();
     if (page_ == Page::Closed) {
         v.lines = launch_lines();
@@ -2704,7 +2807,8 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
         v.selected = menu_sel_;
         if (page_ == Page::HowTo) {
             v.help = snes_playing() ? "Start at the title, Select to join; pick letters for your name, then EXIT"
-                                    : "Insert a coin to join; pick your initials, birthdate and country";
+                     : nes_playing() ? "Start at the title and choose the players; pick letters for your name, then FINISH"
+                                     : "Insert a coin to join; pick your initials, birthdate and country";
             for (auto& l : v.lines)
                 if (!l.info) l.help = v.help;
         }
@@ -2721,8 +2825,8 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
     if (adjust) v.legend.push_back({b.keyboard ? "Left/Right" : "Left/Right", "Change"});
     v.legend.push_back({b.confirm, "Select"});
     if (page_ != Page::Closed) v.legend.push_back({b.back, "Back"});
-    else v.legend.push_back({b.coin, v.snes ? "Start" : "Coin"});
-    v.corner = std::string("v") + OFFROAD_VERSION + "  " + (v.snes ? "Super Off Road (USA)" : game_set(romset_.version).title);
+    else v.legend.push_back({b.coin, console_playing() ? "Start" : "Coin"});
+    v.corner = std::string("v") + OFFROAD_VERSION + "  " + (edition_ != Edition::Arcade ? "Super Off Road (USA)" : game_set(romset_.version).title);
     return v;
 }
 
@@ -2733,10 +2837,17 @@ std::string App::control_hint() const {
     const std::string nitro = b.nitro;
     // The launch screen: Up/Down and Confirm in its menu, or the coin button straight away.
     if (attract_mode() && net_)  // online: no launch menu, the coin button starts
-        return b.coin + (snes_playing() ? "  Start and join   " : "  Insert coin   ") + b.menu + "  Menu";
+        return b.coin + (snes_playing() ? "  Start and join   " : nes_playing() ? "  Start   " : "  Insert coin   ") + b.menu + "  Menu";
     if (attract_mode())
         return b.confirm + "  Select   " + (b.keyboard ? "Up/Down" : "D-pad") + "  Move   " + b.coin +
-               (snes_playing() ? "  Start" : "  Insert coin") + (b.keyboard ? "   F1  Original view" : "");
+               (console_playing() ? "  Start" : "  Insert coin") + (b.keyboard ? "   F1  Original view" : "");
+    if (nes_playing()) {
+        const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;
+        if (!nes_->racing())
+            return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas + "  Pick   Name: pick FINISH   Shop: Next Race   " +
+                   b.menu + "  Menu";
+        return steer + "  Steer   " + gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " + b.menu + "  Menu";
+    }
     if (snes_playing()) {
         const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
         if (!snes_watcher_.view().racing)  // the driver names, the shop, the results
@@ -2995,8 +3106,9 @@ void App::tick() {
         machine_->save_nvram(game_dir_);
         nvram_saved_ns_ = now;
         // Code found while playing: keep it, and compile it in the background.
-        const bool found = snes_playing() ? snes_runtime_ && snes_runtime_->has_new_entries()
-                                          : runtime_[0] && (runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries());
+        const bool found = nes_playing()    ? false
+                           : snes_playing() ? snes_runtime_ && snes_runtime_->has_new_entries()
+                                            : runtime_[0] && (runtime_[0]->has_new_entries() || runtime_[1]->has_new_entries());
         if (found) {
             save_codemap();
             start_recompile();
@@ -3025,7 +3137,7 @@ void App::tick() {
 void App::pace_frame(Uint64 frame_start) {
     Uint64 period = 2'000'000;  // 500 fps
     if (settings_.frame_limit == FrameLimit::Game) {
-        // The game's frame rate at the current game speed (65.96 Hz for the arcade, 60.10 for the SNES).
+        // The game's frame rate at the current game speed (65.96 Hz for the arcade, 60.10 for the consoles).
         const double hz = machine_ ? machine_->frame_rate_hz() : timing::kFrameRateHz;
         period = Uint64(1e9 / (hz * std::max(10.0, effective_speed()) / 100.0));
     } else if (settings_.frame_limit == FrameLimit::Screen) {
@@ -3063,7 +3175,7 @@ void App::render() {
         active.hd_tiles = !settings_.original_view && !hd_loaded_.empty();
         active.shader = !settings_.original_view && !shader_loaded_.empty();
         if (on_board) {
-            const SDL_FRect tv = overlay_->board_back(edition_ == Edition::Snes);
+            const SDL_FRect tv = overlay_->board_back(int(edition_));
             presenter_->draw(active, clock_.fraction(), &tv);
         } else {
             presenter_->draw(active, clock_.fraction());
@@ -3080,7 +3192,7 @@ void App::render() {
             s.active = &active;
             s.steer = settings_.steer_mode;
             s.machine = machine_->name();
-            s.cpu = snes_playing() ? snes_recomp_status_.c_str() : recomp_status_.c_str();
+            s.cpu = nes_playing() ? "interpreter" : snes_playing() ? snes_recomp_status_.c_str() : recomp_status_.c_str();
             s.game = ach_.presence_text().c_str();
             overlay_->hud(s);
         }
@@ -3100,9 +3212,11 @@ void App::render() {
         }
         lines.push_back("");
         lines.push_back("This needs your own copy of the arcade romset: MAME 'offroad' (rev 4), as offroad.zip,");
-        lines.push_back("or of the SNES version: a Super Off Road (USA) cartridge dump (.sfc, .smc or a zip of one).");
+        lines.push_back("or of the SNES or NES version: a Super Off Road (USA) cartridge dump (.sfc, .smc, .nes or a");
+        lines.push_back("zip of one).");
         if (!snes_error_.empty()) lines.push_back("SNES file: " + snes_error_);
-        lines.push_back("Drop either onto this window, or press Enter / A to choose it.");
+        if (!nes_error_.empty()) lines.push_back("NES file: " + nes_error_);
+        lines.push_back("Drop one onto this window, or press Enter / A to choose it.");
         overlay_->message_screen("Offroad Recomp: romset needed", lines);
     }
 
@@ -3113,7 +3227,8 @@ void App::render() {
     float hint_h = 0;
     if (page_ == Page::Closed && !show_pads_ && settings_.control_hints && !on_board && !(launch_screen() && launch_resting_)) {
         const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
-        const bool racing = snes_playing() ? snes_watcher_.view().racing
+        const bool racing = nes_playing()    ? nes_->racing()
+                            : snes_playing() ? snes_watcher_.view().racing
                                            : arcade_playing() && !offroad_->attract_mode() &&
                                                  romset_.version == GameVersion::Rev4 && watcher_.view().racing;
         // In a race the hints show for its first 12 seconds, then fade.
@@ -3147,6 +3262,9 @@ void App::render() {
             hint = snes_playing()
                        ? "Start at the title, Select to join   Pick letters for your name, then EXIT   "
                          "Buy upgrades in the shop, then race   " + b.back + " back"
+                   : nes_playing()
+                       ? "Start at the title, then choose the players   Pick letters for your name, then FINISH   "
+                         "Buy upgrades in the shop, then Next Race   " + b.back + " back"
                        : "Insert a coin to join   Pick your initials, birthdate and country (SKIP skips)   "
                          "Buy upgrades in the Speed Shop, then race   " + b.back + " back";
         if (page_ == Page::Keys || page_ == Page::Buttons)
@@ -3161,11 +3279,11 @@ void App::render() {
         title_rects_.clear();
     }
     if (trial_ == TrialStage::Loading) {  // the board, with the TV dark until the start line
-        overlay_->board_back(false);
+        overlay_->board_back(0);
         BoardView v;
         v.crumb = "Time Trial";
-        v.snes = edition_ == Edition::Snes;
-        v.version = v.snes ? "SNES" : "ARCADE";
+        v.look = int(edition_);
+        v.version = edition_ == Edition::Arcade ? "ARCADE" : edition_name(edition_);
         MenuLine note{"Taking a stock truck to the start line of " + trial_track_name(trial_track()) + "..."};
         note.info = true;
         v.lines.push_back(note);
