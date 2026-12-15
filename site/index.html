@@ -47,9 +47,9 @@
 <p class="lede">A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.</p>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
 <p class="what">Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. It plays at the arcade&#x27;s exact 65.96 Hz on any display, one button flips between the original picture and an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.</p>
-<p class="headline">Status: <strong>Phase 11 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.6.0">v0.6.0</a></p>
+<p class="headline">Status: <strong>Phase 11 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.7.0">v0.7.0</a></p>
 <p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of the arcade romset.</p>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.6.0">Download v0.6.0</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.7.0">Download v0.7.0</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
 </section>
 <section id="screens" class="sec" aria-labelledby="h-screens">
 <h2 id="h-screens">Screens</h2>
@@ -134,7 +134,7 @@
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.6.0">v0.6.0</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.7.0">v0.7.0</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
@@ -167,10 +167,10 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
-<li><span class="ver">Unreleased</span><span>The NES version, a third base game beside the arcade and SNES versions. Add your own dump of *Ivan &quot;Ironman&quot; Stewart&#x27;s Super Off Road* (USA), <code>.nes</code> or a zip holding one, as an optional file in RecompLauncher, with Add NES Version on the main menu, with <code>--nes</code>, or by dropping it onto the window; a dump next to the arcade romset is found by itself. It plays from title to podium with picture and sound, up to three players, save states, rewind, run-ahead and online play for three, and keeps its own saves</span></li>
-<li><span class="ver">Unreleased</span><span>The main menu offers each of the other versions, and the Version line in the pause menu goes through all three. <code>--edition nes</code> starts on the NES version</span></li>
-<li><span class="ver">Unreleased</span><span>Not on the NES version yet: recompiled code (it runs on the interpreter), rumble, Time Trial, achievements, HD packs, mods, separate music and effects volumes, and the fourth player the cartridge allows</span></li>
-<li><span class="ver">Unreleased</span><span>The SNES dump next to the romset is now recognised by what&#x27;s in the file rather than by its name alone</span></li>
+<li><span class="ver">0.7.0</span><span>The NES version, a third base game beside the arcade and SNES versions. Add your own dump of *Ivan &quot;Ironman&quot; Stewart&#x27;s Super Off Road* (USA), <code>.nes</code> or a zip holding one, as an optional file in RecompLauncher, with Add NES Version on the main menu, with <code>--nes</code>, or by dropping it onto the window; a dump next to the arcade romset is found by itself. It plays from title to podium with picture and sound, up to three players, save states, rewind, run-ahead and online play for three, and keeps its own saves</span></li>
+<li><span class="ver">0.7.0</span><span>The main menu offers each of the other versions, and the Version line in the pause menu goes through all three. <code>--edition nes</code> starts on the NES version</span></li>
+<li><span class="ver">0.7.0</span><span>Not on the NES version yet: recompiled code (it runs on the interpreter), rumble, Time Trial, achievements, HD packs, mods, separate music and effects volumes, and the fourth player the cartridge allows. It has been tested with scripted controls; playing it by hand, with controllers and by ear, has not been tried yet</span></li>
+<li><span class="ver">0.7.0</span><span>The SNES dump next to the romset is now recognised by what&#x27;s in the file rather than by its name alone</span></li>
 <li><span class="ver">0.6.0</span><span>Online play for three on the arcade version. The third player can join at any time, even in a race: the game stops for a moment while everyone gets the host&#x27;s copy, then goes on. If a guest leaves or drops out, the others race on and the seat is free again. Only the host needs a forwarded port. Everyone needs this release: it can&#x27;t connect to earlier ones</span></li>
 <li><span class="ver">0.6.0</span><span>Online: the Online Play page lists the players with their pings, and the game says who joined, who left and who it is waiting for</span></li>
 <li><span class="ver">0.6.0</span><span>Online: a guest&#x27;s controller rumbled for player 1&#x27;s truck instead of their own, and any player&#x27;s win counted for everyone&#x27;s achievements. Both now follow your own truck</span></li>
