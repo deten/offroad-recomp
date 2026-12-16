@@ -22,6 +22,7 @@
 #include "machine/machine.h"
 #include "core/best_times.h"
 #include "core/ghost.h"
+#include "core/hd_art.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/nes/nes_ram.h"
 #include "machine/snes/snes_ram.h"
@@ -138,7 +139,7 @@ private:
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); nes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes, HdArt, HdOffer };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
@@ -149,7 +150,8 @@ private:
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
                       ToMods, Mod, OpenModsFolder, AddMods, AddModSource, RescanSources,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds,
-                      TrialTrack, TrialDirection, TrialGhost, TrialStart, ToBestTimes, TrialAgain, TrialNewTrack, TrialQuit, Back };
+                      TrialTrack, TrialDirection, TrialGhost, TrialStart, ToBestTimes, TrialAgain, TrialNewTrack, TrialQuit,
+                      ToHdArt, HdArtGet, HdArtLater, HdArtStop, HdArtUse, HdArtRemove, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -340,6 +342,21 @@ private:
     std::filesystem::path hd_packs_dir() const { return data_dir_ / "hd-packs"; }
     std::vector<std::string> hd_pack_names() const;
     void apply_hd_pack();
+    void unload_hd_pack();
+    // The HD art: offered once before the first arcade game, and again when a new version of
+    // the game has newer art for a player who uses it. Fetched while the game goes on; put in
+    // place and switched on as soon as it's whole. Options has a page for it.
+    HdArtInstaller hd_art_;
+    HdArtState hd_art_state_;                  // as last looked up
+    std::optional<Launch> hd_offer_then_;      // what the main menu was asked for before the offer
+    std::string hd_art_error_;                 // why the last download failed
+    bool hd_remove_sure_ = false;              // Remove was pressed once
+    void look_up_hd_art() { hd_art_state_ = hd_art_state(data_dir_, hd_art_set()); }
+    bool hd_art_fetching() const { return hd_art_.progress().stage == HdArtInstaller::Stage::Working; }
+    bool offer_hd_art(Launch then);
+    void fetch_hd_art();
+    void poll_hd_art();
+    void leave_hd_offer(bool go_on);
     // Slang shaders: the chain (settings_.shader names its preset) and the presets found.
     std::unique_ptr<ShaderChain> shader_;
     std::string shader_loaded_;  // the preset shader_ holds ("" none)

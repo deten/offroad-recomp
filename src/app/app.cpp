@@ -290,9 +290,13 @@ int App::run(int argc, char** argv) {
         net_start(true, *args_.host_port);
     }
 
+    look_up_hd_art();
+    if (settings_.hd_art_fetching) fetch_hd_art();  // the player asked for it, and closed the game before it was done
+
     last_ns_ = stats_start_ns_ = SDL_GetTicksNS();
     while (running_) tick();
 
+    hd_art_.stop();
     save();
     return 0;
 }
@@ -1116,6 +1120,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Exit, {"Exit Game"}});
     } else if (page_ == Page::Options) {
         v.push_back({Item::ToDisplay, {"Display"}});
+        if (arcade_) v.push_back({Item::ToHdArt, {"HD Art"}});
         v.push_back({Item::ToSound, {"Sound"}});
         v.push_back({Item::ToControls, {"Controls"}});
         v.push_back({Item::ToPlayers, {"Players"}});
@@ -1326,6 +1331,53 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         }
         v.push_back({Item::RescanSources, {"Look Again"}});
         v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::HdOffer || page_ == Page::HdArt) {
+        auto info = [&](const std::string& text, const std::string& value = {}) {
+            MenuLine l{text, value};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        };
+        auto mb = [](std::uint64_t n) { return std::to_string(std::max<std::uint64_t>(1, (n + 500'000) / 1'000'000)) + " MB"; };
+        const HdArtState& s = hd_art_state_;
+        const auto p = hd_art_.progress();
+        const bool update = s.installed && !s.current;
+        if (page_ == Page::HdOffer) {
+            if (update) {
+                info("There is newer HD art for this version of the game.");
+                info("It downloads while you play.");
+            } else {
+                info("New art for every track and truck of the arcade version. The game plays the same, and " +
+                     input_.button_symbols().view + " flips to the 1989 picture at any time.");
+                info("It comes from GitHub.");
+            }
+            v.push_back({Item::HdArtGet, {(update ? "Update: " : "Install: ") + mb(s.to_fetch) + " download"}});
+            v.push_back({Item::HdArtLater, {"Not Now"}});
+        } else {
+            if (p.stage == HdArtInstaller::Stage::Working) {
+                const int pct = p.total ? int(p.done * 100 / p.total) : 0;
+                info("Downloading", std::to_string(pct) + "% of " + mb(p.total));
+                info("You can play on. HD switches on by itself when it is done.");
+                v.push_back({Item::HdArtStop, {"Stop"}});
+            } else {
+                if (s.current) info("Installed", mb(s.installed_size));
+                else if (update) info("Newer art is ready", mb(s.to_fetch));
+                else if (s.fetched > 0) info("Partly downloaded", mb(s.to_fetch) + " to go");
+                else info("New art for the arcade version's tracks and trucks.");
+                if (!hd_art_error_.empty()) {
+                    info("The download stopped: " + hd_art_error_ + ".");
+                    if (s.fetched > 0) info("What has downloaded so far is kept.");
+                } else if (!net::http_available()) {
+                    info("Downloading needs libcurl, which this system doesn't have.");
+                }
+                if (!s.current)
+                    v.push_back({Item::HdArtGet, {(!hd_art_error_.empty() ? "Try Again" : s.fetched > 0 ? "Continue" : update ? "Update" : "Install") +
+                                                      (": " + mb(s.to_fetch) + " download"), "", false, net::http_available()}});
+                if (s.installed) v.push_back({Item::HdArtUse, {"HD Art", on_off(settings_.hd_pack == kHdArtFolder), true}});
+                if (s.installed || s.fetched > 0)
+                    v.push_back({Item::HdArtRemove, {hd_remove_sure_ ? "Remove: press again to be sure" : "Remove"}});
+            }
+            v.push_back({Item::Back, {"Back"}});
+        }
     } else if (page_ == Page::Online) {
         auto info = [&](const std::string& text) {
             MenuLine l{text};
@@ -1432,6 +1484,10 @@ void App::menu_move(int dir) {
 
 void App::menu_back() {
     input_.claim_seat(-1);
+    if (page_ == Page::HdOffer) {  // not an answer to Play: back to the main menu
+        leave_hd_offer(false);
+        return;
+    }
     if (launch_page_ != Page::Closed && page_ == launch_page_) {  // opened from the launch menu
         if (editing_address_) {
             editing_address_ = false;
@@ -1471,16 +1527,22 @@ void App::menu_back() {
         page_ = Page::Controls;
     } else if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
                page_ == Page::Gameplay || page_ == Page::Online || page_ == Page::Mods || page_ == Page::Ra ||
-               page_ == Page::HowTo) {
+               page_ == Page::HowTo || page_ == Page::HdArt) {
         // Back on the Options page, with the page just left selected.
         if (editing_address_) {
             editing_address_ = false;
             SDL_StopTextInput(window_);
         }
-        menu_sel_ = page_ == Page::Display ? 0 : page_ == Page::Sound ? 1 : page_ == Page::Controls ? 2
-                  : page_ == Page::Players ? 3 : page_ == Page::Gameplay ? 4 : page_ == Page::Online ? 5
-                  : page_ == Page::Mods ? 6 : page_ == Page::Ra ? 7 : 8;
+        const Item from = page_ == Page::Display ? Item::ToDisplay : page_ == Page::Sound ? Item::ToSound
+                        : page_ == Page::Controls ? Item::ToControls : page_ == Page::Players ? Item::ToPlayers
+                        : page_ == Page::Gameplay ? Item::ToGameplay : page_ == Page::Online ? Item::ToOnline
+                        : page_ == Page::Mods ? Item::ToMods : page_ == Page::Ra ? Item::ToRa
+                        : page_ == Page::HdArt ? Item::ToHdArt : Item::ToHowTo;
         page_ = Page::Options;
+        menu_sel_ = 0;
+        const auto items = menu_items();
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (items[i].first == from) menu_sel_ = int(i);
     } else if (page_ == Page::Options && !options_from_title_) {
         page_ = Page::Pause;
         menu_sel_ = 3;  // back on "Options"
@@ -1494,6 +1556,7 @@ void App::menu_activate(int dir) {
     if (menu_sel_ < 0 || menu_sel_ >= int(items.size())) return;
     const auto& [item, line] = items[std::size_t(menu_sel_)];
     if (!line.enabled) return;
+    if (item != Item::HdArtRemove) hd_remove_sure_ = false;
     const int step = dir == 0 ? 1 : dir;
     auto cycle = [&](int v, int n) { return ((v + step) % n + n) % n; };
     switch (item) {
@@ -1538,6 +1601,58 @@ void App::menu_activate(int dir) {
                 scan_shaders();
             }
             return;
+        case Item::ToHdArt:
+            if (dir == 0) {
+                look_up_hd_art();
+                page_ = Page::HdArt;
+                menu_sel_ = -1;
+                menu_move(1);
+            }
+            return;
+        case Item::HdArtGet:
+            if (dir != 0) return;
+            fetch_hd_art();
+            if (page_ == Page::HdOffer) {
+                leave_hd_offer(true);
+            } else {
+                menu_sel_ = -1;
+                menu_move(1);
+            }
+            return;
+        case Item::HdArtLater: if (dir == 0) leave_hd_offer(true); return;
+        case Item::HdArtStop:
+            if (dir == 0) {
+                hd_art_.stop();
+                settings_.hd_art_fetching = false;
+                look_up_hd_art();
+                save();
+                menu_sel_ = -1;
+                menu_move(1);
+            }
+            return;
+        case Item::HdArtUse:
+            settings_.hd_pack = settings_.hd_pack == kHdArtFolder ? "" : kHdArtFolder;
+            apply_hd_pack();
+            break;
+        case Item::HdArtRemove: {
+            if (dir != 0) return;
+            if (!hd_remove_sure_) {
+                hd_remove_sure_ = true;
+                return;
+            }
+            hd_remove_sure_ = false;
+            if (settings_.hd_pack == kHdArtFolder) settings_.hd_pack.clear();
+            unload_hd_pack();
+            const bool gone = remove_hd_art(data_dir_);
+            apply_hd_pack();  // another pack, if one was on
+            look_up_hd_art();
+            hd_art_error_.clear();
+            save();
+            show_toast(gone ? "HD art removed" : "Some HD art files are in use: try again after a restart");
+            menu_sel_ = -1;
+            menu_move(1);
+            return;
+        }
         case Item::ToSound: if (dir == 0) { page_ = Page::Sound; menu_sel_ = 0; } return;
         case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
         case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
@@ -2310,14 +2425,18 @@ void App::apply_shader() {
 
 // Loads the pack settings_.hd_pack names, if it isn't loaded already, and hands it to the
 // presenter. A pack that won't load leaves HD off and says why in the menu and the log.
-void App::apply_hd_pack() {
-    if (settings_.hd_pack == hd_loaded_ && hd_error_.empty()) return;
+void App::unload_hd_pack() {
     presenter_->set_hd_pack(nullptr);
     presenter_->set_hd_scenes(nullptr);
     hd_pack_.clear();
     hd_scenes_.clear();
     hd_loaded_.clear();
     hd_error_.clear();
+}
+
+void App::apply_hd_pack() {
+    if (settings_.hd_pack == hd_loaded_ && hd_error_.empty()) return;
+    unload_hd_pack();
     if (settings_.hd_pack.empty()) return;
     std::string error;
     const int scenes = hd_scenes_.load(hd_packs_dir() / path_from_utf8(settings_.hd_pack));
@@ -2335,12 +2454,84 @@ void App::apply_hd_pack() {
         const std::size_t t = hd_scenes_.tracks(), n = hd_scenes_.screens();
         std::string what = t ? std::to_string(t) + (t == 1 ? " track" : " tracks") : "";
         if (n) what += (t ? ", " : "") + std::to_string(n) + (n == 1 ? " screen" : " screens");
-        show_toast("HD pack: " + what);
+        if (machine_) show_toast("HD pack: " + what);  // not at every start
         return;
     }
     SDL_Log("HD tile pack %s: %zu tiles at %dx%s", hd_loaded_.c_str(), hd_pack_.count(), hd_pack_.scale(),
             hd_pack_.skipped() ? (", " + std::to_string(hd_pack_.skipped()) + " files skipped").c_str() : "");
     show_toast("HD pack: " + std::to_string(hd_pack_.count()) + " tiles");
+}
+
+// --- the HD art ---------------------------------------------------------------------------
+
+// Before the first arcade game, or when there is newer art than what is installed: asks, and
+// then goes on with `then`. Once for each, whatever the answer. The trucks need rev 4.
+bool App::offer_hd_art(Launch then) {
+    if (!arcade_playing() || romset_.version != GameVersion::Rev4 || net_ || hd_art_fetching()) return false;
+    const std::string& id = hd_art_set().id;
+    if (settings_.hd_art_offered == id) return false;
+    look_up_hd_art();
+    const bool first = !hd_art_state_.installed && settings_.hd_art_offered.empty();
+    const bool newer = hd_art_state_.installed && !hd_art_state_.current;
+    if ((!first && !newer) || !net::http_available()) return false;
+    settings_.hd_art_offered = id;
+    save();
+    hd_offer_then_ = then;
+    open_menu(Page::HdOffer, true);
+    launch_page_ = Page::HdOffer;
+    menu_sel_ = -1;
+    menu_move(1);
+    return true;
+}
+
+void App::leave_hd_offer(bool go_on) {
+    const auto then = hd_offer_then_;
+    hd_offer_then_.reset();
+    close_menu();
+    if (!go_on || !then) return;
+    const auto ids = launch_ids();
+    for (std::size_t i = 0; i < ids.size(); ++i)
+        if (ids[i] == *then) return launch_press(int(i));
+}
+
+void App::fetch_hd_art() {
+    hd_art_error_.clear();
+    settings_.hd_art_fetching = true;
+    save();
+    SDL_Log("HD art: fetching %s", hd_art_set().id.c_str());
+    hd_art_.start(data_dir_, hd_art_set(), hd_art_address());
+}
+
+void App::poll_hd_art() {
+    const auto p = hd_art_.progress();
+    if (p.stage == HdArtInstaller::Stage::Failed) {
+        SDL_Log("HD art: %s", p.error.c_str());
+        hd_art_.stop();
+        hd_art_error_ = p.error;
+        settings_.hd_art_fetching = false;
+        show_toast("The HD art didn't finish: " + p.error);
+    } else if (p.stage == HdArtInstaller::Stage::Ready) {
+        unload_hd_pack();  // it may be the old art that is on
+        std::string error;
+        const bool ok = hd_art_.install(&error);
+        hd_art_.stop();
+        settings_.hd_art_fetching = false;
+        if (ok) settings_.hd_pack = kHdArtFolder;
+        else hd_art_error_ = error;
+        apply_hd_pack();
+        SDL_Log("HD art: %s", ok ? "installed" : error.c_str());
+        show_toast(!ok ? "The HD art didn't finish: " + error
+                   : settings_.original_view ? "HD art installed: " + input_.button_symbols().view + " shows it"
+                                             : "HD art installed: " + input_.button_symbols().view + " flips to the 1989 picture");
+    } else {
+        return;
+    }
+    look_up_hd_art();
+    save();
+    if (page_ == Page::HdArt) {  // its lines have changed
+        menu_sel_ = -1;
+        menu_move(1);
+    }
 }
 
 // Events from each version's watcher. The SNES and NES versions' achievement events and
@@ -2617,7 +2808,9 @@ void App::launch_press(int i) {
     const auto ids = launch_ids();
     if (i < 0 || i >= int(ids.size())) return;
     switch (ids[std::size_t(i)]) {
-        case Launch::Play:  // a coin for player 1, as the coin button gives (the consoles take it as Start)
+        case Launch::Play:
+            if (offer_hd_art(Launch::Play)) break;
+            // a coin for player 1, as the coin button gives (the consoles take it as Start)
             play_frames_ = 1980;
             SDL_Log("Play chosen on the launch screen");
             break;
@@ -2628,6 +2821,7 @@ void App::launch_press(int i) {
                                            : "Time Trial needs the rev 4 romset (offroad.zip) for now");
                 break;
             }
+            if (offer_hd_art(Launch::TimeTrial)) break;
             best_times_.load(best_times_path());
             trial_layout_ %= trial_layouts();
             open_menu(Page::TimeTrial, true);
@@ -3012,6 +3206,12 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::ColourBlind: return "Shifts colours that are hard to tell apart";
         case Item::Blend: return "Mixes frames to soften flicker";
         case Item::Border: return "What fills the sides of a wide screen";
+        case Item::ToHdArt: return "New art for the arcade version: install it, switch it on or off, or remove it";
+        case Item::HdArtGet: return "You can play while it downloads. It stays until you remove it";
+        case Item::HdArtLater: return "It stays in Options, under HD Art";
+        case Item::HdArtStop: return "Keeps what has downloaded so far, to continue later";
+        case Item::HdArtUse: return "The new art, or the game's own pictures with your other settings";
+        case Item::HdArtRemove: return "Deletes it from this computer. It can be downloaded again";
         case Item::HdPack: return "The game redrawn in more detail, from a pack of pictures";
         case Item::DumpTiles: return "Saves the game's tiles, for making packs";
         case Item::ShaderFolder: return "A slang shader for the picture";
@@ -3111,8 +3311,10 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
     } else {
         static const char* names[] = {"", "Paused", "Options", "Display", "Sound", "Controls", "Players", "Gameplay",
                                       "How to Play", "Keyboard Keys", "Controller Buttons", "Online Play", "Mods",
-                                      "RetroAchievements", "Add Mods", "Time Trial", "Time Trial", "Best Times"};
+                                      "RetroAchievements", "Add Mods", "Time Trial", "Time Trial", "Best Times",
+                                      "HD Art", "Play It in HD?"};
         v.crumb = names[int(page_)];
+        if (page_ == Page::HdOffer && hd_art_state_.installed) v.crumb = "HD Art Update";
         int mod_index = 0;
         for (const auto& [it, line] : items) {
             MenuLine l = line;
@@ -3142,6 +3344,10 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
                 {"Rumble", settings_.rumble ? pct(settings_.rumble) : "Off", float(settings_.rumble) / 100},
                 {"Scanlines", settings_.enhanced.scanlines ? pct(settings_.enhanced.scanlines) : "Off",
                  float(settings_.enhanced.scanlines) / 100}};
+    if (const auto p = hd_art_.progress(); p.stage == HdArtInstaller::Stage::Working && p.total) {
+        const int done = int(p.done * 100 / p.total);
+        v.glance.push_back({"HD art", pct(done), float(done) / 100});
+    }
     v.legend.push_back({b.up_down, "Move"});
     const bool adjust = v.selected >= 0 && v.selected < int(v.lines.size()) && v.lines[std::size_t(v.selected)].adjustable;
     if (adjust) v.legend.push_back({b.left_right, "Change"});
@@ -3255,6 +3461,7 @@ void App::tick() {
     run_ui_script(actions);
     ach_.idle();
     show_ra_notices();
+    poll_hd_art();
     if (auto c = input_.take_capture(); c && capture_bind_ >= 0) {
         const Bind b = Bind(capture_bind_);
         if (!c->cancelled) {
@@ -3587,7 +3794,8 @@ void App::render() {
         for (auto& it : menu_items()) lines.push_back(it.second);
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
                                        "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS",
-                                       "RETROACHIEVEMENTS", "ADD MODS", "TIME TRIAL", "TIME TRIAL", "BEST TIMES"};
+                                       "RETROACHIEVEMENTS", "ADD MODS", "TIME TRIAL", "TIME TRIAL", "BEST TIMES",
+                                       "HD ART", "PLAY IT IN HD?"};
         const auto b = input_.button_symbols();
         std::string hint = b.confirm + " select   " + b.left_right + " change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)

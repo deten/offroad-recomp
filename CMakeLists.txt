@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)  # FetchContent_Declare(EXCLUDE_FROM_ALL)
 
 project(OffroadRecomp
-    VERSION 0.9.0
+    VERSION 0.10.0
     DESCRIPTION "Unofficial native runtime for the Super Off-Road arcade romset (bring your own files)"
     LANGUAGES C CXX)
 
@@ -65,8 +65,10 @@ add_library(offroad_core STATIC
     src/core/mods.cpp
     src/core/best_times.cpp
     src/core/ghost.cpp
+    src/core/hd_art.cpp
     src/core/romset.cpp
     src/core/sha1.cpp
+    src/core/sha256.cpp
     src/machine/code_marks.cpp
     src/machine/test_machine.cpp
     src/machine/leland/ay8910.cpp
@@ -108,6 +110,7 @@ add_library(offroad_core STATIC
     src/present/hd_picture.cpp
     src/present/hd_scene.cpp
     src/present/hd_screen.cpp
+    src/net/http.cpp
     src/net/udp.cpp
     src/net/netplay.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
@@ -138,7 +141,9 @@ add_custom_command(
 target_include_directories(offroad_core PUBLIC src)
 target_link_libraries(offroad_core PUBLIC SDL3::SDL3 miniz)
 if(WIN32)
-    target_link_libraries(offroad_core PUBLIC ws2_32)
+    target_link_libraries(offroad_core PUBLIC ws2_32 winhttp)
+else()
+    target_link_libraries(offroad_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
 target_compile_definitions(offroad_core PUBLIC
     OFFROAD_VERSION="${PROJECT_VERSION}")

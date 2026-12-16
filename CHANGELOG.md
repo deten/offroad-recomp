@@ -2,6 +2,13 @@
 
 Notable changes, newest first.
 
+## [0.10.0] - 2026-12-16
+
+- The arcade version in HD, from its own menu: all eight tracks and the trucks. The title, the Speed Shop, the winners and the scores stay as they were in 1989. It is offered the first time you press Play, and is under Options, HD Art, from then on
+- The HD art is a separate download of about 210 MB from this project's GitHub releases. It comes while you play, carries on where it was after a stop or a lost connection, is checked part by part and switches on by itself. Original View still flips back to 1989
+- It stays through updates of the port. When a newer version has newer art, only the parts that changed download. Remove deletes it
+- The 3D trucks need the revision 4 arcade set; the HD art isn't offered for other sets, or for the SNES and NES versions
+
 ## [0.9.0] - 2026-12-16
 
 - The menus and hints show the keys and buttons themselves instead of their names: key caps with what is printed on your keyboard, and each controller's own buttons, for Xbox 360, Xbox One and Series, PlayStation 3, 4 and 5, Switch, GameCube and the Steam Deck and Steam Controller. They follow whatever you used last, and a connected controller's show from the start. Everywhere a control is named: the main menu, the pause menu, How to Play, the pages for changing keys and buttons, and the bar of hints in the game

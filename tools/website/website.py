@@ -57,12 +57,12 @@ HIGHLIGHTS = (
     ("Couch or Deck", "Full screen with a controller from start to finish, with builds for Windows, Linux and SteamOS."),
 )
 # The big picture on the home page: an image, its description, a heading and what it says.
-FEATURE = ("hd.png", "Wipeout on the arcade version: the left half is the 1989 picture, the right half the same track in an HD pack",
+FEATURE = ("hd.png", "Wipeout on the arcade version: the left half is the 1989 picture, the right half the same track in HD",
            "1989 to HD, on one button",
            ("The arcade version can now wear whole HD tracks, with 3D trucks driven by the original's own physics. "
             "Flip back to 1989 in the middle of a race: it is the same game, the same jump, the same bad landing."),
-           ("The pack shown here covers all eight arcade tracks and is still being made, so it isn't in the download yet. "
-            "The port can already load one, and the format is open: "))
+           ("The HD art covers all eight arcade tracks and the trucks. The arcade version offers it when you press Play: "
+            "a separate download of about 210 MB that comes while you race. The format is open, too: "))
 CONTROLS = ("controls.png", "The menu's hints on a keyboard and on Xbox, PlayStation, Switch and Steam Deck controllers")
 CONSOLES = (("Arcade", "race.png", "Up to 3 players"), ("SNES", "snes.png", "Up to 2 players"), ("NES", "nes.png", "Up to 4 players"))
 VERSION_STATUS = {"tested": ("ok", "Tested"), "ready": ("part", "Try it")}
@@ -408,7 +408,7 @@ def sections(root, problems, rel_json=None):
         '<tr><td>Linux</td><td>64-bit, glibc 2.31 or newer (Ubuntu 20.04 and later), as an AppImage or a tarball</td></tr>\n'
         '<tr><td>Controls</td><td>Keyboard, or up to three controllers (four on the NES version); the Steam Controller\'s gyro and trackpads work for steering</td></tr>\n'
         '</tbody></table></div>\n'
-        '<h3>What goes online</h3>\n<p>Nothing unless you choose it. There is no update check and no telemetry. Online Play connects to the '
+        '<h3>What goes online</h3>\n<p>Nothing unless you choose it. There is no update check and no telemetry. The HD art downloads from GitHub when you ask for it. Online Play connects to the '
         'players you race, directly, and the optional RetroAchievements sign-in talks to retroachievements.org. '
         'This page loads nothing from other sites.</p>\n'))
 

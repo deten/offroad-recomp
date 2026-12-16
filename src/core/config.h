@@ -101,6 +101,10 @@ struct Settings {
     std::string audio_device;           // output device name; "" = the system default
     // HD tile pack: a folder in {data}/hd-packs ("" = none). Drawn in the enhanced view only.
     std::string hd_pack;
+    // The HD art from inside the game (hd_art.h): the set last offered ("" never), and
+    // whether a download the player asked for is still going, to carry on at the next start.
+    std::string hd_art_offered;
+    bool hd_art_fetching = false;
     // Slang shader: a preset in {data}/shaders, as a path from there with '/' ("" = none).
     // Drawn in the enhanced view only.
     std::string shader;

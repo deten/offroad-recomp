@@ -22,7 +22,7 @@ You don't need a particular version, or all of them. Start with whichever you ow
 - **One port, not nine.** The port finds the parts of the game it needs by the fingerprints of their code. When they match, rumble, Time Trial, achievements and the rest work on a European or Japanese cartridge as they do on the American one. When they don't, those switch off and the game still plays.
 - **At its own speed.** European cartridges run at 50 frames a second, as on a European console, whatever your screen does.
 
-**This project contains no game code, graphics, sound or data**, and doesn't supply games or link to them. Yours is rebuilt from your own copy, on your own computer. It is not affiliated with or endorsed by the game's rights holders. The sequel *Super Off Road: The Baja* and versions for other systems aren't supported.
+**This project contains no game code, graphics, sound or data**, and doesn't supply games or link to them. The optional HD art is newly made and [downloads separately](#then-and-now). Yours is rebuilt from your own copy, on your own computer. It is not affiliated with or endorsed by the game's rights holders. The sequel *Super Off Road: The Baja* and versions for other systems aren't supported.
 
 ## What the port adds
 
@@ -32,7 +32,7 @@ You don't need a particular version, or all of them. Start with whichever you ow
 - **Then and now on one button.** Flip between the original picture and the enhanced one: CRT look, scanlines, slang shaders, sharp pixels.
 - **Rumble** for nitros, laps and wins, plus jumps, walls and bumps on the arcade and NES.
 - **Your buttons on screen.** Menus and hints show your own controller's buttons, Xbox, PlayStation, Switch or Steam Deck, and key caps when you pick up the keyboard.
-- **Ready for HD.** Packs can redraw whole arcade tracks as one HD picture, with 3D trucks driving on them. See [below](#then-and-now).
+- **Play it in HD.** The arcade version can fetch its HD art from its own menu: all eight tracks, with 3D trucks. See [below](#then-and-now).
 - **Make it yours.** Mods and HD tile packs for all three versions, rebindable controls, colour-blind filters, separate music and effects volumes.
 - **Couch first.** Every menu works from a controller, full screen, including gyro and trackpad steering.
 
@@ -42,11 +42,13 @@ You don't need a particular version, or all of them. Start with whichever you ow
 
 ### Then and now
 
-![A race on Wipeout: the left half is the 1989 picture, the right half the same track in an HD pack](site/screens/hd.png)
+![A race on Wipeout: the left half is the 1989 picture, the right half the same track in HD](site/screens/hd.png)
 
 The same race in the same game, one button apart. A pack can replace an arcade track with a single picture of any size, and the port drives 3D trucks over it from the positions and angles in the original's own physics. Nothing about how it plays changes.
 
-The pack in this picture covers all eight arcade tracks and is still being made, so it isn't in the download. The format is open: [docs/hd-packs.md](docs/hd-packs.md) says how to make your own.
+**Getting it.** The arcade version offers the HD art the first time you press Play; later it is under Options, **HD Art**. It is a separate download of about 210 MB from this project's GitHub releases, and you can play while it comes. Stop it whenever you like and it carries on from there. It stays through updates of the port, and when a new version of the port has newer art, only the changed parts download. **Remove** deletes it again.
+
+The HD art is newly made: no graphics are copied from the game, but it follows the shapes of the original's tracks. The title, the Speed Shop, the winners and the scores stay as they were. The 3D trucks need the revision 4 set. The format is open: [docs/hd-packs.md](docs/hd-packs.md) says how to make your own.
 
 ## How to play
 

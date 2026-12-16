@@ -59,6 +59,8 @@
 #include "core/paths.h"
 #include "core/best_times.h"
 #include "core/ghost.h"
+#include "core/hd_art.h"
+#include "core/sha256.h"
 #include "core/mods.h"
 #include "net/netplay.h"
 #include "present/hd_pack.h"
@@ -740,6 +742,161 @@ static void test_z80_timing() {
 }
 
 // The symbols of keys and buttons shown in the menus and hints.
+// The HD art's installer, against a made-up server that drops, damages and refuses things.
+static void test_hd_art() {
+    namespace fs = std::filesystem;
+    Sha256 sha;
+    CHECK(Sha256().hex() == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    sha.update("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56);
+    CHECK(sha.hex() == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    Sha256 pieces;
+    const std::string million(1'000'000, 'a');
+    for (std::size_t at = 0, n = 1; at < million.size(); at += n, n = n * 3 % 1009 + 1) pieces.update(million.data() + at, std::min(n, million.size() - at));
+    CHECK(pieces.hex() == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    CHECK(net::http_url_allowed("https://example.com/a") && net::http_url_allowed("http://127.0.0.1:80/a"));
+    CHECK(!net::http_url_allowed("http://example.com/a") && !net::http_url_allowed("http://127.0.0.1.example.com/") && !net::http_url_allowed("file:///a"));
+
+    const fs::path data = test_temp() / "offroad-hd-art";
+    const fs::path pack = data / "hd-packs" / kHdArtFolder;
+    std::error_code ec;
+    fs::remove_all(data, ec);
+
+    std::map<std::string, std::string> files;  // what the server has, by path
+    auto zip = [&](const std::string& name, const std::string& path, const std::vector<std::pair<std::string, std::string>>& in) {
+        mz_zip_archive z{};
+        mz_zip_writer_init_heap(&z, 0, 0);
+        for (const auto& [n, text] : in) mz_zip_writer_add_mem(&z, n.c_str(), text.data(), text.size(), MZ_NO_COMPRESSION);
+        void* p = nullptr;
+        std::size_t n = 0;
+        mz_zip_writer_finalize_heap_archive(&z, &p, &n);
+        files[path].assign(static_cast<const char*>(p), n);
+        mz_free(p);
+        mz_zip_writer_end(&z);
+        Sha256 s;
+        s.update(files[path].data(), files[path].size());
+        return HdArtPart{name, path, files[path].size(), s.hex()};
+    };
+    const std::string big(300'000, 'x');
+    HdArtSet one{"1", {zip("trucks", "1/trucks.zip", {{"trucks/truck.obj", "truck"}}),
+                       zip("wipeout", "1/wipeout.zip", {{"scenes/wipeout/scene.txt", "view = 1"}, {"scenes/wipeout/background.png", big}}),
+                       zip("shop", "1/shop.zip", {{"scenes/screen-shop/scene.txt", "old shop"}})}};
+
+    struct { int cut = 0, damage = 0, status = 0, fails = 0; bool ranges = true; std::size_t sent = 0; int asked = 0; bool hold = false; } sv;
+    auto fetch = [&](const std::string& url, std::uint64_t from, const net::HttpSink& sink, const std::atomic<bool>& stop) {
+        net::HttpReply r;
+        ++sv.asked;
+        if (sv.fails > 0) { --sv.fails; r.error = "no connection to the server"; return r; }
+        const auto it = files.find(url.substr(5));  // "test/"
+        r.status = it == files.end() ? 404 : sv.status ? sv.status : from && sv.ranges ? 206 : 200;
+        if (!sink.begin(r.status)) { r.error = "stopped"; return r; }
+        std::string body = it->second.substr(r.status == 206 ? std::size_t(from) : 0);
+        if (sv.damage > 0) { --sv.damage; body[body.size() / 2] ^= 1; }
+        for (std::size_t at = 0; at < body.size(); at += 1000) {
+            const std::size_t n = std::min<std::size_t>(1000, body.size() - at);
+            if (sv.cut > 0 && at >= 50'000) { --sv.cut; r.error = "the connection was lost"; return r; }
+            while (sv.hold && at >= 50'000 && !stop) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (stop || !sink.data(body.data() + at, n)) { r.error = "stopped"; return r; }
+            sv.sent += n;
+        }
+        return r;
+    };
+    HdArtInstaller in(fetch, 1);
+    auto finish = [&](const HdArtSet& set) {
+        in.start(data, set, "test/");
+        while (in.progress().stage == HdArtInstaller::Stage::Working) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return in.progress();
+    };
+    auto text = [&](const char* f) {
+        std::ifstream i(pack / f, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(i), {});
+    };
+    using Stage = HdArtInstaller::Stage;
+    std::string error;
+
+    // Nothing there; a server that isn't, one without the file and one that is always busy.
+    CHECK(!hd_art_state(data, one).installed && hd_art_state(data, one).to_fetch == one.size());
+    sv.fails = 5;
+    CHECK(finish(one).stage == Stage::Failed && sv.asked == 5 && in.progress().error == "no connection to the server");
+    sv.status = 404;
+    sv.asked = 0;
+    CHECK(finish(one).stage == Stage::Failed && sv.asked == 1);
+    sv.status = 503;
+    sv.asked = 0;
+    CHECK(finish(one).stage == Stage::Failed && sv.asked == 5);
+    sv.status = 0;
+
+    // Cut off three times and unreachable twice: it goes on from where it was, sending no byte twice.
+    sv.cut = 3;
+    sv.sent = 0;
+    sv.fails = 2;
+    auto p = finish(one);
+    CHECK(p.stage == Stage::Ready && p.done == p.total && p.total == one.size() && sv.sent == one.size());
+    CHECK(!fs::exists(pack / "parts.txt"));  // not in place before it's asked for
+    CHECK(in.install(&error) && in.progress().stage == Stage::Idle);
+    CHECK(text("scenes/wipeout/background.png") == big && text("trucks/truck.obj") == "truck");
+    CHECK(hd_art_state(data, one).current && hd_art_state(data, one).installed_size == one.size() && !fs::exists(data / "hd-art-download"));
+    sv.sent = 0;
+    CHECK(finish(one).stage == Stage::Ready && sv.sent == 0 && in.install(&error));
+
+    // A server that can't go on from the middle sends the file again.
+    CHECK(remove_hd_art(data) && !hd_art_state(data, one).installed);
+    sv.cut = 1;
+    sv.ranges = false;
+    CHECK(finish(one).stage == Stage::Ready && in.install(&error) && text("scenes/wipeout/background.png") == big);
+    sv.ranges = true;
+
+    // Stopped in the middle, by the player or the game closing: the rest comes next time.
+    remove_hd_art(data);
+    sv.hold = true;
+    in.start(data, one, "test/");
+    while (in.progress().done < one.parts[0].size + 50'000) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    in.stop();
+    sv.hold = false;
+    const auto half = hd_art_state(data, one);
+    CHECK(!half.installed && half.fetched == one.parts[0].size + 50'000 && half.fetched + half.to_fetch == one.size());
+    sv.sent = 0;
+    HdArtInstaller later(fetch, 1);
+    later.start(data, one, "test/");
+    while (later.progress().stage == Stage::Working) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(later.progress().stage == Stage::Ready && sv.sent == half.to_fetch && later.install(&error));
+
+    // An update: one part changed, one new, one gone. Only the first two are fetched.
+    HdArtSet two{"2", {one.parts[0], one.parts[1], zip("shop", "2/shop.zip", {{"scenes/screen-shop/scene.txt", "new shop"}})}};
+    two.parts[1] = zip("blaster", "2/blaster.zip", {{"scenes/blaster/scene.txt", "view = 2"}});
+    const std::uint64_t changed = two.parts[1].size + two.parts[2].size;
+    CHECK(hd_art_state(data, two).installed && !hd_art_state(data, two).current && hd_art_state(data, two).to_fetch == changed);
+    // Damaged every time: it says so, and the art in place stays as it was.
+    sv.damage = 99;
+    p = finish(two);
+    CHECK(p.stage == Stage::Failed && p.error.find("damaged") != std::string::npos && !in.install(&error));
+    CHECK(hd_art_state(data, one).current && text("scenes/screen-shop/scene.txt") == "old shop");
+    sv.damage = 1;  // once: fetched again
+    sv.sent = 0;
+    CHECK(finish(two).stage == Stage::Ready && sv.sent == changed + two.parts[1].size && in.install(&error));
+    CHECK(hd_art_state(data, two).current && text("scenes/screen-shop/scene.txt") == "new shop" && text("scenes/blaster/scene.txt") == "view = 2");
+    CHECK(!fs::exists(pack / "scenes" / "wipeout") && text("trucks/truck.obj") == "truck");
+
+    // A folder deleted by hand is missed, and put back.
+    fs::remove_all(pack / "trucks", ec);
+    CHECK(!hd_art_state(data, two).current && hd_art_state(data, two).to_fetch == two.parts[0].size);
+    CHECK(finish(two).stage == Stage::Ready && in.install(&error) && text("trucks/truck.obj") == "truck");
+
+    // A zip that reaches outside the pack isn't unpacked.
+    HdArtSet bad{"3", {zip("trucks", "3/trucks.zip", {{"trucks/a", "a"}, {"../../evil.txt", "evil"}})}};
+    CHECK(finish(bad).stage == Stage::Failed && !fs::exists(data / "evil.txt") && !fs::exists(data / "hd-packs" / "evil.txt"));
+    CHECK(hd_art_state(data, two).current);
+
+    // The parts this build names: plain, secure and each with its own address.
+    std::set<std::string> paths;
+    for (const auto& part : hd_art_set().parts) {
+        CHECK(part.sha256.size() == 64 && part.size > 0 && paths.insert(part.path).second);
+        CHECK(net::http_url_allowed(hd_art_address() + part.path));
+    }
+    CHECK(!paths.empty());
+    CHECK(remove_hd_art(data) && !fs::exists(pack) && !hd_art_state(data, two).installed);
+    fs::remove_all(data, ec);
+}
+
 static void test_symbols() {
     auto name = [](const std::string& s) {
         const auto p = text_pieces(s);
@@ -5043,6 +5200,7 @@ int main(int argc, char** argv) {
     test_args();
     test_bindings();
     test_symbols();
+    test_hd_art();
     test_snes_cart();
     test_w65816_cycles();
     test_w65816_arithmetic();

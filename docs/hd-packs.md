@@ -1,10 +1,19 @@
 # HD packs
 
-A pack can hold two things: **tiles**, the game's own building blocks redrawn larger, for all three versions, and **scenes**, whole arcade tracks and screens drawn as one picture each, with 3D trucks ([below](#scenes-whole-tracks-and-screens)). No pack comes with the port.
+A pack can hold two things: **tiles**, the game's own building blocks redrawn larger, for all three versions, and **scenes**, whole arcade tracks and screens drawn as one picture each, with 3D trucks ([below](#scenes-whole-tracks-and-screens)). The port can download one, the [HD art](#the-hd-art) for the arcade version; everything else here is for using and making others.
 
 An HD tile pack redraws the game's tiles (the track, the Speed Shop, the title screens) at a higher resolution. The game itself is unchanged: it still makes its original picture, and the pack only changes how it looks in the Enhanced view. Original View (F1 or L1) always shows the original picture.
 
 Packs work with every arcade romset (rev 4, rev 3 and the Track-Pak) and with the SNES and NES versions. In the arcade version a pack redraws the background; in the console versions it redraws the backgrounds and the sprites. One pack folder can hold tiles for all three: their names go by the tile's picture and colours.
+
+## The HD art
+
+The arcade version (revision 4) offers its HD art before the first game, and has it under Options, **HD Art**: all eight tracks and the trucks. The other screens stay as the game draws them.
+
+- It comes from this project's GitHub releases, in 9 parts, about 210 MB in all, and only when you ask for it. Nothing is asked of GitHub otherwise: each version of the port knows which art it goes with.
+- It downloads while you play, can be stopped and carries on where it was, also after the port was closed. Every part is checked against its fingerprint (SHA-256) before it is used. It switches on by itself when it is complete.
+- It is installed as a pack, `hd-packs/Super Off Road HD` in the data folder, so updating the port leaves it alone. When a newer port has newer art, it offers the update, and only the parts that changed download.
+- **Remove** on the same page deletes it. Changes you make inside that folder are lost with the next update of the art; copy the folder under another name to change it.
 
 ## Using a pack
 
