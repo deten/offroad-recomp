@@ -1765,6 +1765,27 @@ void App::watch_game() {
     else ach_.presence(leland::presence_text(watcher_.view()));
 }
 
+void App::pick_players(MachineInputs& in) {
+    const bool choosing = nes_playing() && nes_->choosing_players();
+    for (std::size_t p = 0; p < pick_ready_.size(); ++p) {
+        PlayerInput& pl = in.player[p];
+        const bool pressed = pl.pedal >= 128 || pl.nitro;
+        if (choosing) {
+            const bool held = pressed || (p == 0 && input_.enter_held());
+            if (!held) pick_ready_[p] = true;
+            else if (pick_ready_[p]) in.coin[p] = true;
+            pick_spent_[p] = pressed;
+        } else {
+            pick_ready_[p] = false;
+            pick_spent_[p] = pick_spent_[p] && pressed;
+        }
+        if (pick_spent_[p]) {
+            pl.pedal = 0;
+            pl.nitro = false;
+        }
+    }
+}
+
 // Up and Down on the arcade's menus, which the game itself steers only left and right: a
 // press walks the cursor a row on the letter and date grids, a place on the country list
 // and up or down a column in the Speed Shop. Steps go one at a time, each sent only once the
@@ -2967,7 +2988,9 @@ std::string App::control_hint() const {
                (console_playing() ? "  Start" : "  Insert coin") + (b.keyboard ? "   F1  Original view" : "");
     if (nes_playing()) {
         const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;
-        if (!nes_watcher_.view().racing)  // the players, names, flags, the shop, the results
+        if (nes_->choosing_players())
+            return std::string(b.keyboard ? "Up/Down" : "D-pad") + "  Move   " + (b.keyboard ? "Enter" : nitro) + "  Pick   " + b.menu + "  Menu";
+        if (!nes_watcher_.view().racing)  // the names, flags, the shop, the results
             return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas + "  Pick   Name: pick FINISH   Shop: Next Race   " +
                    b.menu + "  Menu";
         return steer + "  Steer   " + gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " + b.menu + "  Menu";
@@ -3146,6 +3169,7 @@ void App::tick() {
             else if (--play_frames_ % 60 >= 50) in.coin[0] = true;  // 10 frames on, 50 off
         }
         if (nitro_frames_ > 0) { in.player[0].nitro = true; --nitro_frames_; }
+        pick_players(in);
         if (net_) {
             // Online: this player's controls go to their seat; the session plays the frame
             // (or waits), going back and replaying when the other player's controls differ
