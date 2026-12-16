@@ -458,7 +458,7 @@ How it works:
 | 5 | Platform polish: Steam Machine / Gaming Mode, controller-only UI, steering modes, 3-player | Full graphics/audio menus (§8.1–8.2), CRT shaders, VRR/frame pacing, Steam Input template |
 | 6 | Packaging: zip, tarball, AppImage, `recomplauncher.json`, listing | Achievement list submitted and approved; claim the recomp in the developer hub |
 | 7 | **SNES version** as a third base (§8.6): 65816 and SPC700 cores and recompiler front end, PPU renderer, its own RAM map | Every game-independent feature carries over; RAM-driven features get SNES maps |
-| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), online play (done, 8b), mods (done, 8c), slang shaders (done, 8e), optional RetroAchievements (done, 8f) |
+| 8+ | Post-1.0 (§15) | HD tile packs (done, 8a; SNES 8d), HD tracks and screens on the arcade (the port's side done; the art pack being made), online play (done, 8b), mods (done, 8c), slang shaders (done, 8e), optional RetroAchievements (done, 8f) |
 | 9 | Time trials (§16) | Birth years from 2000, a Time Trial mode with best times, a ghost truck, time leaderboards |
 | 10 | Online play for three (§17) | The arcade version's third player online, joining and leaving at any time |
 | 11 | **NES version** as another base (§18): 6502, picture and sound cores, a recompiler front end, its own RAM map | Save states, rewind, run-ahead and online play from the start; RAM-driven features after its map |

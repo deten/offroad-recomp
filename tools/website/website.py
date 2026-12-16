@@ -46,15 +46,24 @@ WHAT = ("Offroad Recomp rebuilds the game from your own copy, on your own comput
         "switch between them from the main menu: each keeps its own saves, and they share your settings.")
 # The headline additions, on the home page: title, text.
 HIGHLIGHTS = (
+    ("Your buttons, on screen", "Menus and hints show your own controller: Xbox, PlayStation, Switch or Steam Deck. Pick up the keyboard and they turn into keys."),
     ("Chase your own ghost", "Time Trial puts you alone on any track. Your best run drives beside you, and your five best times are kept for every track."),
     ("Race friends online", "Two on the SNES, three on the arcade, four on the NES. Rollback netcode, and friends can join mid-race."),
     ("Four trucks, one couch", "The NES version seats four players with any controllers. The arcade takes three, the SNES two."),
     ("Missed the jump? Rewind", "Hold a button to run the last 18 seconds backwards. Four save slots when you need more."),
-    ("Then and now, one button", "Flip between the original picture and the enhanced one at any moment: CRT look, scanlines, shaders, sharp pixels."),
+    ("Any picture you like", "CRT look, scanlines, shaders, sharp pixels or the original picture, changed at any moment."),
     ("Feel every landing", "Rumble for nitros, laps and wins, plus jumps, walls and bumps on the arcade and NES. Each player feels only their own truck."),
     ("Make it yours", "Mods for all three versions, HD tile packs, rebindable controls and colour-blind filters."),
     ("Couch or Deck", "Full screen with a controller from start to finish, with builds for Windows, Linux and SteamOS."),
 )
+# The big picture on the home page: an image, its description, a heading and what it says.
+FEATURE = ("hd.png", "Wipeout on the arcade version: the left half is the 1989 picture, the right half the same track in an HD pack",
+           "1989 to HD, on one button",
+           ("The arcade version can now wear whole HD tracks, with 3D trucks driven by the original's own physics. "
+            "Flip back to 1989 in the middle of a race: it is the same game, the same jump, the same bad landing."),
+           ("The pack shown here covers all eight arcade tracks and is still being made, so it isn't in the download yet. "
+            "The port can already load one, and the format is open: "))
+CONTROLS = ("controls.png", "The menu's hints on a keyboard and on Xbox, PlayStation, Switch and Steam Deck controllers")
 CONSOLES = (("Arcade", "race.png", "Up to 3 players"), ("SNES", "snes.png", "Up to 2 players"), ("NES", "nes.png", "Up to 4 players"))
 VERSION_STATUS = {"tested": ("ok", "Tested"), "ready": ("part", "Try it")}
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -321,7 +330,12 @@ def sections(root, problems, rel_json=None):
                  + f'<p class="btns"><a class="btn" href="{LAUNCHER}">Get it on RecompLauncher</a>{dl}'
                  '<a class="btn alt" href="#games">Will my copy work?</a></p>\n'
                  f'<p class="what">{esc(WHAT)}</p>\n'
-                 + '<h3>What the port adds</h3>\n<ul class="hi">\n'
+                 + f'<h3>{esc(FEATURE[2])}</h3>\n<figure class="big"><a class="shot" href="screens/{FEATURE[0]}" data-title="{esc(FEATURE[2])}" '
+                 f'data-caption="{esc(FEATURE[1])}"><img src="screens/{FEATURE[0]}" alt="{esc(FEATURE[1])}" width="1200" height="900"></a></figure>\n'
+                 f'<p class="what">{esc(FEATURE[3])}</p>\n<p class="what">{esc(FEATURE[4])}'
+                 f'<a href="{REPO}/blob/main/docs/hd-packs.md">make your own</a>.</p>\n'
+                 + '<h3>What the port adds</h3>\n<figure class="big strip">'
+                 f'<img src="screens/{CONTROLS[0]}" alt="{esc(CONTROLS[1])}" width="1124" height="140" loading="lazy"></figure>\n<ul class="hi">\n'
                  + "".join(f'<li><b>{esc(t)}</b><span>{esc(x)}</span></li>\n' for t, x in HIGHLIGHTS)
                  + f'</ul>\n<h3>The game</h3>\n<p class="what">{esc(GAME)}</p>\n'
                  f'<p class="headline">Status: <strong>Phase {phase} {stage}</strong> · '

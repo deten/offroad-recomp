@@ -246,10 +246,12 @@ private:
     std::vector<float> stereo_buf_;
     bool ui_script_active() const { return !ui_script_.empty(); }
     void ui_script_shot();
+    void script_pad(const std::string& kind);
     struct UiStep { long frame; std::string what; bool game = false; };  // game: by the machine's frame
     std::vector<UiStep> ui_script_;
     long ui_frame_ = 0;
     std::string ui_shot_;
+    SDL_JoystickID script_pad_ = 0;
     std::string ui_text_;  // the text of a scripted text=... step, kept until SDL reads it
     int coin_frames_ = 0;
     // Play on the title screen: a coin (the SNES's Start) once a second until a game begins,

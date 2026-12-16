@@ -8,6 +8,7 @@
 
 #include "core/config.h"
 #include "input/input.h"
+#include "ui/symbols.h"
 
 namespace offroad {
 
@@ -51,13 +52,14 @@ struct BoardView {
     int selected = 0;
     std::string help;     // along the kerb line when the selected line has none
     std::vector<BoardMeter> glance;
-    std::vector<std::pair<std::string, std::string>> legend;  // a key or button, and what it does
+    std::vector<std::pair<std::string, std::string>> legend;  // a key or button (its symbol), and what it does
     std::string corner;   // small, bottom right
 };
 
 // Text overlays drawn on top of the game, at window resolution.
 // Uses SDL's built-in 8x8 debug font, scaled to at least 24 px at 1080p (the Steam Deck and
-// Steam Machine guidance) times the Menu Size setting.
+// Steam Machine guidance) times the Menu Size setting. Any text can hold the symbols of keys
+// and controller buttons (symbols.h), drawn at the size they are shown.
 class Overlay {
 public:
     explicit Overlay(SDL_Renderer* r) : r_(r) {}
@@ -108,6 +110,11 @@ private:
     void sticker(float x, float y, const std::string& s, SDL_Color bg, SDL_Color fg);
     void meter(float x, float y, float w, float level);
     SDL_Texture* glyphs(const std::string& s);
+    // A symbol with letters `h` window pixels tall beside it, whose top left is x, y. Returns
+    // how far along the next letter goes.
+    float draw_symbol_at(float x, float y, float h, const std::string& name, Uint8 alpha);
+    SDL_Texture* cached(const std::string& key);
+    void keep(const std::string& key, SDL_Texture* t);
     std::unordered_map<std::string, SDL_Texture*> glyph_cache_;
     int board_scroll_ = 0;
     std::string board_crumb_;

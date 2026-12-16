@@ -1,4 +1,6 @@
-# HD tile packs
+# HD packs
+
+A pack can hold two things: **tiles**, the game's own building blocks redrawn larger, for all three versions, and **scenes**, whole arcade tracks and screens drawn as one picture each, with 3D trucks ([below](#scenes-whole-tracks-and-screens)). No pack comes with the port.
 
 An HD tile pack redraws the game's tiles (the track, the Speed Shop, the title screens) at a higher resolution. The game itself is unchanged: it still makes its original picture, and the pack only changes how it looks in the Enhanced view. Original View (F1 or L1) always shows the original picture.
 
@@ -7,11 +9,11 @@ Packs work with every arcade romset (rev 4, rev 3 and the Track-Pak) and with th
 ## Using a pack
 
 1. Put the pack's folder in `hd-packs` in your data folder. The data folder is the one RecompLauncher gives the game, the one given with `--data`, or `recompdata` next to the executable.
-2. In Options, Display, choose it under **HD Tile Pack**. Each press goes to the next folder in `hd-packs`, then back to Off.
+2. In Options, Display, choose it under **HD Pack**. Each press goes to the next folder in `hd-packs`, then back to Off.
 
 The CRT look draws the original picture; turn it off to see a pack. Scaling, filters, scanlines, colour settings and frame blending all work with a pack.
 
-## Making a pack
+## Making a tile pack
 
 ### 1. Dump the tiles
 
@@ -38,7 +40,7 @@ Files whose names aren't tile names (a read-me, a preview picture) are left alon
 
 A pixel less than half opaque in a pack's tile shows the original picture there. That matters for SNES tiles and NES sprites, whose transparent pixels show what's behind them: a pack tile can only redraw the pixels the original tile covers, so leave the rest transparent or any colour.
 
-## What a pack can't change
+## What a tile pack can't change
 
 - **The foreground.** The board draws trucks, the scores, text and the race's moving parts into a second layer on top of the tiles. Wherever that layer has ink, the original pixel shows, enlarged. Only the background tiles are replaced.
 - **SNES colour effects.** Where the SNES blends a tile with what's behind it (shadows, translucent windows) or clips it, the original pixel shows. Fades are kept: pack pixels dim with the line, as the console dims its own. Mode 7 and mosaic pictures aren't redrawn.
@@ -53,3 +55,49 @@ Each frame the machine records which tile, row and colours it drew along each li
 The SNES version draws a line at a time, each pixel from one of several layers with effects over them, so it records which tile each pixel shows, where in the tile, and how it's mirrored, and only when the pixel shows the tile's colour as is (`PixelTiles`). The presenter draws each such pixel from the pack (`HdPack::compose_pixels`). The NES version records the same way, dot by dot as its picture is made. An NES background tile is recorded whole, its backdrop-coloured pixels too, as nothing but sprites is ever behind them. Recording only runs while a pack or the dump is on.
 
 `offroad_tests --romset <romset>` checks this on a real romset, and `offroad_tests --snes <dump>` and `--nes <dump>` on the console versions, the SNES's fades included. It dumps a run's tiles and loads them back as a 1x pack and as a 3x pack enlarged by whole pixels. Both must give back the original frames exactly. A pack of solid tiles must change every background pixel and no foreground one.
+
+## Scenes: whole tracks and screens
+
+A scene replaces a whole screen of the arcade version. The game still runs and draws its own frame; the Enhanced view shows the scene in its place, and the Original View button flips between the two at any moment. The scores, the lap board and the rest of the text stay the game's own, drawn on top.
+
+Each scene is a folder under `scenes` in the pack, with a `scene.txt` of `name = value` lines (`#` starts a comment) and the files it names:
+
+```
+hd-packs/My Pack/scenes/wipeout/scene.txt
+hd-packs/My Pack/scenes/wipeout/background.png
+hd-packs/My Pack/scenes/wipeout/depth.png
+hd-packs/My Pack/trucks/truck.obj
+```
+
+### A track
+
+| Line | What it is |
+|---|---|
+| `view` | Which track this is, from the table below |
+| `background` | The whole screen as one 4:3 picture, as large as you like: 3840x2880 fills a 4K screen |
+| `depth` | A picture of the same view, any size, for what stands in front of a truck. Red and green hold the height of what each pixel shows, in track units: red x 256 + green = (height + 128) x 256. Blue is how much sun falls there, 0-255 |
+| `truck` | A Wavefront `.obj` with its `.mtl`: +x forward, +z up, one unit to a track unit, wheels resting on z = 0. Objects named `wheel...` turn. A material named `team...` takes the truck's colour |
+| `money`, `nitro` | The pickups, as `.obj` files standing on z = 0 |
+| `puff` | A row of square pictures of a puff, for dust, smoke and spray |
+| `team_red`, `team_yellow`, `team_blue`, `team_grey`, `dust`, `smoke`, `splash`, `flag` | Colours: three numbers from 0 to 1, linear |
+| `sun` | Towards the sun: x right, y up the screen, z up |
+| `sun_light`, `sky_light`, `bounce_light`, `exposure`, `saturation` | How the trucks are lit |
+| `bottom` | The line of the game's screen where the track's corner sits at height 0: 241 unless given |
+| `light` | How bright the game's colours are when the screen is fully lit, for its fades |
+
+| Track | `view` | `bottom` |
+|---|---|---|
+| Big Dukes | `05c365e92dfd5451` | 241 |
+| Blaster | `83b54af741c5130b` | 242 |
+| Cliffhanger | `368e7b85e81a8658` | 209 |
+| Fandango | `b14c883e32b8bc08` | 241 |
+| Huevos Grande | `7878c054d477c23a` | 241 |
+| Hurricane Gulch | `49d44c2cf85b8614` | 241 |
+| Sidewinder | `e702dbf5a97be3c6` | 241 |
+| Wipeout | `951c0f8381eb1f8b` | 241 |
+
+Trucks are drawn from the positions and angles in the game's memory, so they turn, pitch and roll freely where the original picks from a set of pictures. That memory is known for revision 4; other arcade revisions don't show scenes' trucks.
+
+### The other screens
+
+The title, the Speed Shop, the winners and the scores work from pictures too: a background, and parts shown while the game's own picture has certain colours in certain places. The comment at the top of [`src/present/hd_screen.h`](../src/present/hd_screen.h) lists every line.

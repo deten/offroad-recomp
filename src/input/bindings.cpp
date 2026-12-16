@@ -25,15 +25,6 @@ std::string join(const std::vector<std::string>& v) {
     return out;
 }
 
-bool is_ps(SDL_GamepadType t) {
-    return t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5;
-}
-
-bool is_nintendo(SDL_GamepadType t) {
-    return t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO || t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ||
-           t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT || t == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT;
-}
-
 } // namespace
 
 std::vector<SDL_Scancode> parse_keys(const std::string& list) {
@@ -43,20 +34,6 @@ std::vector<SDL_Scancode> parse_keys(const std::string& list) {
         if (k != SDL_SCANCODE_UNKNOWN) out.push_back(k);
     }
     return out;
-}
-
-std::string keys_label(const std::string& list) {
-    const auto v = split(list);
-    if (v.empty()) return "None";
-    std::string out;
-    for (std::size_t i = 0; i < v.size(); ++i)
-        out += (i == 0 ? "" : i + 1 == v.size() ? " or " : ", ") + v[i];
-    return out;
-}
-
-std::string first_key_label(const std::string& list) {
-    const auto v = split(list);
-    return v.empty() ? "None" : v[0];
 }
 
 PadBinding parse_pad(const std::string& name) {
@@ -74,44 +51,6 @@ PadBinding parse_pad(const std::string& name) {
         p.button = b;
     }
     return p;
-}
-
-std::string pad_label(const std::string& name, SDL_GamepadType t) {
-    const PadBinding p = parse_pad(name);
-    if (!p.valid) return "None";
-    const bool ps = is_ps(t), nin = is_nintendo(t);
-    const bool steam = t == SDL_GAMEPAD_TYPE_STEAM;  // a Steam Deck or Steam Controller, as printed on it
-    if (p.trigger) {
-        const bool left = p.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
-        return ps || steam ? (left ? "L2" : "R2") : nin ? (left ? "ZL" : "ZR") : (left ? "LT" : "RT");
-    }
-    switch (p.button) {
-        // Face buttons by position: south, east, west, north.
-        case SDL_GAMEPAD_BUTTON_SOUTH: return ps ? "Cross" : nin ? "B" : "A";
-        case SDL_GAMEPAD_BUTTON_EAST: return ps ? "Circle" : nin ? "A" : "B";
-        case SDL_GAMEPAD_BUTTON_WEST: return ps ? "Square" : nin ? "Y" : "X";
-        case SDL_GAMEPAD_BUTTON_NORTH: return ps ? "Triangle" : nin ? "X" : "Y";
-        case SDL_GAMEPAD_BUTTON_BACK:
-            return t == SDL_GAMEPAD_TYPE_PS5 ? "Create" : t == SDL_GAMEPAD_TYPE_PS4 ? "Share" : ps ? "Select"
-                 : nin ? "-" : t == SDL_GAMEPAD_TYPE_XBOXONE || steam ? "View" : "Back";
-        case SDL_GAMEPAD_BUTTON_START: return ps ? "Options" : nin ? "+" : steam ? "Menu" : "Start";
-        case SDL_GAMEPAD_BUTTON_GUIDE: return "Home";
-        case SDL_GAMEPAD_BUTTON_LEFT_STICK: return ps ? "L3" : "Left Stick";
-        case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return ps ? "R3" : "Right Stick";
-        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return ps || steam ? "L1" : nin ? "L" : "LB";
-        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return ps || steam ? "R1" : nin ? "R" : "RB";
-        case SDL_GAMEPAD_BUTTON_DPAD_UP: return "D-pad Up";
-        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return "D-pad Down";
-        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return "D-pad Left";
-        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return "D-pad Right";
-        // Back grips: a Steam Deck's and a Steam Controller's are R4, L4, R5, L5.
-        case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return steam ? "R4" : "Right Paddle";
-        case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: return steam ? "L4" : "Left Paddle";
-        case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: return steam ? "R5" : "Right Paddle 2";
-        case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: return steam ? "L5" : "Left Paddle 2";
-        case SDL_GAMEPAD_BUTTON_TOUCHPAD: return "Touchpad Click";
-        default: return name;
-    }
 }
 
 bool key_reserved(SDL_Scancode k) {

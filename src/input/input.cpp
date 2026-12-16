@@ -1,5 +1,7 @@
 #include "input/input.h"
 
+#include "ui/symbols.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -100,6 +102,7 @@ void Input::add_pad(SDL_JoystickID id) {
     SDL_Log("Gamepad connected: %s (type %s, gyro %d, accel %d, touchpads %d, steam input %d) -> player %d",
             p.name.c_str(), p.type.c_str(), p.has_gyro, p.has_accel, p.touchpads, p.via_steam_input,
             int(pads_.size()) + 1);
+    if (!key_used_ && last_pad_ == 0) last_pad_ = id;
     pads_.push_back(std::move(p));
 }
 
@@ -109,6 +112,7 @@ void Input::remove_pad(SDL_JoystickID id) {
     SDL_Log("Gamepad disconnected: %s", it->name.c_str());
     SDL_CloseGamepad(it->pad);
     pads_.erase(it);
+    if (last_pad_ == id) last_pad_ = pads_.empty() ? 0 : pads_[0].id;
 }
 
 void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
@@ -243,6 +247,7 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
             last_pad_ = 0;
+            key_used_ = true;
             if (claiming_ >= 0 && e.key.key == SDLK_ESCAPE) { claiming_ = -1; break; }
             switch (e.key.key) {
                 case SDLK_F1: actions->push_back(Action::ToggleView); break;
@@ -278,52 +283,63 @@ void Input::swap_seats(int player, int dir) {
     std::swap(pads_[std::size_t(player)], pads_[std::size_t(other)]);
 }
 
-Input::ButtonNames Input::button_names() const {
+namespace {
+// The kind of controller whose buttons look like this one's. A few are sold in another
+// layout than their type has: the labels SDL knows for the buttons decide.
+SDL_GamepadType looks_like(SDL_Gamepad* g) {
+    const SDL_GamepadType t = SDL_GetGamepadType(g);
+    const bool ps = t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5;
+    switch (SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_SOUTH)) {
+        case SDL_GAMEPAD_BUTTON_LABEL_B: return SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO;
+        case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return ps ? t : SDL_GAMEPAD_TYPE_PS4;
+        default: return t;
+    }
+}
+} // namespace
+
+SDL_GamepadType Input::first_pad_type() const {
+    return pads_.empty() ? SDL_GAMEPAD_TYPE_STANDARD : looks_like(pads_[0].pad);
+}
+
+Input::ButtonSymbols Input::button_symbols() const {
     const PadInfo* p = nullptr;
     for (const auto& pi : pads_)
         if (pi.id == last_pad_) p = &pi;
+    ButtonSymbols n;
     if (!p) {
-        auto first = [&](Bind b) { return first_key_label(key_names_[std::size_t(b)]); };
-        ButtonNames n;
-        n.keyboard = true;
-        n.confirm = "Enter";
-        n.back = "Backspace";
-        n.menu = "Esc";
+        auto first = [&](Bind b) { return first_key_symbol(key_names_[std::size_t(b)]); };
+        n.confirm = key_symbol(SDL_SCANCODE_RETURN);
+        n.back = key_symbol(SDL_SCANCODE_BACKSPACE);
+        n.menu = key_symbol(SDL_SCANCODE_ESCAPE);
         n.coin = first(Bind::Coin);
         n.gas = first(Bind::Gas);
         n.rewind = first(Bind::Rewind);
-        n.steer = first(Bind::Left) + "/" + first(Bind::Right);
+        n.steer = first(Bind::Left) + first(Bind::Right);
         n.nitro = first(Bind::Nitro);
-        n.view = "F1";
+        n.view = key_symbol(SDL_SCANCODE_F1);
+        n.steer_mode = key_symbol(SDL_SCANCODE_F4);
+        n.arrows = arrow_keys_symbols();
+        n.up_down = key_symbol(SDL_SCANCODE_UP) + key_symbol(SDL_SCANCODE_DOWN);
+        n.left_right = key_symbol(SDL_SCANCODE_LEFT) + key_symbol(SDL_SCANCODE_RIGHT);
         return n;
     }
-    auto label = [&](SDL_GamepadButton b) -> std::string {
-        switch (SDL_GetGamepadButtonLabel(p->pad, b)) {
-            case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
-            case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
-            case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
-            case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
-            case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
-            case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
-            case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
-            case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
-            default: return b == SDL_GAMEPAD_BUTTON_SOUTH ? "A" : "B";
-        }
-    };
-    const SDL_GamepadType t = SDL_GetGamepadType(p->pad);
-    const bool ps = t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5;
-    auto bound = [&](Bind b) { return pad_label(pad_names_[std::size_t(b)], t); };
-    ButtonNames n;
+    const SDL_GamepadType t = looks_like(p->pad);
+    auto bound = [&](Bind b) { return pad_symbol(pad_names_[std::size_t(b)], t); };
     n.keyboard = false;
-    n.confirm = label(SDL_GAMEPAD_BUTTON_SOUTH);
-    n.back = label(SDL_GAMEPAD_BUTTON_EAST);
-    n.menu = ps ? "Options" : t == SDL_GAMEPAD_TYPE_STEAM ? "Menu" : "Start";
+    n.confirm = pad_symbol("a", t);  // by place: the lowest of the four
+    n.back = pad_symbol("b", t);
+    n.menu = pad_symbol("start", t);
     n.coin = bound(Bind::Coin);
     n.gas = bound(Bind::Gas);
     n.rewind = bound(Bind::Rewind);
-    n.steer = "Stick";
+    n.steer = pad_move_symbol(PadMove::StickSteer, t);
     n.nitro = bound(Bind::Nitro);
     n.view = bound(Bind::View);
+    n.steer_mode = pad_symbol("rightshoulder", t);
+    n.arrows = pad_move_symbol(PadMove::Any, t);
+    n.up_down = pad_move_symbol(PadMove::UpDown, t);
+    n.left_right = pad_move_symbol(PadMove::LeftRight, t);
+    n.stick = pad_move_symbol(PadMove::Stick, t);
     return n;
 }
 

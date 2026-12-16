@@ -98,14 +98,19 @@ public:
     void claim_seat(int player) { claiming_ = player; }
     int claiming_seat() const { return claiming_; }
 
-    // Names for the confirm, back and menu buttons, for the device used last: keys after
-    // the keyboard, or the face-button labels of the controller (A/B, Cross/Circle...).
-    // Also the names of the coin button and the gas and rewind triggers.
-    struct ButtonNames {
+    // The symbols (ui/symbols.h) of what the menus and the game use, on the device used last:
+    // key caps after the keyboard, or that controller's own buttons. A controller counts as
+    // used from when it is connected until a key is pressed.
+    struct ButtonSymbols {
         bool keyboard = true;
-        std::string confirm, back, menu, coin, gas, rewind, steer, nitro, view;
+        std::string confirm, back, menu, coin, gas, rewind, steer, nitro, view, steer_mode;
+        std::string arrows;       // moving every way: the arrow keys or the D-pad
+        std::string up_down, left_right;
+        std::string stick;        // a controller's left stick; empty on the keyboard
     };
-    ButtonNames button_names() const;
+    ButtonSymbols button_symbols() const;
+    // What player 1's controller is, for its symbols: by the layout printed on its buttons.
+    SDL_GamepadType first_pad_type() const;
 
     // Rebinding: the next key (or controller button or trigger) pressed is taken for a
     // binding and does nothing else. Esc or Start cancels.
@@ -131,6 +136,7 @@ private:
     int menu_vertical_[kMaxPlayers] = {};
     int presses_logged_ = 0;  // the first controller presses go in the log, to see what arrives
     SDL_JoystickID last_pad_ = 0;  // 0: the keyboard was used last
+    bool key_used_ = false;
     SteerMode steer_mode_ = SteerMode::Stick;
     float sensitivity_ = 1.0f;
     bool invert_gyro_ = false;

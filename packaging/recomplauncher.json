@@ -546,7 +546,7 @@
       "id": "control_hints",
       "label": "Control Hints",
       "group": "Gameplay",
-      "help": "A bar naming the keys or buttons for the screen you are on.",
+      "help": "A bar showing the keys or buttons for the screen you are on, as they look on your keyboard or controller.",
       "choices": [
         {
           "label": "On",
@@ -867,6 +867,11 @@
       {
         "path": "{data}/mods"
       }
+    ],
+    "hd-packs": [
+      {
+        "path": "{data}/hd-packs"
+      }
     ]
   },
   "actions": [
@@ -879,6 +884,11 @@
       "id": "mods",
       "label": "Open Mods Folder",
       "open": "mods"
+    },
+    {
+      "id": "hd-packs",
+      "label": "Open HD Packs Folder",
+      "open": "hd-packs"
     }
   ],
   "exit_codes": {

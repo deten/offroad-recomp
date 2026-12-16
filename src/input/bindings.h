@@ -11,10 +11,6 @@ namespace offroad {
 
 // "Up,Z" -> the scancodes; unknown names are skipped.
 std::vector<SDL_Scancode> parse_keys(const std::string& list);
-// "Up,Z" -> "Up or Z"; "" -> "None".
-std::string keys_label(const std::string& list);
-// The first key only ("Up"), for short hints.
-std::string first_key_label(const std::string& list);
 
 // A controller binding: a button or a trigger.
 struct PadBinding {
@@ -24,8 +20,6 @@ struct PadBinding {
     SDL_GamepadAxis axis = SDL_GAMEPAD_AXIS_INVALID;
 };
 PadBinding parse_pad(const std::string& name);
-// What the button is called on that kind of controller: "RT" / "R2" / "ZR", "A" / "Cross".
-std::string pad_label(const std::string& name, SDL_GamepadType type);
 
 // Keys and buttons the menus keep for themselves, which can't be bound.
 bool key_reserved(SDL_Scancode k);

@@ -1,7 +1,6 @@
 #include "ui/overlay.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -19,6 +18,8 @@ std::string fmt(const char* f, ...) {
     va_end(ap);
     return buf;
 }
+// A string's width in letters, rounded up.
+std::size_t cells(const std::string& s) { return std::size_t(std::ceil(text_cells(s))); }
 } // namespace
 
 float Overlay::text_scale() const {
@@ -30,10 +31,42 @@ float Overlay::text_scale() const {
 
 void Overlay::text(float x, float y, const std::string& s, SDL_Color c) {
     const float k = fit_scale_ > 0 ? fit_scale_ : text_scale();
-    SDL_SetRenderScale(r_, k, k);
-    SDL_SetRenderDrawColor(r_, c.r, c.g, c.b, c.a);
-    SDL_RenderDebugText(r_, x / k, y / k, s.c_str());
-    SDL_SetRenderScale(r_, 1.0f, 1.0f);
+    for (const TextPiece& p : text_pieces(s)) {
+        if (p.symbol) {
+            x += draw_symbol_at(x, y, kGlyph * k, p.text, c.a);
+            continue;
+        }
+        SDL_SetRenderScale(r_, k, k);
+        SDL_SetRenderDrawColor(r_, c.r, c.g, c.b, c.a);
+        SDL_RenderDebugText(r_, x / k, y / k, p.text.c_str());
+        SDL_SetRenderScale(r_, 1.0f, 1.0f);
+        x += float(p.text.size()) * kGlyph * k;
+    }
+}
+
+float Overlay::draw_symbol_at(float x, float y, float h, const std::string& name, Uint8 alpha) {
+    const int ph = std::max(1, int(std::lround(h * kSymbolHeight)));
+    const std::string key = name + '\n' + std::to_string(ph);
+    SDL_Texture* t = cached(key);
+    if (!t) {
+        const SymbolPicture pic = draw_symbol(name, ph);
+        t = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, pic.w, pic.h);
+        if (t) {
+            SDL_UpdateTexture(t, nullptr, pic.rgba.data(), pic.w * 4);
+            SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+            keep(key, t);
+        }
+    }
+    const float cells = text_cells(symbol(name));
+    if (t) {
+        float tw = 0, th = 0;
+        SDL_GetTextureSize(t, &tw, &th);
+        SDL_SetTextureAlphaMod(t, alpha);
+        // On whole pixels, so its edges stay as drawn.
+        const SDL_FRect dst{std::round(x + (cells * h - tw) / 2), std::round(y + h / 2 - th / 2), tw, th};
+        SDL_RenderTexture(r_, t, nullptr, &dst);
+    }
+    return cells * h;
 }
 
 void Overlay::panel(float x, float y, float w, float h, Uint8 alpha) {
@@ -121,8 +154,8 @@ std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector
 
     std::size_t label_w = title.size(), value_w = 0;
     for (const auto& l : lines) {
-        label_w = std::max(label_w, l.label.size());
-        value_w = std::max(value_w, l.value.size() + (l.adjustable ? 4 : 0));
+        label_w = std::max(label_w, cells(l.label));
+        value_w = std::max(value_w, cells(l.value) + (l.adjustable ? 4 : 0));
     }
     const std::size_t cols = std::max<std::size_t>(label_w + value_w + 6, 40);
     // The footer's hints (separated by three spaces) wrap to the menu's width.
@@ -130,12 +163,12 @@ std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector
     for (std::size_t pos = 0; pos < footer.size();) {
         std::size_t end = footer.find("   ", pos);
         const std::string part = footer.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
-        if (!foot.empty() && foot.back().size() + 3 + part.size() + 4 <= cols) foot.back() += "   " + part;
+        if (!foot.empty() && cells(foot.back()) + 3 + cells(part) + 4 <= cols) foot.back() += "   " + part;
         else foot.push_back(part);
         pos = end == std::string::npos ? footer.size() : end + 3;
     }
     std::size_t foot_w = 0;
-    for (const auto& f : foot) foot_w = std::max(foot_w, f.size() + 4);
+    for (const auto& f : foot) foot_w = std::max(foot_w, cells(f) + 4);
     const float rows = 1.8f * float(lines.size() + foot.size()) + 6.0f;
     float k = text_scale();
     // Keep the whole menu on screen: shrink the text if it would not fit.
@@ -168,7 +201,7 @@ std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector
         text(x + g * 2, ly, l.label, c);
         if (!l.value.empty()) {
             const std::string v = l.adjustable ? "< " + l.value + " >" : l.value;
-            text(x + w - g * 2 - float(v.size()) * g, ly, v, c);
+            text(x + w - g * 2 - text_cells(v) * g, ly, v, c);
         }
         ly += lh;
     }
@@ -185,13 +218,13 @@ float Overlay::hint_bar(const std::string& hints, float alpha, bool top) {
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
     float k = text_scale() * 0.85f;
-    const float need = float(hints.size() + 4) * kGlyph * k;
+    const float need = (text_cells(hints) + 4) * kGlyph * k;
     if (need > float(ow)) k *= float(ow) / need;  // one line, shrunk to fit a narrow window
     fit_scale_ = k;
     const float g = kGlyph * k, h = g * 2.6f;
     const float y = top ? 0.0f : float(oh) - h;
     panel(0, y, float(ow), h, Uint8(200 * alpha));
-    const float w = float(hints.size()) * g;
+    const float w = text_cells(hints) * g;
     text((float(ow) - w) / 2, y + g * 0.8f, hints, {255, 236, 160, Uint8(255 * alpha)});
     fit_scale_ = 0;
     return h;
@@ -205,8 +238,8 @@ void Overlay::toast(const std::string& msg, double since) {
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
     // A long message is drawn smaller rather than cut off at the window's edges.
     const float full = text_scale(), widest = float(ow) * 0.96f;
-    const float k = std::min(full, widest / (float(msg.size() + 4) * kGlyph)), g = kGlyph * k;
-    const float w = float(msg.size() + 4) * g, h = g * 3;
+    const float k = std::min(full, widest / ((text_cells(msg) + 4) * kGlyph)), g = kGlyph * k;
+    const float w = (text_cells(msg) + 4) * g, h = g * 3;
     const float x = (float(ow) - w) / 2, y = kGlyph * full * 2;  // top centre, clear of menus and buttons
     panel(x, y, w, h, Uint8(200 * a));
     fit_scale_ = k;
@@ -220,10 +253,6 @@ namespace {
 constexpr SDL_Color kChalk{244, 241, 234, 255}, kGold{255, 210, 31, 255}, kKerb{224, 36, 42, 255},
                     kBlack{0, 0, 0, 255}, kDim{167, 172, 211, 255}, kText{232, 233, 244, 255};
 SDL_FColor fc(SDL_Color c) { return {c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, c.a / 255.0f}; }
-std::string upper(std::string s) {
-    for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
-    return s;
-}
 // Words of `s` in lines of at most `cols` characters.
 std::vector<std::string> wrap(const std::string& s, std::size_t cols) {
     std::vector<std::string> out;
@@ -287,12 +316,21 @@ void Overlay::slant(float x, float y, float w, float h, float cut, SDL_Color c) 
     quad({{x, y}, {x + w, y}, {x + w - cut, y + h}, {x, y + h}}, c);
 }
 
-SDL_Texture* Overlay::glyphs(const std::string& s) {
-    if (auto it = glyph_cache_.find(s); it != glyph_cache_.end()) return it->second;
+SDL_Texture* Overlay::cached(const std::string& key) {
+    auto it = glyph_cache_.find(key);
+    return it == glyph_cache_.end() ? nullptr : it->second;
+}
+
+void Overlay::keep(const std::string& key, SDL_Texture* t) {
     if (glyph_cache_.size() > 400) {  // labels change rarely: start again when it gets large
-        for (auto& [k, t] : glyph_cache_) SDL_DestroyTexture(t);
+        for (auto& [k, old] : glyph_cache_) SDL_DestroyTexture(old);
         glyph_cache_.clear();
     }
+    glyph_cache_[key] = t;
+}
+
+SDL_Texture* Overlay::glyphs(const std::string& s) {
+    if (SDL_Texture* t = cached(s)) return t;
     const int w = std::max<int>(1, int(s.size()) * int(kGlyph)), h = int(kGlyph);
     SDL_Texture* t = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, w, h);
     if (!t) return nullptr;
@@ -306,12 +344,25 @@ SDL_Texture* Overlay::glyphs(const std::string& s) {
     SDL_SetRenderDrawColor(r_, 255, 255, 255, 255);
     SDL_RenderDebugText(r_, 0, 0, s.c_str());
     SDL_SetRenderTarget(r_, old);
-    glyph_cache_[s] = t;
+    keep(s, t);
     return t;
 }
 
 void Overlay::big(float x, float y, float h, const std::string& s, SDL_Color c, float skew, bool bold) {
     if (s.empty()) return;
+    const auto pieces = text_pieces(s);
+    if (pieces.size() > 1 || pieces[0].symbol) {
+        for (const TextPiece& p : pieces) {
+            if (p.symbol) {
+                const SDL_FPoint o = at(x, y);
+                x += draw_symbol_at(o.x, o.y, h * cv_.s, p.text, c.a) / cv_.s;
+            } else {
+                big(x, y, h, p.text, c, skew, bold);
+                x += float(p.text.size()) * h;
+            }
+        }
+        return;
+    }
     SDL_Texture* t = glyphs(s);
     if (!t) return;
     const float w = float(s.size()) * h, lean = skew * h;
@@ -383,7 +434,7 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
     big(46, 26 + d, 44, name, kChalk);
     float cx = 50;
     if (!v.crumb.empty()) {
-        sticker(cx, 80 + d, upper(v.crumb), kGold, kBlack);
+        sticker(cx, 80 + d, upper_text(v.crumb), kGold, kBlack);
         cx += float(v.crumb.size()) * 13 + 34;
     }
     sticker(cx, 80 + d, v.version, kChalk, kBlack);
@@ -406,8 +457,8 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
         // Two columns, the text as large as lets both fit the card.
         std::size_t lw = 0, vw = 0;
         for (const MenuLine* m : table) {
-            lw = std::max(lw, m->label.size());
-            vw = std::max(vw, m->value.size());
+            lw = std::max(lw, cells(m->label));
+            vw = std::max(vw, cells(m->value));
         }
         const float th = std::clamp(600.0f / float(lw + vw + 2), 9.0f, 14.0f), pitch = th * 2;
         const float ch = 22 + pitch * float(table.size());
@@ -452,12 +503,12 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
         big(56, y + 14, 22, icon, kKerb, 0.15f);
         std::string value = m.value;
         if (on && m.adjustable && !value.empty()) value = "< " + value + " >";
-        const float vh = 16, vw = float(value.size()) * vh, right = w - 44;
+        const float vh = 16, vw = text_cells(value) * vh, right = w - 44;
         big(right - vw, y + 17, vh, value, kBlack, 0.1f, false);
         // The label as large as fits beside its value.
-        const std::string label = upper(m.label);
+        const std::string label = upper_text(m.label);
         const float room = right - (value.empty() ? 0 : vw + 18) - 96;
-        const float lh = std::clamp(room / std::max<float>(1, float(label.size())), 11.0f, wide ? 20.0f : 23.0f);
+        const float lh = std::clamp(room / std::max(1.0f, text_cells(label)), 11.0f, wide ? 20.0f : 23.0f);
         big(96, y + (kRow - lh) / 2, lh, label, m.enabled ? kBlack : SDL_Color{60, 60, 70, 255});
     }
     if (board_scroll_ > 0) big(base_w - 90, y0 - 15, 11, "^ MORE", kDim, 0, false);
@@ -467,13 +518,13 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
     const MenuLine* sel = v.selected >= 0 && v.selected < int(v.lines.size()) ? &v.lines[std::size_t(v.selected)] : nullptr;
     float sy = 466 + d;
     auto heading = [&](const std::string& s) {
-        big(722, sy, 12, upper(s), kDim, 0, true);
+        big(722, sy, 12, upper_text(s), kDim, 0, true);
         sy += 26;
     };
     auto meter_row = [&](const std::string& n, float level, const std::string& val) {
         big(722, sy, 14, n, kText, 0, true);
         meter(872, sy - 1, 262, level);
-        big(1222 - float(val.size()) * 14, sy, 14, val, kGold, 0, true);
+        big(1222 - text_cells(val) * 14, sy, 14, val, kGold, 0, true);
         sy += 30;
     };
     if (sel && sel->level >= 0) {
@@ -501,9 +552,9 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
     }
     std::string help = sel && !sel->help.empty() ? sel->help : v.help;
     if (!help.empty()) {
-        help = upper(help);
-        const float hh = std::clamp(1100.0f / float(help.size()), 9.0f, 15.0f);
-        const float hw = float(help.size()) * hh + 36;
+        help = upper_text(help);
+        const float hh = std::clamp(1100.0f / text_cells(help), 9.0f, 15.0f);
+        const float hw = text_cells(help) * hh + 36;
         const float hx = 640 - hw / 2;
         quad({{hx + 8, 618 + ex}, {hx + hw + 8, 618 + ex}, {hx + hw, 640 + ex}, {hx, 640 + ex}}, kBlack);
         big(hx + 18, 629 + ex - hh / 2, hh, help, kGold, 0.22f, true);
@@ -515,14 +566,13 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
     box(l, ly, r - l, 2, {44, 53, 119, 255});
     float kx = 40;
     for (const auto& [key, what] : v.legend) {
-        const float kw = std::max(26.0f, float(key.size()) * 11 + 12);
-        box(kx, ly + 12, kw, 22, {119, 119, 119, 255});
-        box(kx, ly + 10, kw, 22, kChalk);
-        big(kx + (kw - float(key.size()) * 11) / 2, ly + 16, 11, key, kBlack, 0, true);
-        big(kx + kw + 8, ly + 15, 13, what, kDim, 0, false);
-        kx += kw + 8 + float(what.size()) * 13 + 26;
+        constexpr float kh = 19, mid = 23.5f;  // the symbol beside letters this tall, centred in the strip
+        const float kw = text_cells(key) * kh;
+        big(kx, ly + mid - kh / 2, kh, key, kChalk, 0, true);
+        big(kx + kw + 8, ly + mid - 6.5f, 13, what, kText, 0, false);
+        kx += kw + 8 + float(what.size()) * 13 + 28;
     }
-    if (!v.corner.empty()) big(1240 - float(v.corner.size()) * 10, ly + 18, 10, v.corner, kDim, 0, false);
+    if (!v.corner.empty()) big(1240 - float(v.corner.size()) * 10, ly + 18.5f, 10, v.corner, kDim, 0, false);
     return rects;
 }
 
@@ -531,10 +581,14 @@ void Overlay::message_screen(const std::string& title, const std::vector<std::st
     float y = kGlyph * k * 2;
     text(kGlyph * k * 2, y, title, {255, 220, 90, 255});
     y += lh * 1.5f;
-    for (const auto& l : lines) {
-        text(kGlyph * k * 2, y, l);
-        y += lh;
-    }
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
+    const std::size_t cols = std::size_t(std::max(20.0f, float(ow) / (kGlyph * k) - 4));
+    for (const auto& l : lines)
+        for (const auto& part : cells(l) > cols ? wrap(l, cols) : std::vector<std::string>{l}) {  // a path can be long
+            text(kGlyph * k * 2, y, part);
+            y += lh;
+        }
 }
 
 } // namespace offroad

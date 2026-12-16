@@ -2,8 +2,10 @@
 
 Notable changes, newest first.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-16
 
+- The menus and hints show the keys and buttons themselves instead of their names: key caps with what is printed on your keyboard, and each controller's own buttons, for Xbox 360, Xbox One and Series, PlayStation 3, 4 and 5, Switch, GameCube and the Steam Deck and Steam Controller. They follow whatever you used last, and a connected controller's show from the start. Everywhere a control is named: the main menu, the pause menu, How to Play, the pages for changing keys and buttons, and the bar of hints in the game
+- HD packs can now redraw whole tracks and screens of the arcade version, not only tiles: a track as one picture of any size, with 3D trucks driven by the game's own positions and angles, dust, splashes and pickups, and the title, Speed Shop, winners and scores screens. The Original View button flips to the 1989 picture and back in the middle of a race. The trucks need the revision 4 romset. No such pack comes with the port yet; [docs/hd-packs.md](docs/hd-packs.md) has the format for making one, and the launcher has a button that opens the packs folder
 - Bring any one version. The arcade romset isn't needed any more: an SNES or NES cartridge dump on its own is enough to play, in the app and with `--game`. Add others when you like
 - European and Japanese cartridges: the SNES version's Europe and Japan releases and the NES version's Europe release are recognised by name. European ones run at 50 frames a second, as on a European console, with the sound at its own rate
 - The port finds the parts of the game it needs by the fingerprints of their code. When a cartridge's match, rumble, Time Trial, presence and achievements work on it with nothing else to set up; when they don't, those switch off and the game still plays
@@ -12,6 +14,9 @@ Notable changes, newest first.
 - `--arcade` names the arcade romset when `--game` is another version, and `--verify` checks cartridge dumps too
 - Not tried yet: a real European or Japanese cartridge dump. The 50 Hz consoles were tested with the USA games made over to run on them
 - Fixed: with more than one version's files set up, the arcade or SNES version could be left on the slower interpreter after starting, adding a game file or switching a mod, although its recompiled code had been built
+- Fixed: the NES version's choice of players took only Start; it now takes the usual pick buttons and Enter as well
+- Fixed: after one controller was unplugged and another connected, the hints went back to the keyboard's
+- Fixed: a long message on the "bring your game" screen ran off the edge of the window
 
 ## [0.8.0] - 2026-12-15
 

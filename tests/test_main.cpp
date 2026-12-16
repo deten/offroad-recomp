@@ -40,6 +40,7 @@
 #include "audio/post.h"
 #include "core/args.h"
 #include "input/bindings.h"
+#include "ui/symbols.h"
 #include "machine/code_marks.h"
 #include "machine/nes/nes_machine.h"
 #include "machine/snes/cart.h"
@@ -738,12 +739,68 @@ static void test_z80_timing() {
     }
 }
 
+// The symbols of keys and buttons shown in the menus and hints.
+static void test_symbols() {
+    auto name = [](const std::string& s) {
+        const auto p = text_pieces(s);
+        return p.size() == 1 && p[0].symbol ? p[0].text : "(" + s + ")";
+    };
+    CHECK(name(key_symbol(SDL_SCANCODE_UP)) == "key/@up" && name(key_symbol(SDL_SCANCODE_RETURN)) == "key/@return");
+    CHECK(name(key_symbol(SDL_SCANCODE_ESCAPE)) == "key/ESC" && name(key_symbol(SDL_SCANCODE_F11)) == "key/F11");
+    CHECK(name(key_symbol(SDL_SCANCODE_KP_8)) == "key/NUM 8" && name(first_key_symbol("Z,Up")) == "key/Z");
+    CHECK(keys_symbols("") == "None" && first_key_symbol("Nonsense") == "None" && pad_symbol("", SDL_GAMEPAD_TYPE_PS5) == "None");
+    // Keys stand apart with "or" before the last, and the words around a symbol are kept.
+    const auto keys = text_pieces("Nitro " + keys_symbols("Space,X,Left Ctrl") + " now");
+    CHECK(keys.size() == 7 && keys[0].text == "Nitro " && keys[1].text == "key/@space" && keys[2].text == " " &&
+          keys[3].text == "key/X" && keys[4].text == " or " && keys[5].text == "key/CTRL" && keys[6].text == " now");
+    CHECK(text_cells("Nitro") == 5 && text_cells(key_symbol(SDL_SCANCODE_SPACE)) > text_cells(key_symbol(SDL_SCANCODE_A)));
+    CHECK(upper_text("press " + key_symbol(SDL_SCANCODE_UP)) == "PRESS " + key_symbol(SDL_SCANCODE_UP));
+    // Buttons look as they do on that controller.
+    CHECK(name(pad_symbol("a", SDL_GAMEPAD_TYPE_XBOXONE)) == "xbox/a" && name(pad_symbol("a", SDL_GAMEPAD_TYPE_PS5)) == "ps5/a");
+    CHECK(name(pad_symbol("righttrigger", SDL_GAMEPAD_TYPE_STEAM)) == "steam/righttrigger");
+    CHECK(name(pad_symbol("back", SDL_GAMEPAD_TYPE_STANDARD)) == "xbox360/back");
+    // Every key the game can bind, and every button of every controller, has a picture: some
+    // of it solid, its corners clear, and no two buttons of a controller alike.
+    auto drawn = [](const std::string& s) {
+        for (const auto& p : text_pieces(s)) {
+            if (!p.symbol) return std::vector<std::uint8_t>{};
+            const SymbolPicture pic = draw_symbol(p.text, 40);
+            std::size_t solid = 0;
+            for (std::size_t i = 3; i < pic.rgba.size(); i += 4) solid += pic.rgba[i] == 255;
+            if (pic.h != 40 || pic.w < 40 || pic.w > 200 || solid * 4 < pic.rgba.size() / 4 || pic.rgba[3] != 0) return std::vector<std::uint8_t>{};
+            return pic.rgba;
+        }
+        return std::vector<std::uint8_t>{};
+    };
+    for (int k = 0; k < SDL_SCANCODE_COUNT; ++k) {
+        const std::string n = SDL_GetScancodeName(SDL_Scancode(k));
+        if (n.empty() || n.size() > 12) continue;
+        if (drawn(key_symbol(SDL_Scancode(k))).empty()) std::printf("  no picture for the key %s\n", n.c_str());
+        CHECK(!drawn(key_symbol(SDL_Scancode(k))).empty());
+    }
+    CHECK(text_pieces(arrow_keys_symbols()).size() == 4);
+    for (int t = 0; t < SDL_GAMEPAD_TYPE_COUNT; ++t) {
+        const auto type = SDL_GamepadType(t);
+        std::set<std::vector<std::uint8_t>> seen;
+        std::vector<std::string> all;
+        for (int b = 0; b <= SDL_GAMEPAD_BUTTON_LEFT_PADDLE2; ++b) all.push_back(pad_symbol(SDL_GetGamepadStringForButton(SDL_GamepadButton(b)), type));
+        for (const char* trigger : {"lefttrigger", "righttrigger"}) all.push_back(pad_symbol(trigger, type));
+        for (int m = 0; m <= int(PadMove::StickSteer); ++m) all.push_back(pad_move_symbol(PadMove(m), type));
+        for (const auto& s : all) {
+            auto pic = drawn(s);
+            if (pic.empty()) std::printf("  no picture for %s\n", name(s).c_str());
+            CHECK(!pic.empty());
+            if (!seen.insert(std::move(pic)).second) std::printf("  looks like another: %s\n", name(s).c_str());
+        }
+        CHECK(seen.size() == all.size());
+    }
+}
+
 static void test_bindings() {
     // The defaults are the controls the game always had.
     const auto keys = default_keys();
     CHECK(parse_keys(keys[std::size_t(Bind::Gas)]) == (std::vector<SDL_Scancode>{SDL_SCANCODE_UP, SDL_SCANCODE_Z}));
     CHECK(parse_keys(keys[std::size_t(Bind::Nitro)]).size() == 3);
-    CHECK(keys_label("Space,X,Left Ctrl") == "Space, X or Left Ctrl" && keys_label("") == "None");
     CHECK(parse_keys("Up, Nonsense ,Z").size() == 2);
     const auto pads = default_pad_buttons();
     const PadBinding gas = parse_pad(pads[std::size_t(Bind::Gas)]);
@@ -751,15 +808,6 @@ static void test_bindings() {
     const PadBinding nitro = parse_pad(pads[std::size_t(Bind::Nitro)]);
     CHECK(nitro.valid && !nitro.trigger && nitro.button == SDL_GAMEPAD_BUTTON_SOUTH);
     CHECK(!parse_pad("").valid && !parse_pad("nonsense").valid);
-    // Labels follow the controller family.
-    CHECK(pad_label("righttrigger", SDL_GAMEPAD_TYPE_XBOXONE) == "RT" && pad_label("righttrigger", SDL_GAMEPAD_TYPE_PS5) == "R2");
-    CHECK(pad_label("a", SDL_GAMEPAD_TYPE_PS4) == "Cross" && pad_label("back", SDL_GAMEPAD_TYPE_PS5) == "Create");
-    CHECK(pad_label("leftshoulder", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO) == "L");
-    // A Steam Controller or Steam Deck, as printed on it.
-    CHECK(pad_label("back", SDL_GAMEPAD_TYPE_STEAM) == "View" && pad_label("start", SDL_GAMEPAD_TYPE_STEAM) == "Menu");
-    CHECK(pad_label("leftshoulder", SDL_GAMEPAD_TYPE_STEAM) == "L1" && pad_label("righttrigger", SDL_GAMEPAD_TYPE_STEAM) == "R2");
-    CHECK(pad_label("leftshoulder", SDL_GAMEPAD_TYPE_XBOXONE) == "LB" && pad_label("back", SDL_GAMEPAD_TYPE_XBOX360) == "Back");
-
     // A key moves: binding Z to nitro takes it off gas, and the menus' keys can't be taken.
     Settings s;
     bind_key(s, Bind::Nitro, SDL_SCANCODE_Z);
@@ -2680,7 +2728,7 @@ static bool sprite_list_check(const Romset& r) {
 // HD screens: known by their colours, parts and text by condition, and held while the game draws.
 static void test_hd_screens() {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "offroad-screen-test";
+    const fs::path dir = test_temp() / "offroad-screen-test";
     std::error_code ec;
     fs::remove_all(dir, ec);
     const fs::path shop = dir / "scenes" / "shop";
@@ -2772,7 +2820,7 @@ static void test_hd_screens() {
 // A scene made here: a green screen, a box for a truck, and no pickups.
 static void test_hd_scenes() {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "offroad-scene-test";
+    const fs::path dir = test_temp() / "offroad-scene-test";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "scenes" / "one", ec);
@@ -4994,6 +5042,7 @@ int main(int argc, char** argv) {
     test_z80_timing();
     test_args();
     test_bindings();
+    test_symbols();
     test_snes_cart();
     test_w65816_cycles();
     test_w65816_arithmetic();

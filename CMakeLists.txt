@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)  # FetchContent_Declare(EXCLUDE_FROM_ALL)
 
 project(OffroadRecomp
-    VERSION 0.8.0
+    VERSION 0.9.0
     DESCRIPTION "Unofficial native runtime for the Super Off-Road arcade romset (bring your own files)"
     LANGUAGES C CXX)
 
@@ -79,6 +79,7 @@ add_library(offroad_core STATIC
     src/audio/mixer.cpp
     src/audio/post.cpp
     src/input/bindings.cpp
+    src/ui/symbols.cpp
     src/machine/nes/apu.cpp
     src/machine/nes/cart.cpp
     src/machine/nes/nes.cpp

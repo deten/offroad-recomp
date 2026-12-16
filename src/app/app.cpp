@@ -211,6 +211,7 @@ int App::run(int argc, char** argv) {
     {
         std::error_code ec;
         std::filesystem::create_directories(mods_dir(), ec);  // there for the player to find
+        std::filesystem::create_directories(hd_packs_dir(), ec);
         rescan_mods();
         if (!mods_found_.empty()) SDL_Log("Mods found: %zu, on: %zu", mods_found_.size(), enabled_mods().size());
     }
@@ -1149,7 +1150,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         {
             std::string pack = settings_.hd_pack.empty() ? "Off" : settings_.hd_pack;
             if (!settings_.hd_pack.empty() && !hd_error_.empty()) pack += " (not loaded)";
-            v.push_back({Item::HdPack, {"HD Tile Pack (Enhanced)", pack, true}});
+            v.push_back({Item::HdPack, {"HD Pack (Enhanced)", pack, true}});
             v.push_back({Item::DumpTiles, {"Dump Tiles for Packs", on_off(dumper_ != nullptr), true}});
         }
         {
@@ -1208,13 +1209,12 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Keys || page_ == Page::Buttons) {
         const bool pad = page_ == Page::Buttons;
-        const auto& pads = input_.pads();
-        const SDL_GamepadType type = pads.empty() ? SDL_GAMEPAD_TYPE_STANDARD : SDL_GetGamepadType(pads[0].pad);
+        const SDL_GamepadType type = input_.first_pad_type();
         for (int i = 0; i < kBindCount; ++i) {
             const Bind b = Bind(i);
             if (pad ? !bind_on_pad(b) : !bind_on_keyboard(b)) continue;
-            std::string value = pad ? pad_label(settings_.pad_buttons[std::size_t(i)], type)
-                                    : keys_label(settings_.keys[std::size_t(i)]);
+            std::string value = pad ? pad_symbol(settings_.pad_buttons[std::size_t(i)], type)
+                                    : keys_symbols(settings_.keys[std::size_t(i)]);
             if (capture_bind_ == i) value = pad ? "Press a button..." : "Press a key...";
             v.push_back({Item(int(Item::BindLeft) + i), {bind_title(b), value}});
         }
@@ -1260,9 +1260,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             if (st == RL_RA_SIGNED_OUT || st == RL_RA_SIGNING_IN) {
                 const bool typing_user = editing_address_ && typing_into_ == &ra_user_;
                 const bool typing_pass = editing_address_ && typing_into_ == &ra_password_;
-                v.push_back({Item::RaUser, {typing_user ? "User Name (Enter: done)" : "User Name",
+                v.push_back({Item::RaUser, {typing_user ? "User Name (" + key_symbol(SDL_SCANCODE_RETURN) + " done)" : "User Name",
                                             ra_user_.empty() && !typing_user ? "(type it)" : ra_user_ + (typing_user ? "_" : "")}});
-                v.push_back({Item::RaPassword, {typing_pass ? "Password (Enter: done)" : "Password",
+                v.push_back({Item::RaPassword, {typing_pass ? "Password (" + key_symbol(SDL_SCANCODE_RETURN) + " done)" : "Password",
                                                 ra_password_.empty() && !typing_pass ? "(type it)"
                                                     : std::string(ra_password_.size(), '*') + (typing_pass ? "_" : "")}});
                 v.push_back({Item::RaSignIn, {st == RL_RA_SIGNING_IN ? "Signing In..." : "Sign In", "", false,
@@ -1340,7 +1340,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::NetHost, {"Host a Game", "Port " + std::to_string(settings_.net_port)}});
             std::string addr = settings_.net_address.empty() ? std::string("(type it)") : settings_.net_address;
             if (editing_address_ && typing_into_ == &settings_.net_address) addr = settings_.net_address + "_";
-            v.push_back({Item::NetAddress, {editing_address_ && typing_into_ == &settings_.net_address ? "Address (Enter: done)" : "Address to Join", addr}});
+            v.push_back({Item::NetAddress, {editing_address_ && typing_into_ == &settings_.net_address ? "Address (" + key_symbol(SDL_SCANCODE_RETURN) + " done)" : "Address to Join", addr}});
             v.push_back({Item::NetJoin, {"Join", "", false, !settings_.net_address.empty()}});
             v.push_back({Item::NetDelay, {"Input Delay (host)", std::to_string(settings_.net_delay) + (settings_.net_delay == 1 ? " frame" : " frames"), true}});
         } else {
@@ -1363,28 +1363,28 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::HowTo) {
         // The controls for the device used last: the keyboard, or that controller's buttons.
-        const auto b = input_.button_names();
+        const auto b = input_.button_symbols();
         auto info = [&](const char* what, const std::string& how) {
             MenuLine l{what, how};
             l.info = true;
             v.push_back({Item::Info, l});
         };
-        auto keys = [&](Bind k) { return keys_label(settings_.keys[std::size_t(k)]); };
+        auto keys = [&](Bind k) { return keys_symbols(settings_.keys[std::size_t(k)]); };
         if (console_playing()) {
             const std::string gas_keys = snes_gas_keys(settings_);
             const char* start = nes_playing() ? "Start" : "Start, and join on the driver screen";
             if (b.keyboard) {
                 info(start, keys(Bind::Coin));
-                info("Steer", keys(Bind::Left) + " / " + keys(Bind::Right));
-                info("Move in menus", "Arrow keys");
-                info("Gas, and pick in menus", keys_label(gas_keys));
+                info("Steer", keys(Bind::Left) + keys(Bind::Right));
+                info("Move in menus", b.arrows);
+                info("Gas, and pick in menus", keys_symbols(gas_keys));
                 info("Nitro (also picks)", keys(Bind::Nitro));
                 info("Rewind (hold)", keys(Bind::Rewind));
-                info("Original / Enhanced view", "F1");
-                info("Menu", "Esc");
+                info("Original / Enhanced view", b.view);
+                info("Menu", b.menu);
             } else {
                 info(start, b.coin);
-                info("Steer, and move in menus", "D-pad or left stick");
+                info("Steer, and move in menus", b.arrows + " or " + b.stick);
                 info("Gas, and pick in menus", b.gas);
                 info("Nitro (also picks)", b.nitro);
                 info("Rewind (hold)", b.rewind);
@@ -1393,25 +1393,25 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             }
         } else if (b.keyboard) {
             info("Insert a coin and join", keys(Bind::Coin));
-            info("Steer", keys(Bind::Left) + " / " + keys(Bind::Right));
+            info("Steer", keys(Bind::Left) + keys(Bind::Right));
             info("Gas", keys(Bind::Gas));
             info("Nitro", keys(Bind::Nitro));
-            info("Pick (initials, Speed Shop)", "Arrows, then " + b.nitro);
+            info("Pick (initials, Speed Shop)", b.arrows + " then " + b.nitro);
             info("Birth year 2000 or later", "Up past 30: 00-29");
             info("Rewind (hold)", keys(Bind::Rewind));
-            info("Original / Enhanced view", "F1");
-            info("Menu", "Esc");
-            info("Fullscreen", "F11 or Alt+Enter");
+            info("Original / Enhanced view", b.view);
+            info("Menu", b.menu);
+            info("Fullscreen", key_symbol(SDL_SCANCODE_F11) + " or " + key_symbol(SDL_SCANCODE_LALT) + key_symbol(SDL_SCANCODE_RETURN));
         } else {
             info("Insert a coin and join", b.coin);
-            info("Steer", "Left stick or D-pad");
+            info("Steer", b.stick + " or " + b.left_right);
             info("Gas", b.gas);
             info("Nitro", b.nitro);
-            info("Pick (initials, Speed Shop)", "D-pad or stick, then " + b.nitro);
+            info("Pick (initials, Speed Shop)", b.arrows + " or " + b.stick + " then " + b.nitro);
             info("Birth year 2000 or later", "Up past 30: 00-29");
             info("Rewind (hold)", b.rewind);
             info("Original / Enhanced view", b.view);
-            info("Steering: stick, gyro, pad", b.gas == "R2" ? "R1" : "RB");
+            info("Steering: stick, gyro, pad", b.steer_mode);
             info("Menu", b.menu);
         }
         v.push_back({Item::Back, {"Back"}});
@@ -1752,7 +1752,7 @@ void App::menu_activate(int dir) {
                 if (names[std::size_t(k)] == settings_.hd_pack) i = k;
             settings_.hd_pack = names[std::size_t(cycle(i, int(names.size())))];
             if (names.size() == 1)
-                show_toast("No HD tile packs: put one in " + path_to_utf8(hd_packs_dir()));
+                show_toast("No HD packs: put one in " + path_to_utf8(hd_packs_dir()));
             apply_hd_pack();
             break;
         }
@@ -2324,7 +2324,7 @@ void App::apply_hd_pack() {
     if (!hd_pack_.load(hd_packs_dir() / path_from_utf8(settings_.hd_pack), error) && scenes == 0) {
         hd_error_ = error;
         SDL_Log("HD tile pack %s: %s", settings_.hd_pack.c_str(), error.c_str());
-        show_toast("HD tile pack not loaded: " + error);
+        show_toast("HD pack not loaded: " + error);
         return;
     }
     hd_loaded_ = settings_.hd_pack;
@@ -2340,7 +2340,7 @@ void App::apply_hd_pack() {
     }
     SDL_Log("HD tile pack %s: %zu tiles at %dx%s", hd_loaded_.c_str(), hd_pack_.count(), hd_pack_.scale(),
             hd_pack_.skipped() ? (", " + std::to_string(hd_pack_.skipped()) + " files skipped").c_str() : "");
-    show_toast("HD tile pack: " + std::to_string(hd_pack_.count()) + " tiles");
+    show_toast("HD pack: " + std::to_string(hd_pack_.count()) + " tiles");
 }
 
 // Events from each version's watcher. The SNES and NES versions' achievement events and
@@ -2540,6 +2540,9 @@ void App::run_ui_script(std::vector<Action>& actions) {
             SDL_PushEvent(&k);
             input_.script_key(k.key.scancode, down);
         }
+        // pad=KIND plugs in a pretend controller (xbox360, xbox, ps3, ps4, ps5, switch, steam,
+        // gamecube), to check the symbols shown for it; another pad= takes its place.
+        if (w.rfind("pad=", 0) == 0) script_pad(w.substr(4));
         if (w.rfind("size=", 0) == 0) {  // size=WxH: resize the window (a Steam Deck is 1280x800)
             int sw = 0, sh = 0;
             if (std::sscanf(w.c_str() + 5, "%dx%d", &sw, &sh) == 2 && sw > 0 && sh > 0) SDL_SetWindowSize(window_, sw, sh);
@@ -2553,6 +2556,27 @@ void App::run_ui_script(std::vector<Action>& actions) {
             SDL_RenderCoordinatesToWindow(renderer_, x, y, &e.button.x, &e.button.y);
             handle_mouse(e);
         }
+    }
+}
+
+void App::script_pad(const std::string& kind) {
+    static const struct { const char* kind; Uint16 vendor, product; } pads[] = {
+        {"xbox360", 0x045e, 0x028e}, {"xbox", 0x045e, 0x0b12}, {"ps3", 0x054c, 0x0268}, {"ps4", 0x054c, 0x09cc},
+        {"ps5", 0x054c, 0x0ce6}, {"switch", 0x057e, 0x2009}, {"steam", 0x28de, 0x1302}, {"gamecube", 0x057e, 0x0337}};
+    if (script_pad_) SDL_DetachVirtualJoystick(script_pad_);
+    script_pad_ = 0;
+    for (const auto& p : pads) {
+        if (kind != p.kind) continue;
+        SDL_VirtualJoystickDesc d;
+        SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        d.vendor_id = p.vendor;
+        d.product_id = p.product;
+        d.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        d.name = p.kind;
+        script_pad_ = SDL_AttachVirtualJoystick(&d);
+        if (!script_pad_) SDL_Log("No pretend controller: %s", SDL_GetError());
     }
 }
 
@@ -2976,7 +3000,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::ToOnline: return "Race friends over the internet or a home network";
         case Item::ToMods: return "Switch mods on and off, or add new ones";
         case Item::ToRa: return "Sign in and earn achievements";
-        case Item::View: return "Original is the game's own picture; Enhanced uses the settings below (F1)";
+        case Item::View: return "Original is the game's own picture; Enhanced uses the settings below " + key_symbol(SDL_SCANCODE_F1);
         case Item::Scale: return "Integer keeps every pixel the same size";
         case Item::Filter: return "Sharp keeps pixels crisp at any size";
         case Item::Crt: return "A curved tube with a glow, like the cabinet's";
@@ -2988,13 +3012,13 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::ColourBlind: return "Shifts colours that are hard to tell apart";
         case Item::Blend: return "Mixes frames to soften flicker";
         case Item::Border: return "What fills the sides of a wide screen";
-        case Item::HdPack: return "Replacement tiles in more detail";
+        case Item::HdPack: return "The game redrawn in more detail, from a pack of pictures";
         case Item::DumpTiles: return "Saves the game's tiles, for making packs";
         case Item::ShaderFolder: return "A slang shader for the picture";
         case Item::ShaderPreset: return "Which of the shader's presets";
         case Item::Vsync: return "No tearing; may add a little delay";
         case Item::FrameLimit: return "How often the screen is drawn";
-        case Item::Fullscreen: return "Also F11 or Alt+Enter";
+        case Item::Fullscreen: return "Also " + key_symbol(SDL_SCANCODE_F11) + " or " + key_symbol(SDL_SCANCODE_LALT) + key_symbol(SDL_SCANCODE_RETURN);
         case Item::UiScale: return "The size of the menus in the game";
         case Item::Hud: return "Frame rate and timing in a corner";
         case Item::Volume: return "How loud the game is";
@@ -3080,7 +3104,7 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
     BoardView v;
     v.look = int(edition_);
     v.version = edition_ == Edition::Arcade ? "ARCADE" : edition_name(edition_);
-    const auto b = input_.button_names();
+    const auto b = input_.button_symbols();
     if (page_ == Page::Closed) {
         v.lines = launch_lines();
         v.selected = title_hover_;
@@ -3110,16 +3134,17 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
                 if (!l.info) l.help = v.help;
         }
         if ((page_ == Page::Keys || page_ == Page::Buttons) && input_.capturing())
-            v.help = page_ == Page::Keys ? "Press the new key; Esc cancels" : "Press the new button or trigger; Start cancels";
+            v.help = page_ == Page::Keys ? "Press the new key; " + key_symbol(SDL_SCANCODE_ESCAPE) + " cancels"
+                                          : "Press the new button or trigger; " + pad_symbol("start", input_.first_pad_type()) + " cancels";
     }
     auto pct = [](int n) { return std::to_string(n) + "%"; };
     v.glance = {{"Volume", settings_.volume ? pct(settings_.volume) : "Muted", float(settings_.volume) / 100},
                 {"Rumble", settings_.rumble ? pct(settings_.rumble) : "Off", float(settings_.rumble) / 100},
                 {"Scanlines", settings_.enhanced.scanlines ? pct(settings_.enhanced.scanlines) : "Off",
                  float(settings_.enhanced.scanlines) / 100}};
-    v.legend.push_back({b.keyboard ? "Up/Down" : "D-pad", "Move"});
+    v.legend.push_back({b.up_down, "Move"});
     const bool adjust = v.selected >= 0 && v.selected < int(v.lines.size()) && v.lines[std::size_t(v.selected)].adjustable;
-    if (adjust) v.legend.push_back({b.keyboard ? "Left/Right" : "Left/Right", "Change"});
+    if (adjust) v.legend.push_back({b.left_right, "Change"});
     v.legend.push_back({b.confirm, "Select"});
     if (page_ != Page::Closed) v.legend.push_back({b.back, "Back"});
     else v.legend.push_back({b.coin, console_playing() ? "Start" : "Coin"});
@@ -3129,35 +3154,35 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
 
 std::string App::control_hint() const {
     if (!machine_) return {};
-    const auto b = input_.button_names();
+    const auto b = input_.button_symbols();
     const std::string steer = b.steer;
     const std::string nitro = b.nitro;
     // The launch screen: Up/Down and Confirm in its menu, or the coin button straight away.
     if (attract_mode() && net_)  // online: no launch menu, the coin button starts
         return b.coin + (snes_playing() ? "  Start and join   " : nes_playing() ? "  Start   " : "  Insert coin   ") + b.menu + "  Menu";
     if (attract_mode())
-        return b.confirm + "  Select   " + (b.keyboard ? "Up/Down" : "D-pad") + "  Move   " + b.coin +
-               (console_playing() ? "  Start" : "  Insert coin") + (b.keyboard ? "   F1  Original view" : "");
+        return b.confirm + "  Select   " + b.up_down + "  Move   " + b.coin +
+               (console_playing() ? "  Start" : "  Insert coin") + "   " + b.view + "  Original view";
     if (nes_playing()) {
-        const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;
+        const std::string gas = b.keyboard ? first_key_symbol(snes_gas_keys(settings_)) : b.gas;
         if (nes_->choosing_players())
-            return std::string(b.keyboard ? "Up/Down" : "D-pad") + "  Move   " + (b.keyboard ? "Enter" : nitro) + "  Pick   " + b.menu + "  Menu";
+            return b.up_down + "  Move   " + (b.keyboard ? b.confirm : nitro) + "  Pick   " + b.menu + "  Menu";
         if (!nes_watcher_.view().racing)  // the names, flags, the shop, the results
-            return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas + "  Pick   Name: pick FINISH   Shop: Next Race   " +
+            return b.arrows + "  Move   " + gas + "  Pick   Name: pick FINISH   Shop: Next Race   " +
                    b.menu + "  Menu";
         return steer + "  Steer   " + gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " + b.menu + "  Menu";
     }
     if (snes_playing()) {
-        const std::string gas = b.keyboard ? first_key_label(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
+        const std::string gas = b.keyboard ? first_key_symbol(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
         if (!snes_watcher_.view().racing)  // the driver names, the shop, the results
-            return std::string(b.keyboard ? "Arrows" : "D-pad") + "  Move   " + gas +
+            return b.arrows + "  Move   " + gas +
                    "  Pick   Name: pick EXIT (Up from the top row)   Shop: Start Next Race   " + b.menu + "  Menu";
         return steer + "  Steer   " + gas + "  Gas / Pick   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
                b.menu + "  Menu";
     }
     const bool rev4 = romset_.version == GameVersion::Rev4;
     if (rev4 && !watcher_.view().racing) {  // initials, birthdate, Speed Shop, results
-        std::string h = (b.keyboard ? std::string("Arrows") : steer) + "  Move   " + nitro + "  Pick   ";
+        std::string h = b.arrows + "  Move   " + nitro + "  Pick   ";
         // The year list opens on 30-99; 00-29 are above it, out of sight until the cursor
         // goes up past 30. Two digits: 05 does for 1905 or 2005 (the game only matches it).
         for (int p = 0; p < 3; ++p)
@@ -3523,7 +3548,7 @@ void App::render() {
         lines.push_back("");
         if (!snes_error_.empty()) lines.push_back("SNES file: " + snes_error_);
         if (!nes_error_.empty()) lines.push_back("NES file: " + nes_error_);
-        lines.push_back("Drop it onto this window, or press Enter / A to choose.");
+        lines.push_back("Drop it onto this window, or press " + input_.button_symbols().confirm + " to choose.");
         overlay_->message_screen("Offroad Recomp: bring your game", lines);
     }
 
@@ -3563,8 +3588,8 @@ void App::render() {
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
                                        "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS",
                                        "RETROACHIEVEMENTS", "ADD MODS", "TIME TRIAL", "TIME TRIAL", "BEST TIMES"};
-        const auto b = input_.button_names();
-        std::string hint = b.confirm + " select   Left/Right change   " + b.back + " back   " + b.menu + " close";
+        const auto b = input_.button_symbols();
+        std::string hint = b.confirm + " select   " + b.left_right + " change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)
             hint = snes_playing()
                        ? "Start at the title, Select to join   Pick letters for your name, then EXIT   "
@@ -3576,10 +3601,11 @@ void App::render() {
                          "Buy upgrades in the Speed Shop, then race   " + b.back + " back";
         if (page_ == Page::Keys || page_ == Page::Buttons)
             hint = input_.capturing()
-                       ? std::string(page_ == Page::Keys ? "Press the new key   Esc cancels"
-                                                         : "Press the new button or trigger   Start cancels")
-                       : b.confirm + " change   The menus keep Enter, Esc, Backspace and the arrows   " + b.back + " back";
-        if (page_ == Page::Players) hint = b.confirm + " then press any button on that player's controller   Left/Right swap   " + b.back + " back";
+                       ? page_ == Page::Keys ? "Press the new key   " + key_symbol(SDL_SCANCODE_ESCAPE) + " cancels"
+                                             : "Press the new button or trigger   " + pad_symbol("start", input_.first_pad_type()) + " cancels"
+                       : b.confirm + " change   The menus keep " + key_symbol(SDL_SCANCODE_RETURN) + key_symbol(SDL_SCANCODE_ESCAPE) +
+                             key_symbol(SDL_SCANCODE_BACKSPACE) + arrow_keys_symbols() + "   " + b.back + " back";
+        if (page_ == Page::Players) hint = b.confirm + " then press any button on that player's controller   " + b.left_right + " swap   " + b.back + " back";
         menu_rects_ = overlay_->menu(titles[int(page_)], lines, menu_sel_, hint);
     } else {
         menu_rects_.clear();
