@@ -169,6 +169,33 @@ private:
     std::uint32_t io_version_ = 2;  // the save state version serialize() reads or writes
     void build_spans();
 
+    // The sprite list, for HD scenes. The master hands the slave a list of sprites in video
+    // RAM and then a marker; the slave's picture of them is on screen from the second frame
+    // after. Kept for the last frames so that a state load
+    // (rewind, rollback, run-ahead) finds its list again; it is no part of save states.
+    struct SpriteList {
+        using Batch = std::shared_ptr<const std::vector<FrameSprite>>;
+        std::array<std::uint8_t, 8> bytes{};  // the sprite being written
+        std::uint16_t after = 0;              // where the list ends so far
+        std::vector<FrameSprite> building;
+        std::vector<std::pair<int, Batch>> waiting;  // frames until shown
+        Batch shown, before;  // on screen, and on screen until then
+        int age = 0;
+    };
+    struct SpriteHistory {
+        std::uint64_t frame = ~0ull, hash = 0;
+        SpriteList list;
+    };
+    static constexpr std::size_t kSpriteHistory = 1024;  // about 15 seconds
+    SpriteList sprite_list_;
+    std::vector<SpriteHistory> sprite_history_;
+    void sprite_list_w(std::uint16_t addr, std::uint8_t v);
+    void sprite_list_end();
+    void sprite_list_tick();       // a new frame begins
+    void sprite_list_remember();   // this frame's list, for state loads
+    void sprite_list_recall();
+    void build_sprites();
+
     // RAM
     std::array<std::uint8_t, 0x1000> master_ram_{};
     int first_race_original_ = -1;  // the race order's first entry, while set_first_race changes it

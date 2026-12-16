@@ -101,6 +101,7 @@ App::~App() {
     if (audio_) SDL_DestroyAudioStream(audio_);
     shader_.reset();
     presenter_.reset();
+    hd_scenes_.clear();  // its textures belong to the renderer
     overlay_.reset();
     if (renderer_) SDL_DestroyRenderer(renderer_);
     if (window_) SDL_DestroyWindow(window_);
@@ -2144,12 +2145,15 @@ void App::apply_shader() {
 void App::apply_hd_pack() {
     if (settings_.hd_pack == hd_loaded_ && hd_error_.empty()) return;
     presenter_->set_hd_pack(nullptr);
+    presenter_->set_hd_scenes(nullptr);
     hd_pack_.clear();
+    hd_scenes_.clear();
     hd_loaded_.clear();
     hd_error_.clear();
     if (settings_.hd_pack.empty()) return;
     std::string error;
-    if (!hd_pack_.load(hd_packs_dir() / path_from_utf8(settings_.hd_pack), error)) {
+    const int scenes = hd_scenes_.load(hd_packs_dir() / path_from_utf8(settings_.hd_pack));
+    if (!hd_pack_.load(hd_packs_dir() / path_from_utf8(settings_.hd_pack), error) && scenes == 0) {
         hd_error_ = error;
         SDL_Log("HD tile pack %s: %s", settings_.hd_pack.c_str(), error.c_str());
         show_toast("HD tile pack not loaded: " + error);
@@ -2157,6 +2161,12 @@ void App::apply_hd_pack() {
     }
     hd_loaded_ = settings_.hd_pack;
     presenter_->set_hd_pack(&hd_pack_);
+    presenter_->set_hd_scenes(&hd_scenes_);
+    if (scenes > 0) {
+        SDL_Log("HD pack %s: %d scenes, %zu tiles", hd_loaded_.c_str(), scenes, hd_pack_.count());
+        show_toast("HD pack: " + std::to_string(scenes) + (scenes == 1 ? " track" : " tracks"));
+        return;
+    }
     SDL_Log("HD tile pack %s: %zu tiles at %dx%s", hd_loaded_.c_str(), hd_pack_.count(), hd_pack_.scale(),
             hd_pack_.skipped() ? (", " + std::to_string(hd_pack_.skipped()) + " files skipped").c_str() : "");
     show_toast("HD tile pack: " + std::to_string(hd_pack_.count()) + " tiles");

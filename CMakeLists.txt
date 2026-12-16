@@ -103,6 +103,7 @@ add_library(offroad_core STATIC
     src/recomp/m6502_translate.cpp
     src/recomp/m6502_runtime.cpp
     src/present/hd_pack.cpp
+    src/present/hd_scene.cpp
     src/net/udp.cpp
     src/net/netplay.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp

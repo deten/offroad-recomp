@@ -316,6 +316,7 @@ private:
     std::unique_ptr<Presenter> presenter_;
     // HD tile packs: the one loaded (settings_.hd_pack names it) and the tile dump.
     HdPack hd_pack_;
+    HdScenes hd_scenes_;     // ...and its HD scenes, if it has any
     std::string hd_loaded_;   // the folder hd_pack_ holds ("" none)
     std::string hd_error_;    // why settings_.hd_pack didn't load
     std::unique_ptr<TileDumper> dumper_;

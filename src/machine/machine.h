@@ -61,6 +61,29 @@ struct PixelTiles {
     std::vector<std::uint8_t> bright;     // each line's brightness, 0-15 (15: full)
 };
 
+// Where a truck is in the track's own space, as the game's physics holds it. x and y lie
+// along the ground and h is up, in 1/32 of a track unit; angles are 65536 to a turn.
+struct TruckPose {
+    std::int16_t x = 0, y = 0, h = 0;
+    std::uint16_t facing = 0;             // 0 = along +x, rising towards +y
+    std::int16_t pitch = 0, roll = 0;     // nose up, left side down
+    std::int16_t ground = 0;              // the ground's height under it
+};
+
+// One sprite of the foreground, for HD scenes: what the game drew, where, and for a truck
+// the pose it was drawn from. `next` is the pose it has `period` frames after this one was
+// first shown, known ahead because the game draws a picture before showing it.
+struct FrameSprite {
+    std::uint16_t id = 0;        // which picture
+    std::uint8_t flags = 0;      // the game's draw flags: bits 4-6 the truck's colour
+    std::uint8_t depth = 0;      // higher is nearer
+    std::int16_t x = 0, y = 0;   // where the game places it
+    std::int16_t left = 0, top = 0, width = 0, height = 0;  // its picture's box on the screen
+    bool posed = false, has_next = false;
+    bool gone = false;  // of the picture before this one, which is still being painted over
+    TruckPose pose, next;
+};
+
 // The machine's output for one frame, exactly as the hardware composes it. The arcade
 // board: 10-bit pens (background d0-d5, VRAM foreground d6-d9) into a 1024-entry palette,
 // 320x240. A machine that makes colours directly (the SNES, 256x224) fills `xrgb` instead,
@@ -85,6 +108,13 @@ struct FrameBuffer {
     bool has_spans = false;
     // A direct-colour machine's tiles, pixel by pixel, while recording; else null.
     std::shared_ptr<const PixelTiles> pixel_tiles;
+    // The sprites of the foreground, also filled only while recording, on machines that can
+    // tell (the arcade): in drawing order, and for each pixel 1 + the index of the last one
+    // with ink there, or 0. Frames since these were first shown, of how many they last.
+    std::vector<FrameSprite> sprites;
+    std::vector<std::uint8_t> sprite_at;
+    int sprite_age = 0, sprite_period = 1;
+    bool has_sprites = false;
 };
 
 // Palette RAM byte -> colour. MAME: palette_device::BGR_233 (R = bits 0-2, G = 3-5, B = 6-7).
