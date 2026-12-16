@@ -4,6 +4,14 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Bring any one version. The arcade romset isn't needed any more: an SNES or NES cartridge dump on its own is enough to play, in the app and with `--game`. Add others when you like
+- European and Japanese cartridges: the SNES version's Europe and Japan releases and the NES version's Europe release are recognised by name. European ones run at 50 frames a second, as on a European console, with the sound at its own rate
+- The port finds the parts of the game it needs by the fingerprints of their code. When a cartridge's match, rumble, Time Trial, presence and achievements work on it with nothing else to set up; when they don't, those switch off and the game still plays
+- Give the port a whole folder: drop it on the window, or name it with `--game`. It finds every version inside, by what is in the files
+- Each cartridge keeps its own saves, best times and ghosts. Times and prize money from cartridges that haven't been tested yet stay off the leaderboards, and online play checks that everyone has the same version
+- `--arcade` names the arcade romset when `--game` is another version, and `--verify` checks cartridge dumps too
+- Not tried yet: a real European or Japanese cartridge dump. The 50 Hz consoles were tested with the USA games made over to run on them
+
 ## [0.8.0] - 2026-12-15
 
 - Time Trial on the NES version: its eight tracks, each way, alone in a stock truck, with best times, the ghost of your best run and a leaderboard per track and direction (16 more, drafted into the achievement list). The NES game stops any race at 100 seconds; a trial that gets there goes back to the start line

@@ -7,10 +7,10 @@
 <meta name="color-scheme" content="dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
 <title>Offroad Recomp</title>
-<meta name="description" content="A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset. Bring your own romset.">
+<meta name="description" content="Super Off-Road, reborn on Windows, Linux and SteamOS. Bring the arcade, SNES or NES version you own: any one gets you racing. Bring your own files.">
 <meta property="og:title" content="Offroad Recomp">
-<meta property="og:description" content="A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.">
-<meta property="og:image" content="https://deten.github.io/offroad-recomp/screens/race.png">
+<meta property="og:description" content="Super Off-Road, reborn on Windows, Linux and SteamOS. Bring the arcade, SNES or NES version you own: any one gets you racing.">
+<meta property="og:image" content="https://deten.github.io/offroad-recomp/screens/menu.png">
 <meta property="og:url" content="https://deten.github.io/offroad-recomp/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -21,7 +21,7 @@
 <a class="skip" href="#panel">Skip to the content</a>
 <div id="app">
 <header id="head">
-<div class="logo"><span class="flag" aria-hidden="true"></span><div class="wm"><p class="tag">Super Off-Road, native on Windows, Linux and SteamOS</p><h1>Offroad<span>Recomp</span></h1></div><span class="sticker">WIP</span></div>
+<div class="logo"><span class="flag" aria-hidden="true"></span><div class="wm"><p class="tag">Arcade, SNES or NES: bring yours and race</p><h1>Offroad<span>Recomp</span></h1></div><span class="sticker">WIP</span></div>
 <ul class="util"><li><a href="https://github.com/deten/offroad-recomp">GitHub</a></li><li><a href="https://github.com/deten/offroad-recomp/releases">Releases</a></li><li><a href="https://recomplauncher.com">RecompLauncher</a></li><li><a href="plain.html">Plain page</a></li></ul>
 </header>
 <div class="hero" aria-hidden="true"><canvas id="replay"></canvas><p class="hero-note">A race replay drawn live in text glyphs: an illustration, not game footage</p></div>
@@ -29,62 +29,102 @@
 <div class="frontend">
 <nav id="menu" aria-label="Sections">
 <ol>
-<li><a href="#top" data-detail="A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&amp;#x27;s Super Off-Road, built from your own arcade romset."><span class="mi-n">01</span><span class="mi-l">Home</span></a></li>
-<li><a href="#screens" data-detail="5 screenshots of the port running the arcade game."><span class="mi-n">02</span><span class="mi-l">Screens</span></a></li>
-<li><a href="#status" data-detail="Phase 11 done. 7 of 10 arcade features work."><span class="mi-n">03</span><span class="mi-l">Status</span></a></li>
-<li><a href="#features" data-detail="What the port adds: 36 available."><span class="mi-n">04</span><span class="mi-l">Features</span></a></li>
+<li><a href="#top" data-detail="Super Off-Road, reborn on Windows, Linux and SteamOS. Bring the arcade, SNES or NES version you own: any one gets you racing."><span class="mi-n">01</span><span class="mi-l">Home</span></a></li>
+<li><a href="#games" data-detail="Nine versions, three machines. Bring any one you own."><span class="mi-n">02</span><span class="mi-l">Your Game</span></a></li>
+<li><a href="#screens" data-detail="9 screenshots of the port: menus, arcade, SNES and NES."><span class="mi-n">03</span><span class="mi-l">Screens</span></a></li>
+<li><a href="#features" data-detail="What the port adds: 38 available."><span class="mi-n">04</span><span class="mi-l">Features</span></a></li>
 <li><a href="#install" data-detail="RecompLauncher sets it up for you, or download it yourself."><span class="mi-n">05</span><span class="mi-l">Install</span></a></li>
-<li><a href="#progress" data-detail="The roadmap, phase by phase, and the newest changes. Now: phase 11 done."><span class="mi-n">06</span><span class="mi-l">Progress</span></a></li>
-<li><a href="#about" data-detail="How it works: an exact model of the arcade board, then static recompilation."><span class="mi-n">07</span><span class="mi-l">About</span></a></li>
-<li><a href="#links" data-detail="Source, releases, problem reports and RecompLauncher."><span class="mi-n">08</span><span class="mi-l">Links</span></a></li>
-<li><a href="#legal" data-detail="No game content is distributed."><span class="mi-n">09</span><span class="mi-l">Legal</span></a></li>
+<li><a href="#status" data-detail="Phase 12 in progress. 7 of 10 arcade features work."><span class="mi-n">06</span><span class="mi-l">Status</span></a></li>
+<li><a href="#progress" data-detail="The roadmap, phase by phase, and the newest changes. Now: phase 12 in progress."><span class="mi-n">07</span><span class="mi-l">Progress</span></a></li>
+<li><a href="#about" data-detail="How it works: an exact model of each machine, then static recompilation."><span class="mi-n">08</span><span class="mi-l">About</span></a></li>
+<li><a href="#links" data-detail="Source, releases, problem reports and RecompLauncher."><span class="mi-n">09</span><span class="mi-l">Links</span></a></li>
+<li><a href="#legal" data-detail="No game content is distributed."><span class="mi-n">10</span><span class="mi-l">Legal</span></a></li>
 </ol>
 <div id="detail" class="detail" aria-live="polite"></div>
 </nav>
 <main id="panel" tabindex="-1">
 <section id="top" class="sec" aria-labelledby="h-top">
 <h2 id="h-top">Home</h2>
-<p class="lede">A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.</p>
+<p class="lede">Super Off-Road, reborn on Windows, Linux and SteamOS. Bring the arcade, SNES or NES version you own: any one gets you racing.</p>
+<p class="shout">Nine versions of the game. Any one gets you racing.</p>
+<ul class="garage">
+<li><a href="#games"><img src="screens/race.png" alt="A race on the Arcade version" width="320" height="240"><b>Arcade</b><span class="gr">Revision 4 · Revision 3 · Track-Pak · Track-Pak, 2 players</span><span class="gs">Up to 3 players</span></a></li>
+<li><a href="#games"><img src="screens/snes.png" alt="A race on the SNES version" width="320" height="240"><b>SNES</b><span class="gr">USA · Europe · Japan</span><span class="gs">Up to 2 players</span></a></li>
+<li><a href="#games"><img src="screens/nes.png" alt="A race on the NES version" width="320" height="240"><b>NES</b><span class="gr">USA · Europe</span><span class="gs">Up to 4 players</span></a></li>
+</ul>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">Download v0.8.0</a><a class="btn alt" href="#games">Will my copy work?</a></p>
+<p class="what">Offroad Recomp rebuilds the game from your own copy, on your own computer. Load more than one version and switch between them from the main menu: each keeps its own saves, and they share your settings.</p>
+<h3>What the port adds</h3>
+<ul class="hi">
+<li><b>Chase your own ghost</b><span>Time Trial puts you alone on any track. Your best run drives beside you, and your five best times are kept for every track.</span></li>
+<li><b>Race friends online</b><span>Two on the SNES, three on the arcade, four on the NES. Rollback netcode, and friends can join mid-race.</span></li>
+<li><b>Four trucks, one couch</b><span>The NES version seats four players with any controllers. The arcade takes three, the SNES two.</span></li>
+<li><b>Missed the jump? Rewind</b><span>Hold a button to run the last 18 seconds backwards. Four save slots when you need more.</span></li>
+<li><b>Then and now, one button</b><span>Flip between the original picture and the enhanced one at any moment: CRT look, scanlines, shaders, sharp pixels.</span></li>
+<li><b>Feel every landing</b><span>Rumble for nitros, laps and wins, plus jumps, walls and bumps on the arcade and NES. Each player feels only their own truck.</span></li>
+<li><b>Make it yours</b><span>Mods for all three versions, HD tile packs, rebindable controls and colour-blind filters.</span></li>
+<li><b>Couch or Deck</b><span>Full screen with a controller from start to finish, with builds for Windows, Linux and SteamOS.</span></li>
+</ul>
+<h3>The game</h3>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
-<p class="what">Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. It plays at the arcade&#x27;s exact 65.96 Hz on any display, one button flips between the original picture and an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.</p>
-<p class="headline">Status: <strong>Phase 11 done</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">v0.8.0</a></p>
-<p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of the arcade romset.</p>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">Download v0.8.0</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
+<p class="headline">Status: <strong>Phase 12 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">v0.8.0</a></p>
+<p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of any one of these versions.</p>
+</section>
+<section id="games" class="sec" aria-labelledby="h-games">
+<h2 id="h-games">Your Game</h2>
+<p class="lede">Nine versions, three machines. Bring any one you own.</p>
+<p class="shout">Got a copy? Bring it.</p>
+<p class="what">You don't need a particular one, or all of them. Start with whichever you own, and add others later: every version you add turns up in the main menu.</p>
+<h3>The versions</h3>
+<div class="tw"><table class="vt">
+<thead><tr><th>Version</th><th>Your file</th><th>Frames a second</th><th></th></tr></thead>
+<tbody>
+<tr><td>Arcade <b>Revision 4 (1989)</b></td><td><code>offroad.zip</code><span class="blurb">The most tested version, with everything the port adds.</span></td><td>65.96</td><td><span class="tag t-ok">Tested</span></td></tr>
+<tr><td>Arcade <b>Revision 3 (1989)</b></td><td><code>offroad3.zip</code><span class="blurb">Keep <code>offroad.zip</code> beside a split set. No rumble, achievements or Time Trial yet.</span></td><td>65.96</td><td><span class="tag t-part">Try it</span></td></tr>
+<tr><td>Arcade <b>Track-Pak</b></td><td><code>offroadt.zip</code><span class="blurb">As revision 3.</span></td><td>65.96</td><td><span class="tag t-part">Try it</span></td></tr>
+<tr><td>Arcade <b>Track-Pak, 2 players</b></td><td><code>offroadt2p.zip</code><span class="blurb">As revision 3.</span></td><td>65.96</td><td><span class="tag t-part">Try it</span></td></tr>
+<tr><td>SNES <b>USA</b></td><td><code>.sfc</code>, <code>.smc</code> or <code>.zip</code></td><td>60.10</td><td><span class="tag t-ok">Tested</span></td></tr>
+<tr><td>SNES <b>Europe</b></td><td><code>.sfc</code>, <code>.smc</code> or <code>.zip</code><span class="blurb">Runs at the European console&#x27;s own 50 frames a second.</span></td><td>50.01</td><td><span class="tag t-part">Try it</span></td></tr>
+<tr><td>SNES <b>Japan</b></td><td><code>.sfc</code>, <code>.smc</code> or <code>.zip</code></td><td>60.10</td><td><span class="tag t-part">Try it</span></td></tr>
+<tr><td>NES <b>USA</b></td><td><code>.nes</code> or <code>.zip</code></td><td>60.10</td><td><span class="tag t-ok">Tested</span></td></tr>
+<tr><td>NES <b>Europe</b></td><td><code>.nes</code> or <code>.zip</code><span class="blurb">Runs at the European console&#x27;s own 50 frames a second.</span></td><td>50.01</td><td><span class="tag t-part">Try it</span></td></tr>
+</tbody></table></div>
+<p><b>Tested</b> versions have been through the port's own checks, start to finish line. <b>Try it</b> versions are built in from the records of the machine and the cartridge, but nobody has brought a real copy yet. If you have one, you may be the first to race it here: <a href="https://github.com/deten/offroad-recomp/issues">say how it went</a>.</p>
+<h3>How to bring it</h3>
+<ol class="steps">
+<li>Use your own copy, dumped from a cartridge or board you own. This project doesn't supply games or link to them.</li>
+<li>Zipped or not, under any file name: the port looks inside to see which version it is. Arcade sets stay zipped as MAME keeps them.</li>
+<li>Pick it in RecompLauncher, or drop it on the window. Got several? Drop the whole folder.</li>
+</ol>
+<h3>One port, not nine</h3>
+<p>Releases of the same game usually share most of their code. The port knows the pieces that matter by their fingerprints, and looks for them in your copy when it loads. When they match, rumble, Time Trial, achievements and the rest work on a European or Japanese cartridge as they do on the American one. When they don't, those switch off and the game itself still plays. Online, everyone needs the same version.</p>
+<p>Cartridges that haven't been tested keep their own best times and ghosts, off the shared leaderboards: a game at 50 frames a second isn't the same race as one at 60.</p>
+<h3>What it doesn't play</h3>
+<p>The sequel, <i>Super Off Road: The Baja</i>, and the versions for other consoles and home computers.</p>
 </section>
 <section id="screens" class="sec" aria-labelledby="h-screens">
 <h2 id="h-screens">Screens</h2>
-<p class="lede">5 screenshots of the port running the arcade game.</p>
+<p class="lede">9 screenshots of the port: menus, arcade, SNES and NES.</p>
 <div class="gallery">
-<figure class="tile" id="shot-1"><a class="shot" href="screens/title.png" data-title="Title screen" data-caption="The attract loop&#x27;s title screen"><img src="screens/title.png" alt="The attract loop&#x27;s title screen" width="320" height="240" loading="lazy"></a><figcaption><b>Title screen</b> The attract loop&#x27;s title screen</figcaption></figure>
-<figure class="tile" id="shot-2"><a class="shot" href="screens/racing-hints.png" data-title="Racing hints" data-caption="Ironman&#x27;s racing hints, part of the attract loop"><img src="screens/racing-hints.png" alt="Ironman&#x27;s racing hints, part of the attract loop" width="320" height="240" loading="lazy"></a><figcaption><b>Racing hints</b> Ironman&#x27;s racing hints, part of the attract loop</figcaption></figure>
-<figure class="tile" id="shot-3"><a class="shot" href="screens/initials.png" data-title="Initials and Speed Shop" data-caption="After a coin and start: initials entry, players 2 and 3 waiting for a coin"><img src="screens/initials.png" alt="After a coin and start: initials entry, players 2 and 3 waiting for a coin" width="320" height="240" loading="lazy"></a><figcaption><b>Initials and Speed Shop</b> After a coin and start: initials entry, players 2 and 3 waiting for a coin</figcaption></figure>
-<figure class="tile" id="shot-4"><a class="shot" href="screens/race.png" data-title="Race" data-caption="A race on the first track"><img src="screens/race.png" alt="A race on the first track" width="320" height="240" loading="lazy"></a><figcaption><b>Race</b> A race on the first track</figcaption></figure>
-<figure class="tile" id="shot-5"><a class="shot" href="screens/race-2.png" data-title="Race, later" data-caption="The same race a few laps later"><img src="screens/race-2.png" alt="The same race a few laps later" width="320" height="240" loading="lazy"></a><figcaption><b>Race, later</b> The same race a few laps later</figcaption></figure>
+<figure class="tile" id="shot-1"><a class="shot" href="screens/menu.png" data-title="Main menu" data-caption="Play, Time Trial, online play and every version you have loaded, beside the running game"><img src="screens/menu.png" alt="Play, Time Trial, online play and every version you have loaded, beside the running game" width="320" height="240" loading="lazy"></a><figcaption><b>Main menu</b> Play, Time Trial, online play and every version you have loaded, beside the running game</figcaption></figure>
+<figure class="tile" id="shot-2"><a class="shot" href="screens/race.png" data-title="Arcade race" data-caption="The 1989 arcade version, in Original View"><img src="screens/race.png" alt="The 1989 arcade version, in Original View" width="320" height="240" loading="lazy"></a><figcaption><b>Arcade race</b> The 1989 arcade version, in Original View</figcaption></figure>
+<figure class="tile" id="shot-3"><a class="shot" href="screens/snes.png" data-title="SNES race" data-caption="Fandango on the SNES version, alone against the clock"><img src="screens/snes.png" alt="Fandango on the SNES version, alone against the clock" width="320" height="240" loading="lazy"></a><figcaption><b>SNES race</b> Fandango on the SNES version, alone against the clock</figcaption></figure>
+<figure class="tile" id="shot-4"><a class="shot" href="screens/nes.png" data-title="NES race" data-caption="Wipeout on the NES version, alone against the clock"><img src="screens/nes.png" alt="Wipeout on the NES version, alone against the clock" width="320" height="240" loading="lazy"></a><figcaption><b>NES race</b> Wipeout on the NES version, alone against the clock</figcaption></figure>
+<figure class="tile" id="shot-5"><a class="shot" href="screens/time-trial.png" data-title="Time Trial" data-caption="Pick a track and a direction, and race the ghost of your best run"><img src="screens/time-trial.png" alt="Pick a track and a direction, and race the ghost of your best run" width="320" height="240" loading="lazy"></a><figcaption><b>Time Trial</b> Pick a track and a direction, and race the ghost of your best run</figcaption></figure>
+<figure class="tile" id="shot-6"><a class="shot" href="screens/title.png" data-title="Title screen" data-caption="The attract loop&#x27;s title screen"><img src="screens/title.png" alt="The attract loop&#x27;s title screen" width="320" height="240" loading="lazy"></a><figcaption><b>Title screen</b> The attract loop&#x27;s title screen</figcaption></figure>
+<figure class="tile" id="shot-7"><a class="shot" href="screens/racing-hints.png" data-title="Racing hints" data-caption="Ironman&#x27;s racing hints, part of the attract loop"><img src="screens/racing-hints.png" alt="Ironman&#x27;s racing hints, part of the attract loop" width="320" height="240" loading="lazy"></a><figcaption><b>Racing hints</b> Ironman&#x27;s racing hints, part of the attract loop</figcaption></figure>
+<figure class="tile" id="shot-8"><a class="shot" href="screens/initials.png" data-title="Initials and Speed Shop" data-caption="After a coin and start: initials entry, players 2 and 3 waiting for a coin"><img src="screens/initials.png" alt="After a coin and start: initials entry, players 2 and 3 waiting for a coin" width="320" height="240" loading="lazy"></a><figcaption><b>Initials and Speed Shop</b> After a coin and start: initials entry, players 2 and 3 waiting for a coin</figcaption></figure>
+<figure class="tile" id="shot-9"><a class="shot" href="screens/race-2.png" data-title="Race, later" data-caption="The same race a few laps later"><img src="screens/race-2.png" alt="The same race a few laps later" width="320" height="240" loading="lazy"></a><figcaption><b>Race, later</b> The same race a few laps later</figcaption></figure>
 </div>
-<p class="small">Screenshots of the port running the developer's own romset, at the arcade's 320×240 in Original View. The game content in them belongs to its rights holders.</p>
-</section>
-<section id="status" class="sec" aria-labelledby="h-status">
-<h2 id="h-status">Status</h2>
-<p class="lede">Phase 11 done. 7 of 10 arcade features work.</p>
-<p>From the repository's own records (<a href="https://github.com/deten/offroad-recomp/blob/main/docs/features.tsv">features.tsv</a>). <em>Works</em> means it has been seen working in the port.</p>
-<ul class="rows">
-<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Romset check: every file of MAME sets offroad (rev 4), offroad3, offroadt and offroadt2p</b><span class="blurb">A report names any missing or wrong file. Split, merged and renamed sets work.</span></div></li>
-<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Main board: both Z80 CPUs, video, EEPROM, battery RAM</b><span class="blurb">The two CPUs run in exact instruction order.</span></div></li>
-<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Sound board: 80186, timers, DACs and the AY-8910</b><span class="blurb">Audio output is byte-identical on Windows and Linux.</span></div></li>
-<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Title screen, racing hints, high scores and the demo race</b></div></li>
-<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Coin, start and initials entry</b></div></li>
-<li class="row"><span class="tag t-part">WIP</span><div class="rt"><b>Speed Shop upgrades</b><span class="blurb">Reached; buying upgrades not yet played through.</span></div></li>
-<li class="row"><span class="tag t-part">WIP</span><div class="rt"><b>A full race driven by a player</b><span class="blurb">A scripted two-minute race runs identically recompiled and interpreted; a hands-on playtest is next.</span></div></li>
-<li class="row"><span class="tag t-no">NO</span><div class="rt"><b>Three players at once</b><span class="blurb">Wired up for three controllers; not yet raced.</span></div></li>
-<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>High scores kept between sessions</b><span class="blurb">EEPROM and battery RAM are saved to your data folder.</span></div></li>
-<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Static recompilation of the game code</b><span class="blurb">Translated to C and compiled on your PC at start; identical to the interpreter over a scripted two-minute race.</span></div></li>
-</ul>
+<p class="small">Screenshots of the port running the developer's own copies of the game. The game content in them belongs to its rights holders.</p>
 </section>
 <section id="features" class="sec" aria-labelledby="h-features">
 <h2 id="h-features">Features</h2>
-<p class="lede">What the port adds: 36 available.</p>
-<p>36 available now. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
+<p class="lede">What the port adds: 38 available.</p>
+<p>38 available now. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
 <ul class="rows">
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Start from any one version: arcade, SNES or NES, or a folder of them</b><span class="blurb">Phase 12. The kind of file is told by what is inside it. Everything loaded is remembered and offered in the main menu.</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>European and Japanese cartridges (SNES: Europe, Japan; NES: Europe)</b><span class="blurb">Phase 12. At 50 Hz for Europe. The features that read the game find their places by the fingerprints of its code, and switch off when they can&#x27;t. Not yet tried with a real dump of either.</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Arcade speed (65.96 Hz) on any display</b><span class="blurb">60 Hz, 144 Hz and variable refresh all play at the same speed.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Original View button (F1 or L1)</b><span class="blurb">Switches instantly between the arcade picture and the enhanced one.</span></div><span class="area">Display</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Enhanced view: fit 4:3, integer or stretch, sharp, nearest or smooth filter, scanlines, frame blending</b></div><span class="area">Display</span></li>
@@ -119,8 +159,8 @@
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Music and effects volumes</b><span class="blurb">Options, Sound; shared by all versions. The sound programs&#x27; own records tell music from effects, as the two share channels (docs/ram-map.md, docs/snes-ram-map.md, docs/nes-ram-map.md). The arcade&#x27;s need the rev 4 romset.</span></div><span class="area">Audio</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Rebinding keys and controller buttons</b><span class="blurb">The menus keep Enter, Esc, Backspace, the arrows and Start, so a binding can&#x27;t lock anyone out.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>AppImage and a build for older Linux systems</b><span class="blurb">Built in the Steam Linux Runtime 3.0 SDK: glibc 2.31 and later.</span></div><span class="area">Launcher</span></li>
-<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>The NES version (Ivan &quot;Ironman&quot; Stewart&#x27;s Super Off Road, USA), switched from the menus</b><span class="blurb">Phase 11. Plays with picture and sound, four players, save states, rewind, run-ahead and online play from your own dump, its 6502 code recompiled like the other versions&#x27;. Its RAM map gives it rumble (landings, wall hits and bumps too), rich presence and its own draft achievements.</span></div><span class="area">Play</span></li>
-<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>The SNES version (Super Off Road, USA), switched from the menus</b><span class="blurb">Phase 7. Plays with sound, save states, rewind and run-ahead from your own dump, its 65816 code recompiled like the arcade&#x27;s. Rumble for laps, nitros and wins, rich presence and its own draft achievements come from its RAM map; it has no per-truck record of landings, wall hits or bumps to rumble for.</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>The NES version (Ivan &quot;Ironman&quot; Stewart&#x27;s Super Off Road), switched from the menus</b><span class="blurb">Phase 11. Plays with picture and sound, four players, save states, rewind, run-ahead and online play from your own dump, its 6502 code recompiled like the other versions&#x27;. Its RAM map gives it rumble (landings, wall hits and bumps too), rich presence and its own draft achievements.</span></div><span class="area">Play</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>The SNES version (Super Off Road), switched from the menus</b><span class="blurb">Phase 7. Plays with sound, save states, rewind and run-ahead from your own dump, its 65816 code recompiled like the arcade&#x27;s. Rumble for laps, nitros and wins, rich presence and its own draft achievements come from its RAM map; it has no per-truck record of landings, wall hits or bumps to rumble for.</span></div><span class="area">Play</span></li>
 </ul>
 </section>
 <section id="install" class="sec" aria-labelledby="h-install">
@@ -129,16 +169,16 @@
 <h3>With RecompLauncher</h3>
 <ol class="steps">
 <li>Install <a href="https://recomplauncher.com">RecompLauncher</a> and add Offroad Recomp.</li>
-<li>Easy Setup asks for your romset: pick <code>offroad.zip</code> (MAME set <code>offroad</code>, rev 4).</li>
+<li>Easy Setup asks for your game: pick <a href="#games">any version you own</a>, zipped or not, or a folder with several in it.</li>
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">v0.8.0</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">v0.8.0</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and start it, then drop your game, or a whole folder of them, onto the window. Or run <code>offroad-recomp --game path/to/your-game</code>. It works out which version it is from what is inside, not from its name.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
 <tbody>
-<tr><td>Your romset</td><td><code>offroad.zip</code>, MAME set <code>offroad</code> (rev 4), as MAME keeps it</td></tr>
+<tr><td>Your game</td><td>Any one of the <a href="#games">versions it plays</a></td></tr>
 <tr><td>Windows</td><td>Windows 10 or 11, 64-bit</td></tr>
 <tr><td>Linux</td><td>64-bit, glibc 2.31 or newer (Ubuntu 20.04 and later), as an AppImage or a tarball</td></tr>
 <tr><td>Controls</td><td>Keyboard, or up to three controllers (four on the NES version); the Steam Controller's gyro and trackpads work for steering</td></tr>
@@ -146,9 +186,26 @@
 <h3>What goes online</h3>
 <p>Nothing unless you choose it. There is no update check and no telemetry. Online Play connects to the players you race, directly, and the optional RetroAchievements sign-in talks to retroachievements.org. This page loads nothing from other sites.</p>
 </section>
+<section id="status" class="sec" aria-labelledby="h-status">
+<h2 id="h-status">Status</h2>
+<p class="lede">Phase 12 in progress. 7 of 10 arcade features work.</p>
+<p>From the repository's own records (<a href="https://github.com/deten/offroad-recomp/blob/main/docs/features.tsv">features.tsv</a>). <em>Works</em> means it has been seen working in the port.</p>
+<ul class="rows">
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Romset check: every file of MAME sets offroad (rev 4), offroad3, offroadt and offroadt2p</b><span class="blurb">A report names any missing or wrong file. Split, merged and renamed sets work.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Main board: both Z80 CPUs, video, EEPROM, battery RAM</b><span class="blurb">The two CPUs run in exact instruction order.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Sound board: 80186, timers, DACs and the AY-8910</b><span class="blurb">Audio output is byte-identical on Windows and Linux.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Title screen, racing hints, high scores and the demo race</b></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Coin, start and initials entry</b></div></li>
+<li class="row"><span class="tag t-part">WIP</span><div class="rt"><b>Speed Shop upgrades</b><span class="blurb">Reached; buying upgrades not yet played through.</span></div></li>
+<li class="row"><span class="tag t-part">WIP</span><div class="rt"><b>A full race driven by a player</b><span class="blurb">A scripted two-minute race runs identically recompiled and interpreted; a hands-on playtest is next.</span></div></li>
+<li class="row"><span class="tag t-no">NO</span><div class="rt"><b>Three players at once</b><span class="blurb">Wired up for three controllers; not yet raced.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>High scores kept between sessions</b><span class="blurb">EEPROM and battery RAM are saved to your data folder.</span></div></li>
+<li class="row"><span class="tag t-ok">OK</span><div class="rt"><b>Static recompilation of the game code</b><span class="blurb">Translated to C and compiled on your PC at start; identical to the interpreter over a scripted two-minute race.</span></div></li>
+</ul>
+</section>
 <section id="progress" class="sec" aria-labelledby="h-progress">
 <h2 id="h-progress">Progress</h2>
-<p class="lede">The roadmap, phase by phase, and the newest changes. Now: phase 11 done.</p>
+<p class="lede">The roadmap, phase by phase, and the newest changes. Now: phase 12 in progress.</p>
 <ol class="road">
 <li class="ph ph-done"><span class="pn">0</span><div><b>This research doc</b><span class="blurb">Achievements, enhancements and the Original View button defined</span></div><span class="ps">Done</span></li>
 <li class="ph ph-done"><span class="pn">1</span><div><b>Skeleton: CMake + SDL3, romset verifier, <code>{data}</code> handling, Windows/Linux CI, gyro/trackpad prototype</b><span class="blurb">Fixed-timestep simulation clock decoupled from display FPS; presentation-layer architecture (original frame → passes); Original/Enhanced switch on F1 / L1 — all from day one</span></div><span class="ps">Done</span></li>
@@ -162,27 +219,28 @@
 <li class="ph ph-done"><span class="pn">9</span><div><b>Time trials</b><span class="blurb">Birth years from 2000, a Time Trial mode with best times, a ghost truck, time leaderboards</span></div><span class="ps">Done</span></li>
 <li class="ph ph-done"><span class="pn">10</span><div><b>Online play for three</b><span class="blurb">The arcade version&#x27;s third player online, joining and leaving at any time</span></div><span class="ps">Done</span></li>
 <li class="ph ph-done"><span class="pn">11</span><div><b><strong>NES version</strong> as another base: 6502, picture and sound cores, a recompiler front end, its own RAM map</b><span class="blurb">Save states, rewind, run-ahead and online play from the start; RAM-driven features after its map</span></div><span class="ps">Done</span></li>
+<li class="ph ph-now"><span class="pn">12</span><div><b><strong>Every version</strong>: the European and Japanese cartridges, and starting from any one</b><span class="blurb">50 Hz SNES and NES, features found by the fingerprints of the game&#x27;s code</span></div><span class="ps">Now</span></li>
 </ol>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">Unreleased</span><span>Bring any one version. The arcade romset isn&#x27;t needed any more: an SNES or NES cartridge dump on its own is enough to play, in the app and with <code>--game</code>. Add others when you like</span></li>
+<li><span class="ver">Unreleased</span><span>European and Japanese cartridges: the SNES version&#x27;s Europe and Japan releases and the NES version&#x27;s Europe release are recognised by name. European ones run at 50 frames a second, as on a European console, with the sound at its own rate</span></li>
+<li><span class="ver">Unreleased</span><span>The port finds the parts of the game it needs by the fingerprints of their code. When a cartridge&#x27;s match, rumble, Time Trial, presence and achievements work on it with nothing else to set up; when they don&#x27;t, those switch off and the game still plays</span></li>
+<li><span class="ver">Unreleased</span><span>Give the port a whole folder: drop it on the window, or name it with <code>--game</code>. It finds every version inside, by what is in the files</span></li>
+<li><span class="ver">Unreleased</span><span>Each cartridge keeps its own saves, best times and ghosts. Times and prize money from cartridges that haven&#x27;t been tested yet stay off the leaderboards, and online play checks that everyone has the same version</span></li>
+<li><span class="ver">Unreleased</span><span><code>--arcade</code> names the arcade romset when <code>--game</code> is another version, and <code>--verify</code> checks cartridge dumps too</span></li>
+<li><span class="ver">Unreleased</span><span>Not tried yet: a real European or Japanese cartridge dump. The 50 Hz consoles were tested with the USA games made over to run on them</span></li>
 <li><span class="ver">0.8.0</span><span>Time Trial on the NES version: its eight tracks, each way, alone in a stock truck, with best times, the ghost of your best run and a leaderboard per track and direction (16 more, drafted into the achievement list). The NES game stops any race at 100 seconds; a trial that gets there goes back to the start line</span></li>
-<li><span class="ver">0.8.0</span><span>Four players on the NES version, as its cartridge allows through the Four Score. The Players page has a fourth seat, 8 on the keyboard is player 4&#x27;s Start, and online play takes a host and three guests. For the NES version everyone online needs this release; the arcade and SNES versions still connect to 0.7.0</span></li>
-<li><span class="ver">0.8.0</span><span>Mods for the NES version: <code>nes.ips</code> or <code>nes.bps</code> in a mod&#x27;s folder, made from the <code>.nes</code> file. One mod can hold patches for all three versions</span></li>
-<li><span class="ver">0.8.0</span><span>Music and Effects volumes work on the NES version too</span></li>
-<li><span class="ver">0.8.0</span><span>HD tile packs and the tile dump work on the NES version, for its backgrounds and its sprites</span></li>
-<li><span class="ver">0.8.0</span><span>Recompiled Code is in the NES version&#x27;s options, as in the others&#x27;</span></li>
-<li><span class="ver">0.8.0</span><span>The NES version rumbles: on nitros, laps and wins, and on jump landings, wall hits and bumps, which the SNES version can&#x27;t do. Each player feels only their own truck</span></li>
-<li><span class="ver">0.8.0</span><span>The NES version has rich presence (the track, lap and place), its own achievements and a prize money leaderboard. The achievements are drafts until RecompLauncher has reviewed the list</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>
 <section id="about" class="sec" aria-labelledby="h-about">
 <h2 id="h-about">About</h2>
-<p class="lede">How it works: an exact model of the arcade board, then static recompilation.</p>
-<p>The arcade board has two Z80 CPUs for the game and an 80186 for sound. Offroad Recomp models the board exactly: both Z80s run in true instruction order, and video, sound, the EEPROM and battery RAM are built to match the hardware. The game's timing comes from the arcade, not your monitor, so it plays at the same speed on any display.</p>
-<p>The game code is statically recompiled: when you play, the game code in your romset is translated to C and compiled on your own machine, so no translated game code is ever shipped. The interpreter stays as a fallback, and the two are checked against each other frame by frame.</p>
-<p>Every enhancement works on the finished arcade picture and sound, never inside the game, so none of them can change how it plays, and the Original View button turns them all off at once.</p>
+<p class="lede">How it works: an exact model of each machine, then static recompilation.</p>
+<p>All three versions work the same way: an exact model of the machine, then the game's own code recompiled for your computer. The arcade board has two Z80 CPUs for the game and an 80186 for sound. Offroad Recomp models the board exactly: both Z80s run in true instruction order, and video, sound, the EEPROM and battery RAM are built to match the hardware. The SNES and NES get the same treatment, each with its own processor, picture and sound chips. The game's timing comes from its machine, not your monitor, so it plays at the same speed on any display.</p>
+<p>The game code is statically recompiled: when you play, the code in your own copy is translated to C and compiled on your own machine, so no translated game code is ever shipped. The interpreter stays as a fallback, and the two are checked against each other frame by frame.</p>
+<p>Every enhancement works on the finished picture and sound, never inside the game, so none of them can change how it plays, and the Original View button turns them all off at once.</p>
 <p class="more"><a href="https://github.com/deten/offroad-recomp#readme">The README<span aria-hidden="true"> &gt;</span></a></p>
 </section>
 <section id="links" class="sec" aria-labelledby="h-links">
@@ -198,7 +256,7 @@
 <section id="legal" class="sec" aria-labelledby="h-legal">
 <h2 id="h-legal">Legal</h2>
 <p class="lede">No game content is distributed.</p>
-<p>Ironman Ivan Stewart's Super Off-Road and its names belong to their respective owners. This project is not affiliated with or endorsed by them; the names are used only to say which game it runs. No game content is distributed: no ROMs, no game code (original or translated), no graphics and no sound. Players supply their own romset.</p>
+<p>Ironman Ivan Stewart's Super Off-Road and its names belong to their respective owners. This project is not affiliated with or endorsed by them; the names are used only to say which game it runs. No game content is distributed: no ROMs, no game code (original or translated), no graphics and no sound. Players supply their own copy.</p>
 <p>Third-party components and credits: <a href="https://github.com/deten/offroad-recomp/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>
 </section>
 </main>

@@ -462,6 +462,7 @@ How it works:
 | 9 | Time trials (§16) | Birth years from 2000, a Time Trial mode with best times, a ghost truck, time leaderboards |
 | 10 | Online play for three (§17) | The arcade version's third player online, joining and leaving at any time |
 | 11 | **NES version** as another base (§18): 6502, picture and sound cores, a recompiler front end, its own RAM map | Save states, rewind, run-ahead and online play from the start; RAM-driven features after its map |
+| 12 | **Every version** (§19): the European and Japanese cartridges, and starting from any one | 50 Hz SNES and NES, features found by the fingerprints of the game's code |
 
 ---
 
@@ -523,7 +524,7 @@ How it works:
 | Checksum / complement | `$1F0F` / `$E0F0`, matches the ROM |
 | Vectors (native) | NMI `$9BCA`, IRQ `$9C06`; reset (emulation) `$8000` |
 
-No save RAM means no battery saves to keep: high scores last until power-off, as on the console. Other regions' dumps are recognised by their header (title `SUPER OFFROAD`, valid checksum) and reported as unverified until their hashes are added.
+No save RAM means no battery saves to keep: high scores last until power-off, as on the console. Other regions' dumps: see §19.
 
 ### 14.2 Hardware to build
 | Part | What the game needs | Approach |
@@ -739,3 +740,35 @@ How it was checked. `offroad_tests --nes <dump>`: music alone and effects alone 
 - Recomp Achievements: https://github.com/elripalda/RecompAchievements (`README`, `docs/SPEC.md`, `docs/retroachievements.md`), https://recomplauncher.com/pc/achievements , https://recomplauncher.com/schema/recomplauncher.json
 - SDL: https://github.com/libsdl-org/SDL/releases , https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_steam_triton.c
 - Valve: https://partner.steamgames.com/doc/steamhardware/steammachine , https://partner.steamgames.com/doc/steamhardware/recommendations , https://partner.steamgames.com/doc/features/steam_controller/getting_started_for_devs , https://partner.steamgames.com/doc/store/application/platforms/linux
+
+## 19. Phase 12: every version
+
+### 19.1 The releases
+No-Intro's public lists name these releases; the SHA-1s are of the ROM without a copier or iNES header. Only the USA dumps were at hand.
+
+| Release | Size | SHA-1 | Checked with a dump |
+|---|---|---|---|
+| SNES, USA | 524,288 | `1784c53c1b60047337109a5a9bf6a638d77b4219` | yes |
+| SNES, Europe | 524,288 | `51066be2f620798efdc96f937aa3407c51118904` | no |
+| SNES, Japan | 524,288 | `ce9c7bbba7a7259c063ce921ee5f149d507f510b` | no |
+| NES, USA | 131,072 | `61df677041a4899a8cd6eeeb1f789a2c70adb482` | yes |
+| NES, Europe | 131,072 | `e83443c990d36dd3c851a317fafc87f2abf4a944` | no |
+
+A dump that isn't listed still loads when it says it is the game: the SNES header's title and checksum, or the NES credit text.
+
+### 19.2 The 50 Hz consoles
+| | SNES | NES |
+|---|---|---|
+| Master clock | 21,281,370 Hz | 26,601,712 Hz |
+| Lines in a frame | 312 | 312 |
+| Frames a second | 50.007 | 50.007 |
+| Picture | status bit 4 of `$213F` set | 3.2 dots to a CPU cycle, no dropped dot, red and green emphasis swapped |
+| Sound | its own clock, as in the USA | CPU clock 1,662,607 Hz; its own noise, sample and frame-counter tables |
+
+Which console a cartridge is for: the known dump, else the SNES header's region byte (2 to 12, or 17), else the NES 2.0 header's timing or the old header's TV bit.
+
+### 19.3 Finding the game's variables
+`snes_marks.h` and `nes_marks.h` hold short runs of instructions that use each address the port reads, as hashes with the addresses left out. At load every place in the ROM is compared (`machine/code_marks.h`), and each match gives the address that ROM uses. The map is known when every variable is found where `snes_ram.h` or `nes_ram.h` says. The lists of races and the NES's table of screens may be anywhere: they are used where they are found. Otherwise everything that reads the game's memory is off. Leaderboards take times only from dumps checked with the port: the game's clock counts frames, so a 50 Hz race reads the same time while taking a fifth longer.
+
+### 19.4 Tests without the cartridges
+The USA games stand in for the others: marked as European, run at 50 Hz, and on the SNES with the list of races moved elsewhere and the old one spoiled. Time trials, ghosts, online play and the recompiled code must all work as at 60 Hz, and a ROM with a variable moved must be noticed.

@@ -1,0 +1,10 @@
+console	release	file	rate	status	note
+Arcade	Revision 4 (1989)	`offroad.zip`	65.96	tested	The most tested version, with everything the port adds.
+Arcade	Revision 3 (1989)	`offroad3.zip`	65.96	ready	Keep `offroad.zip` beside a split set. No rumble, achievements or Time Trial yet.
+Arcade	Track-Pak	`offroadt.zip`	65.96	ready	As revision 3.
+Arcade	Track-Pak, 2 players	`offroadt2p.zip`	65.96	ready	As revision 3.
+SNES	USA	`.sfc`, `.smc` or `.zip`	60.10	tested	
+SNES	Europe	`.sfc`, `.smc` or `.zip`	50.01	ready	Runs at the European console's own 50 frames a second.
+SNES	Japan	`.sfc`, `.smc` or `.zip`	60.10	ready	
+NES	USA	`.nes` or `.zip`	60.10	tested	
+NES	Europe	`.nes` or `.zip`	50.01	ready	Runs at the European console's own 50 frames a second.

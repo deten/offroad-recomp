@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project page: docs/features.tsv + CHANGELOG.md + the roadmap in docs/phase0-research.md -> site/index.html.
+"""Project page: docs/versions.tsv + docs/features.tsv + CHANGELOG.md + the roadmap in docs/phase0-research.md -> site/index.html.
 
 The page is built from the same records as the README and the docs, so its status can't drift from them;
 site/style.css, site/plain.css and site/site.js are hand-written. plain.html (same sections, no script) is
@@ -13,7 +13,7 @@ written next to index.html. The page loads nothing from anywhere but itself: no 
                                                # fills in version, date and downloads; the committed page is the
                                                # same without them
 
-Every section updates itself from the records: Status and Features from docs/features.tsv, Progress from the
+Every section updates itself from the records: Your Game from docs/versions.tsv, Status and Features from docs/features.tsv, Progress from the
 roadmap and CHANGELOG.md, Screens from site/screens/screens.tsv, Install and Home from the newest release.
 """
 import argparse
@@ -27,6 +27,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT_DIR = "site"
 FEATURES = "docs/features.tsv"
+VERSIONS = "docs/versions.tsv"   # the versions of the game it plays, by console
 CHANGELOG = "CHANGELOG.md"
 RESEARCH = "docs/phase0-research.md"
 README = "README.md"
@@ -35,15 +36,28 @@ NAME = "Offroad Recomp"
 REPO = "https://github.com/deten/offroad-recomp"
 PAGE_URL = "https://deten.github.io/offroad-recomp/"
 LAUNCHER = "https://recomplauncher.com"
-TAGLINE = "Super Off-Road, native on Windows, Linux and SteamOS"
-DESC = ("A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart's Super Off-Road, "
-        "built from your own arcade romset.")
+TAGLINE = "Arcade, SNES or NES: bring yours and race"
+DESC = ("Super Off-Road, reborn on Windows, Linux and SteamOS. Bring the arcade, SNES or NES version you own: "
+        "any one gets you racing.")
 GAME = ("Super Off-Road is Leland Corporation's 1989 arcade racer: up to three players race off-road trucks around "
         "dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in "
         "Ironman's Speed Shop on nitro, tires, shocks, acceleration and top speed.")
-WHAT = ("Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. "
-        "It plays at the arcade's exact 65.96 Hz on any display, one button flips between the original picture and "
-        "an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.")
+WHAT = ("Offroad Recomp rebuilds the game from your own copy, on your own computer. Load more than one version and "
+        "switch between them from the main menu: each keeps its own saves, and they share your settings.")
+# The headline additions, on the home page: title, text.
+HIGHLIGHTS = (
+    ("Chase your own ghost", "Time Trial puts you alone on any track. Your best run drives beside you, and your five best times are kept for every track."),
+    ("Race friends online", "Two on the SNES, three on the arcade, four on the NES. Rollback netcode, and friends can join mid-race."),
+    ("Four trucks, one couch", "The NES version seats four players with any controllers. The arcade takes three, the SNES two."),
+    ("Missed the jump? Rewind", "Hold a button to run the last 18 seconds backwards. Four save slots when you need more."),
+    ("Then and now, one button", "Flip between the original picture and the enhanced one at any moment: CRT look, scanlines, shaders, sharp pixels."),
+    ("Feel every landing", "Rumble for nitros, laps and wins, plus jumps, walls and bumps on the arcade and NES. Each player feels only their own truck."),
+    ("Make it yours", "Mods for all three versions, HD tile packs, rebindable controls and colour-blind filters."),
+    ("Couch or Deck", "Full screen with a controller from start to finish, with builds for Windows, Linux and SteamOS."),
+)
+CONSOLES = (("Arcade", "race.png", "Up to 3 players"), ("SNES", "snes.png", "Up to 2 players"), ("NES", "nes.png", "Up to 4 players"))
+VERSION_STATUS = {"tested": ("ok", "Tested"), "ready": ("part", "Try it")}
+NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
 HEADER = "<!-- Built by tools/website/website.py from docs/features.tsv, CHANGELOG.md and docs/phase0-research.md. Do not edit by hand. -->"
 
 SCREENS = "site/screens/screens.tsv"   # file, title, caption: one row per screenshot, in page order
@@ -96,6 +110,29 @@ def read_features(root, problems):
             continue
         rows.append(r)
     return rows
+
+
+def read_versions(root, problems):
+    """[{console, release, file, rate, status, note}] from docs/versions.tsv."""
+    p = root / VERSIONS
+    if not p.exists():
+        problems.append(f"{VERSIONS} missing")
+        return []
+    lines = p.read_text(encoding="utf-8").splitlines()
+    head = lines[0].split("\t")
+    rows = []
+    for n, line in enumerate(lines[1:], 2):
+        cells = line.split("\t")
+        r = dict(zip(head, cells))
+        if len(cells) != len(head) or r["status"] not in VERSION_STATUS or r["console"] not in [c[0] for c in CONSOLES]:
+            problems.append(f"{VERSIONS}:{n}: wrong number of cells, or an unknown console or status")
+            continue
+        rows.append(r)
+    return rows
+
+
+def number(n):
+    return NUMBERS[n] if n < len(NUMBERS) else str(n)
 
 
 def read_screens(root, problems):
@@ -218,6 +255,47 @@ def divider(label):
     return f'<p class="divider" aria-hidden="true"><span>{esc(label)}</span></p>\n'
 
 
+def garage(versions):
+    """The three machines side by side, each with its releases."""
+    w = ['<ul class="garage">\n']
+    for name, shot, seats in CONSOLES:
+        rel = [v["release"].split(" (")[0] for v in versions if v["console"] == name]
+        w.append(f'<li><a href="#games"><img src="screens/{shot}" alt="A race on the {name} version" width="320" height="240">'
+                 f'<b>{name}</b><span class="gr">{esc(" · ".join(rel))}</span><span class="gs">{seats}</span></a></li>\n')
+    return "".join(w) + "</ul>\n"
+
+
+def games(versions):
+    w = ['<p class="shout">Got a copy? Bring it.</p>\n<p class="what">You don\'t need a particular one, or all of them. '
+         'Start with whichever you own, and add others later: every version you add turns up in the main menu.</p>\n'
+         '<h3>The versions</h3>\n<div class="tw"><table class="vt">\n<thead><tr><th>Version</th><th>Your file</th>'
+         '<th>Frames a second</th><th></th></tr></thead>\n<tbody>\n']
+    for v in versions:
+        cls, tag = VERSION_STATUS[v["status"]]
+        note = f'<span class="blurb">{inline(v["note"])}</span>' if v["note"] else ""
+        w.append(f'<tr><td>{esc(v["console"])} <b>{esc(v["release"])}</b></td><td>{inline(v["file"])}{note}</td>'
+                 f'<td>{esc(v["rate"])}</td><td><span class="tag t-{cls}">{tag}</span></td></tr>\n')
+    w.append('</tbody></table></div>\n'
+             '<p><b>Tested</b> versions have been through the port\'s own checks, start to finish line. <b>Try it</b> versions are built '
+             'in from the records of the machine and the cartridge, but nobody has brought a real copy yet. If '
+             f'you have one, you may be the first to race it here: <a href="{REPO}/issues">say how it went</a>.</p>\n'
+             '<h3>How to bring it</h3>\n<ol class="steps">\n'
+             '<li>Use your own copy, dumped from a cartridge or board you own. This project doesn\'t supply games or link to them.</li>\n'
+             '<li>Zipped or not, under any file name: the port looks inside to see which version it is. Arcade sets stay '
+             'zipped as MAME keeps them.</li>\n'
+             '<li>Pick it in RecompLauncher, or drop it on the window. Got several? Drop the whole folder.</li>\n</ol>\n'
+             '<h3>One port, not nine</h3>\n<p>Releases of the same game usually share most of their code. The port knows the '
+             'pieces that matter by their fingerprints, and looks for them in your copy when it loads. When they '
+             'match, rumble, Time Trial, achievements and the rest work on a European or Japanese cartridge as they do on the '
+             'American one. When they don\'t, those switch off and the game itself still plays. '
+             'Online, everyone needs the same version.</p>\n'
+             '<p>Cartridges that haven\'t been tested keep their own best times and ghosts, off the shared leaderboards: '
+             'a game at 50 frames a second isn\'t the same race as one at 60.</p>\n'
+             '<h3>What it doesn\'t play</h3>\n<p>The sequel, <i>Super Off Road: The Baja</i>, and the versions for other '
+             'consoles and home computers.</p>\n')
+    return "".join(w)
+
+
 def sections(root, problems, rel_json=None):
     """The page's content, once, for both pages: [(id, menu label, detail line, inner html)]."""
     rows = read_features(root, problems)
@@ -227,6 +305,8 @@ def sections(root, problems, rel_json=None):
     rel = release_info(root, rel_json)
     works = sum(1 for r in game if r["status"] == "works")
     shots = read_screens(root, problems)
+    versions = read_versions(root, problems)
+    count = number(len(versions))
     secs = []
     if rel:
         rel_url = f"{REPO}/releases/tag/{rel['tag']}"
@@ -236,14 +316,22 @@ def sections(root, problems, rel_json=None):
     # Home.
     dl = f'<a class="btn alt" href="{esc(rel_url)}">Download {esc(rel["tag"])}</a>' if rel else ""
     secs.append(("top", "Home", esc(DESC),
-                 f'<p class="what">{esc(GAME)}</p>\n<p class="what">{esc(WHAT)}</p>\n'
+                 f'<p class="shout">{esc(count.capitalize())} versions of the game. Any one gets you racing.</p>\n'
+                 + garage(versions)
+                 + f'<p class="btns"><a class="btn" href="{LAUNCHER}">Get it on RecompLauncher</a>{dl}'
+                 '<a class="btn alt" href="#games">Will my copy work?</a></p>\n'
+                 f'<p class="what">{esc(WHAT)}</p>\n'
+                 + '<h3>What the port adds</h3>\n<ul class="hi">\n'
+                 + "".join(f'<li><b>{esc(t)}</b><span>{esc(x)}</span></li>\n' for t, x in HIGHLIGHTS)
+                 + f'</ul>\n<h3>The game</h3>\n<p class="what">{esc(GAME)}</p>\n'
                  f'<p class="headline">Status: <strong>Phase {phase} {stage}</strong> · '
                  f'{works} of {len(game)} arcade features work'
                  + (f' · latest release {rel_line}' if rel else "") + '</p>\n'
                  '<p class="note">Bring your own files. This project ships no game code, graphics, sound or data: '
-                 'you need your own copy of the arcade romset.</p>\n'
-                 f'<p class="btns"><a class="btn" href="{LAUNCHER}">Get it on RecompLauncher</a>{dl}'
-                 f'<a class="btn alt" href="{REPO}">Source on GitHub</a></p>\n'))
+                 'you need your own copy of any one of these versions.</p>\n'))
+
+    # Your game: every version it plays, and how to bring it.
+    secs.append(("games", "Your Game", f"{count.capitalize()} versions, three machines. Bring any one you own.", games(versions)))
 
     # Screens.
     g = ['<div class="gallery">\n']
@@ -251,9 +339,8 @@ def sections(root, problems, rel_json=None):
         g.append(f'<figure class="tile" id="shot-{i + 1}"><a class="shot" href="{esc(src)}" data-title="{esc(title)}" '
                  f'data-caption="{esc(caption)}"><img src="{esc(src)}" alt="{esc(caption)}" width="320" height="240" '
                  f'loading="lazy"></a><figcaption><b>{esc(title)}</b> {esc(caption)}</figcaption></figure>\n')
-    g.append('</div>\n<p class="small">Screenshots of the port running the developer\'s own romset, at the arcade\'s '
-             '320×240 in Original View. The game content in them belongs to its rights holders.</p>\n')
-    secs.append(("screens", "Screens", f"{len(shots)} screenshots of the port running the arcade game.", "".join(g)))
+    g.append('</div>\n<p class="small">Screenshots of the port running the developer\'s own copies of the game. The game content in them belongs to its rights holders.</p>\n')
+    secs.append(("screens", "Screens", f"{len(shots)} screenshots of the port: menus, arcade, SNES and NES.", "".join(g)))
 
     # Status.
     w = ['<p>From the repository\'s own records (<a href="' + REPO + '/blob/main/docs/features.tsv">features.tsv</a>). '
@@ -294,13 +381,15 @@ def sections(root, problems, rel_json=None):
     secs.append(("install", "Install", "RecompLauncher sets it up for you, or download it yourself.",
         '<h3>With RecompLauncher</h3>\n<ol class="steps">\n'
         f'<li>Install <a href="{LAUNCHER}">RecompLauncher</a> and add Offroad Recomp.</li>\n'
-        '<li>Easy Setup asks for your romset: pick <code>offroad.zip</code> (MAME set <code>offroad</code>, rev 4).</li>\n'
+        '<li>Easy Setup asks for your game: pick <a href="#games">any version you own</a>, zipped or not, or a folder '
+        'with several in it.</li>\n'
         '<li>Press Play. Settings, saves and logs are on the game\'s page in the launcher.</li>\n</ol>\n'
         '<h3>By hand</h3>\n' + get + 'Unpack it '
-        'and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> '
-        'onto the window. The game checks all 24 files of the romset when it starts.</p>\n'
+        'and start it, then drop your game, or a whole folder of them, onto the window. Or run '
+        '<code>offroad-recomp --game path/to/your-game</code>. It works out which version it is from what is inside, '
+        'not from its name.</p>\n'
         '<h3>What you need</h3>\n<div class="tw"><table>\n<thead><tr><th></th><th>Needed</th></tr></thead>\n<tbody>\n'
-        '<tr><td>Your romset</td><td><code>offroad.zip</code>, MAME set <code>offroad</code> (rev 4), as MAME keeps it</td></tr>\n'
+        '<tr><td>Your game</td><td>Any one of the <a href="#games">versions it plays</a></td></tr>\n'
         '<tr><td>Windows</td><td>Windows 10 or 11, 64-bit</td></tr>\n'
         '<tr><td>Linux</td><td>64-bit, glibc 2.31 or newer (Ubuntu 20.04 and later), as an AppImage or a tarball</td></tr>\n'
         '<tr><td>Controls</td><td>Keyboard, or up to three controllers (four on the NES version); the Steam Controller\'s gyro and trackpads work for steering</td></tr>\n'
@@ -331,15 +420,17 @@ def sections(root, problems, rel_json=None):
     secs.append(("progress", "Progress", f"The roadmap, phase by phase, and the newest changes. Now: phase {phase} {stage}.", "".join(w)))
 
     # About.
-    secs.append(("about", "About", "How it works: an exact model of the arcade board, then static recompilation.",
-        '<p>The arcade board has two Z80 CPUs for the game and an 80186 for sound. Offroad Recomp models the board '
+    secs.append(("about", "About", "How it works: an exact model of each machine, then static recompilation.",
+        '<p>All three versions work the same way: an exact model of the machine, then the game\'s own code recompiled for '
+        'your computer. The arcade board has two Z80 CPUs for the game and an 80186 for sound. Offroad Recomp models the board '
         'exactly: both Z80s run in true instruction order, and video, sound, the EEPROM and battery RAM are built to '
-        'match the hardware. The game\'s timing comes from the arcade, not your monitor, so it plays at the same '
+        'match the hardware. The SNES and NES get the same treatment, each with its own processor, picture and sound '
+        'chips. The game\'s timing comes from its machine, not your monitor, so it plays at the same '
         'speed on any display.</p>\n'
-        '<p>The game code is statically recompiled: when you play, the game code in your romset is translated to C '
+        '<p>The game code is statically recompiled: when you play, the code in your own copy is translated to C '
         'and compiled on your own machine, so no translated game code is ever shipped. The interpreter stays as a '
         'fallback, and the two are checked against each other frame by frame.</p>\n'
-        '<p>Every enhancement works on the finished arcade picture and sound, never inside the game, so none of them '
+        '<p>Every enhancement works on the finished picture and sound, never inside the game, so none of them '
         'can change how it plays, and the Original View button turns them all off at once.</p>\n'
         + more(f"{REPO}#readme", "The README")))
 
@@ -355,8 +446,10 @@ def sections(root, problems, rel_json=None):
         '<p>Ironman Ivan Stewart\'s Super Off-Road and its names belong to their respective owners. This project is '
         'not affiliated with or endorsed by them; the names are used only to say which game it runs. No game content '
         'is distributed: no ROMs, no game code (original or translated), no graphics and no sound. Players supply '
-        'their own romset.</p>\n'
+        'their own copy.</p>\n'
         f'<p>Third-party components and credits: <a href="{REPO}/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>\n'))
+    order = ("top", "games", "screens", "features", "install", "status", "progress", "about", "links", "legal")
+    secs.sort(key=lambda s: order.index(s[0]))
     return secs, phase
 
 
@@ -367,9 +460,9 @@ def head(title_extra, css, script):
             '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; '
             'style-src \'self\'; img-src \'self\' data:">\n'
             f"<title>{esc(NAME)}{title_extra}</title>\n"
-            f'<meta name="description" content="{esc(DESC)} Bring your own romset.">\n'
+            f'<meta name="description" content="{esc(DESC)} Bring your own files.">\n'
             f'<meta property="og:title" content="{esc(NAME)}">\n<meta property="og:description" content="{esc(DESC)}">\n'
-            f'<meta property="og:image" content="{PAGE_URL}screens/race.png">\n<meta property="og:url" content="{PAGE_URL}">\n'
+            f'<meta property="og:image" content="{PAGE_URL}screens/menu.png">\n<meta property="og:url" content="{PAGE_URL}">\n'
             '<link rel="icon" href="favicon.svg" type="image/svg+xml">\n'
             f'<link rel="stylesheet" href="{css}">\n'
             + "".join(f'<script src="{x}" defer></script>\n' for x in (script or ())) + "</head>\n")

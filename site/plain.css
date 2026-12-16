@@ -14,3 +14,7 @@ th, td { text-align: left; padding: .3em .6em; border-bottom: 1px solid #8884; v
 .blurb, .area { display: block; font-size: .9em; opacity: .8; }
 .btns a { margin-right: 1em; }
 .small, .note { font-size: .92em; opacity: .85; }
+.shout { font-size: 1.3em; font-weight: 800; }
+.garage img { display: block; max-width: 320px; }
+.garage b, .garage span, .hi b, .hi span { display: block; }
+.hi li, .garage li { margin-bottom: .8em; }
