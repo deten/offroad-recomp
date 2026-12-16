@@ -47,9 +47,9 @@
 <p class="lede">A native Windows and Linux port of the 1989 arcade racer Ironman Ivan Stewart&#x27;s Super Off-Road, built from your own arcade romset.</p>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
 <p class="what">Offroad Recomp runs the arcade game natively from your own copy of the MAME offroad (rev 4) romset. It plays at the arcade&#x27;s exact 65.96 Hz on any display, one button flips between the original picture and an enhanced one, and it plays on controllers, including gyro and trackpad steering on the Steam Controller.</p>
-<p class="headline">Status: <strong>Phase 11 done</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.7.0">v0.7.0</a></p>
+<p class="headline">Status: <strong>Phase 11 done</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">v0.8.0</a></p>
 <p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of the arcade romset.</p>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.7.0">Download v0.7.0</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">Download v0.8.0</a><a class="btn alt" href="https://github.com/deten/offroad-recomp">Source on GitHub</a></p>
 </section>
 <section id="screens" class="sec" aria-labelledby="h-screens">
 <h2 id="h-screens">Screens</h2>
@@ -133,7 +133,7 @@
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.7.0">v0.7.0</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.8.0">v0.8.0</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and run <code>offroad-recomp --game path/to/offroad.zip</code>, or start it and drop <code>offroad.zip</code> onto the window. The game checks all 24 files of the romset when it starts.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
@@ -166,14 +166,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
-<li><span class="ver">Unreleased</span><span>Time Trial on the NES version: its eight tracks, each way, alone in a stock truck, with best times, the ghost of your best run and a leaderboard per track and direction (16 more, drafted into the achievement list). The NES game stops any race at 100 seconds; a trial that gets there goes back to the start line</span></li>
-<li><span class="ver">Unreleased</span><span>Four players on the NES version, as its cartridge allows through the Four Score. The Players page has a fourth seat, 8 on the keyboard is player 4&#x27;s Start, and online play takes a host and three guests. For the NES version everyone online needs this release; the arcade and SNES versions still connect to 0.7.0</span></li>
-<li><span class="ver">Unreleased</span><span>Mods for the NES version: <code>nes.ips</code> or <code>nes.bps</code> in a mod&#x27;s folder, made from the <code>.nes</code> file. One mod can hold patches for all three versions</span></li>
-<li><span class="ver">Unreleased</span><span>Music and Effects volumes work on the NES version too</span></li>
-<li><span class="ver">Unreleased</span><span>HD tile packs and the tile dump work on the NES version, for its backgrounds and its sprites</span></li>
-<li><span class="ver">Unreleased</span><span>Recompiled Code is in the NES version&#x27;s options, as in the others&#x27;</span></li>
-<li><span class="ver">Unreleased</span><span>The NES version rumbles: on nitros, laps and wins, and on jump landings, wall hits and bumps, which the SNES version can&#x27;t do. Each player feels only their own truck</span></li>
-<li><span class="ver">Unreleased</span><span>The NES version has rich presence (the track, lap and place), its own achievements and a prize money leaderboard. The achievements are drafts until RecompLauncher has reviewed the list</span></li>
+<li><span class="ver">0.8.0</span><span>Time Trial on the NES version: its eight tracks, each way, alone in a stock truck, with best times, the ghost of your best run and a leaderboard per track and direction (16 more, drafted into the achievement list). The NES game stops any race at 100 seconds; a trial that gets there goes back to the start line</span></li>
+<li><span class="ver">0.8.0</span><span>Four players on the NES version, as its cartridge allows through the Four Score. The Players page has a fourth seat, 8 on the keyboard is player 4&#x27;s Start, and online play takes a host and three guests. For the NES version everyone online needs this release; the arcade and SNES versions still connect to 0.7.0</span></li>
+<li><span class="ver">0.8.0</span><span>Mods for the NES version: <code>nes.ips</code> or <code>nes.bps</code> in a mod&#x27;s folder, made from the <code>.nes</code> file. One mod can hold patches for all three versions</span></li>
+<li><span class="ver">0.8.0</span><span>Music and Effects volumes work on the NES version too</span></li>
+<li><span class="ver">0.8.0</span><span>HD tile packs and the tile dump work on the NES version, for its backgrounds and its sprites</span></li>
+<li><span class="ver">0.8.0</span><span>Recompiled Code is in the NES version&#x27;s options, as in the others&#x27;</span></li>
+<li><span class="ver">0.8.0</span><span>The NES version rumbles: on nitros, laps and wins, and on jump landings, wall hits and bumps, which the SNES version can&#x27;t do. Each player feels only their own truck</span></li>
+<li><span class="ver">0.8.0</span><span>The NES version has rich presence (the track, lap and place), its own achievements and a prize money leaderboard. The achievements are drafts until RecompLauncher has reviewed the list</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>
