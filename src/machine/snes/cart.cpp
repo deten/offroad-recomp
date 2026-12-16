@@ -15,11 +15,16 @@ namespace {
 
 struct KnownDump {
     const char* name;
+    const char* folder;
     const char* sha1;
+    bool checked;
 };
-// Dumps checked by hand. Add other regions here once a dump has been looked at.
+// The cartridge's releases, by the SHA-1 No-Intro lists for each. `checked`: a dump has been
+// through offroad_tests --snes; the others are known by name only.
 constexpr KnownDump kKnown[] = {
-    {"Super Off Road (USA)", "1784c53c1b60047337109a5a9bf6a638d77b4219"},
+    {"Super Off Road (USA)", "snes-usa", "1784c53c1b60047337109a5a9bf6a638d77b4219", true},
+    {"Super Off Road (Europe)", "snes-europe", "51066be2f620798efdc96f937aa3407c51118904", false},
+    {"Super Off Road (Japan)", "snes-japan", "ce9c7bbba7a7259c063ce921ee5f149d507f510b", false},
 };
 
 constexpr std::size_t kMaxRom = 8u << 20;  // the largest SNES carts are 6 MB
@@ -128,10 +133,13 @@ bool parse_cart(std::vector<std::uint8_t> bytes, Cartridge* out, std::string* er
         if (c.sha1 == k.sha1) {
             c.id = CartId::Known;
             c.name = k.name;
+            c.folder = k.folder;
+            c.checked = k.checked;
         }
     if (c.id != CartId::Known && h.title == "SUPER OFFROAD" && h.checksum_matches) {
         c.id = CartId::TitleOnly;
-        c.name = "Super Off Road (unverified dump)";
+        c.name = "Super Off Road (unlisted dump)";
+        c.folder = "snes-" + c.sha1.substr(0, 8);
     }
     c.rom = std::move(bytes);
     *out = std::move(c);

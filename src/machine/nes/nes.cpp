@@ -7,7 +7,9 @@
 
 namespace offroad::nes {
 
-Nes::Nes(Cartridge cart) : cart_(std::move(cart)) {
+Nes::Nes(Cartridge cart) : cart_(std::move(cart)), pal_(cart_.pal) {
+    ppu_.set_pal(pal_);
+    apu_.set_pal(pal_);
     bus_.ctx = this;
     bus_.read = [](void* c, std::uint16_t a) { return static_cast<Nes*>(c)->read(a); };
     bus_.write = [](void* c, std::uint16_t a, std::uint8_t v) { static_cast<Nes*>(c)->write(a, v); };
@@ -57,7 +59,7 @@ void Nes::tick() {
 
 void Nes::catch_up() {
     if (quick_.owed) {
-        ppu_.run(quick_.owed * 3);
+        ppu_.run(std::uint32_t(dots_at(cycles_ + quick_.owed) - dots_at(cycles_)));
         apu_.run(quick_.owed);
         cycles_ += quick_.owed;
         quick_.owed = 0;
@@ -67,7 +69,10 @@ void Nes::catch_up() {
 
 // For whatever the CPU has just done to the picture or the sound, too.
 void Nes::plan() {
-    quick_.due = std::min((ppu_.until_event() + 2) / 3, apu_.until_event());
+    const std::uint32_t dots = ppu_.until_event();
+    // The first cycle by whose end that many more dots are drawn.
+    const std::uint32_t cycles = pal_ ? std::uint32_t(((dots_at(cycles_) + dots) * 5 + 15) / 16 - cycles_) : (dots + 2) / 3;
+    quick_.due = std::min(cycles, apu_.until_event());
     quick_.busy = 1;
 }
 

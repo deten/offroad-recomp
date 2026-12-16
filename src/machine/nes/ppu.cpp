@@ -70,7 +70,7 @@ void Ppu::write(int reg, std::uint8_t v) {
         t_ = std::uint16_t((t_ & ~0x0c00) | (v & 3) << 10);
         break;
     case 1:
-        mask_ = v;
+        mask_ = pal_ ? std::uint8_t((v & 0x9f) | (v & 0x20) << 1 | (v & 0x40) >> 1) : v;
         refs_old_ = true;
         break;
     case 3:
@@ -322,7 +322,7 @@ void Ppu::note_pixel(int x, bool background, bool sprite) {
 }
 
 void Ppu::tick() {
-    const bool before = line_ == kLinesPerFrame - 1;  // the line before the picture: fetches, draws nothing
+    const bool before = line_ == lines_ - 1;  // the line before the picture: fetches, draws nothing
     if (line_ < kScreenHeight || before) {
         if (rendering()) {
             if ((dot_ >= 1 && dot_ <= 256) || (dot_ >= 321 && dot_ <= 336)) {
@@ -355,7 +355,7 @@ void Ppu::tick() {
         }
     }
     // With the picture on, every other frame is a dot shorter.
-    if (before && dot_ == 339 && odd_ && rendering()) ++dot_;
+    if (before && dot_ == 339 && odd_ && rendering() && !pal_) ++dot_;
     if (++dot_ < kDotsPerLine) return;
     dot_ = 0;
     ++line_;
@@ -367,7 +367,7 @@ void Ppu::tick() {
             recording_ = nullptr;
         }
     }
-    if (line_ == kLinesPerFrame) {
+    if (line_ == lines_) {
         line_ = 0;
         odd_ ^= 1;
     }
@@ -424,7 +424,7 @@ void Ppu::run(std::uint32_t n) {
         n -= std::uint32_t(k);
     };
     while (n) {
-        const bool before = line_ == kLinesPerFrame - 1;
+        const bool before = line_ == lines_ - 1;
         if (line_ >= kScreenHeight && !before) {  // the vertical blank: only its flag, at dot 1
             if ((line_ != kVblankLine || dot_ > 1) && dot_ < kDotsPerLine - 1) {
                 skip_to(kDotsPerLine - 1);
@@ -466,13 +466,13 @@ void Ppu::run(std::uint32_t n) {
 }
 
 std::uint32_t Ppu::until_event() const {
-    constexpr int kDone = kScreenHeight * kDotsPerLine - 1, kFlagUp = kVblankLine * kDotsPerLine + 1,
-                  kFlagDown = (kLinesPerFrame - 1) * kDotsPerLine + 1;
+    constexpr int kDone = kScreenHeight * kDotsPerLine - 1, kFlagUp = kVblankLine * kDotsPerLine + 1;
+    const int flag_down = (lines_ - 1) * kDotsPerLine + 1;
     const int at = line_ * kDotsPerLine + dot_;
     if (at <= kDone) return std::uint32_t(kDone - at + 1);
     if (at <= kFlagUp) return std::uint32_t(kFlagUp - at + 1);
-    if (at <= kFlagDown) return std::uint32_t(kFlagDown - at + 1);
-    return std::uint32_t(kLinesPerFrame * kDotsPerLine + kDone - at);  // the frame may be a dot short
+    if (at <= flag_down) return std::uint32_t(flag_down - at + 1);
+    return std::uint32_t(lines_ * kDotsPerLine + kDone - at);  // the frame may be a dot short
 }
 
 void Ppu::serialize(StateIO& st) {

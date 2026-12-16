@@ -6,7 +6,8 @@
 namespace offroad {
 
 struct Args {
-    std::optional<std::string> romset;   // --game / --romset <zip or folder>
+    std::optional<std::string> romset;   // --game / --romset <any version: arcade romset, cartridge dump, or a folder of them>
+    std::optional<std::string> arcade;   // --arcade <zip or folder>: the arcade version, when --game is another
     std::optional<std::string> snes;     // --snes <.sfc, .smc or a zip of one>: the SNES version
     std::optional<std::string> nes;      // --nes <.nes or a zip of one>: the NES version
     std::optional<std::string> edition;  // --edition arcade|snes|nes: which version to start in

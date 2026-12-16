@@ -26,7 +26,7 @@ constexpr int kNitro = 0x061b;    // per driver: nitros, two BCD digits (99 each
 constexpr int kOrder = 0x062f;    // the four drivers in running order, leader first
 constexpr int kLapsPerRace = 4;
 // Time Trial.
-constexpr int kRaceTable = 0x8216;  // in bank $00: 64 races, each the layout, plus bit 7 for reverse
+constexpr int kRaceTableSize = 64;  // in ROM ($00:8216 on the USA cartridge): the races, each the layout, plus bit 7 for reverse
 constexpr int kX = 0x04e9, kY = 0x04f1;  // per driver, 16 bits: position on the track
 constexpr int kSpeed = 0x0501;       // per driver, 16 bits
 constexpr int kClock = 0x06c3;       // the race clock: three BCD bytes, low first, in tenths of a

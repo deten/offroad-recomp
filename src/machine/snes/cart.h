@@ -17,6 +17,7 @@ struct CartHeader {
     std::uint32_t rom_kb = 0;    // as the header states it
     std::uint32_t sram_kb = 0;
     std::uint8_t region = 0;     // 1: USA, 0: Japan, 2+: Europe and others
+    bool pal() const { return (region >= 2 && region <= 12) || region == 17; }  // made for a 50 Hz console
     std::uint16_t checksum = 0, complement = 0;
     bool checksum_matches = false;  // the stated checksum is what the ROM adds up to
     std::uint16_t reset = 0, nmi = 0, irq = 0;  // reset in emulation mode; NMI and IRQ in native mode
@@ -24,7 +25,7 @@ struct CartHeader {
 
 // How sure we are that a dump is Super Off Road.
 enum class CartId {
-    Known,       // a dump whose SHA-1 is listed below
+    Known,       // a dump whose SHA-1 is listed in cart.cpp
     TitleOnly,   // header says SUPER OFFROAD and its checksum is right: another region or revision
     Other,       // a SNES game, but not this one (or a damaged dump)
 };
@@ -36,6 +37,8 @@ struct Cartridge {
     std::string sha1;                // of `rom`
     CartId id = CartId::Other;
     std::string name;                // "Super Off Road (USA)" when known
+    std::string folder;              // "snes-usa": its saves' folder
+    bool checked = false;            // this very dump has been played through the port's tests
     std::string source;              // file name (inside the zip when zipped)
 };
 

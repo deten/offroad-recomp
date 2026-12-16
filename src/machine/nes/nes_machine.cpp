@@ -1,8 +1,10 @@
 #include "machine/nes/nes_machine.h"
+#include "machine/nes/nes_marks.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 namespace offroad::nes {
@@ -49,14 +51,45 @@ const std::array<std::uint32_t, 512>& palette_rgb() {
     return table;
 }
 
+// Whether the cartridge's code uses the addresses in nes_ram.h, and where its tables are.
+void NesMachine::read_marks(const std::vector<std::uint8_t>& prg) {
+    static constexpr struct { Place place; int at; } kPlaces[] = {
+        {Place::Order, ram::kOrder}, {Place::X, ram::kX}, {Place::Y, ram::kY}, {Place::Speed, ram::kSpeed},
+        {Place::Knock, ram::kKnock}, {Place::Contact, ram::kContact}, {Place::Truck, ram::kTruck},
+        {Place::Nitro, ram::kNitro}, {Place::Lap, ram::kLap}, {Place::Checkpoint, ram::kCheckpoint},
+        {Place::Airborne, ram::kAirborne}, {Place::Choosing, ram::kChoosing}, {Place::Track, ram::kTrack},
+        {Place::Clock, ram::kClock}, {Place::Players, ram::kPlayers}, {Place::Out, ram::kOut},
+        {Place::Playing, ram::kPlaying}, {Place::Race, ram::kRace},
+    };
+    const auto at = find_marks(prg, kMarks, std::size(kMarks), int(Place::Count));
+    auto found = [&](Place p) { return at[std::size_t(p)]; };
+    known_sound_ = found(Place::Effect) == ram::kEffect;
+    map_known_ = std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const auto& p) { return found(p.place) == p.at; });
+    // Both tables are in the last bank. The screens' addresses: the code that picks one reads
+    // the word at `Screens` + x, x from 2: the menus', a race's, one for drawing, the pause's.
+    const std::size_t bank = prg.size() - 0x8000;
+    const int list = found(Place::Screens), races = found(Place::RaceTable);
+    if (list >= 0x8000 && list < 0xfff0 && races >= 0x8000 && races + ram::kRaceTableSize <= 0x10000) {
+        auto word = [&](int n) {
+            const std::size_t a = bank + std::size_t(list - 0x8000 + 2 * n);
+            return std::uint16_t(prg[a] | prg[a + 1] << 8);
+        };
+        screens_ = {word(2), word(4), word(1)};
+        race_table_ = bank + std::size_t(races - 0x8000);
+    } else {
+        map_known_ = false;
+    }
+}
+
 NesMachine::NesMachine(Cartridge cart) {
     title_ = cart.name.empty() ? cart.source : cart.name;
     sha1_ = cart.sha1;
-    // The sound program leaves a channel's registers alone while an effect has it
-    // (lda $0153,x; beq; rts at 0:F512): that byte tells effects from music.
-    static constexpr std::uint8_t kEffectTest[] = {0xbd, 0x53, 0x01, 0xf0, 0x0b, 0x60};
-    known_sound_ = cart.prg.size() >= 0x8000 && std::equal(std::begin(kEffectTest), std::end(kEffectTest), cart.prg.begin() + 0x7512);
+    folder_ = cart.folder;
+    checked_ = cart.checked;
+    read_marks(cart.prg);
     nes_ = std::make_unique<Nes>(std::move(cart));
+    // The sound program leaves a channel's registers alone while an effect has it: the byte
+    // that says so tells effects from music.
     if (known_sound_) nes_->set_effects_at(ram::kEffect);
     fb_.width = kScreenWidth;
     fb_.height = kScreenHeight;
@@ -84,33 +117,34 @@ void NesMachine::run_frame(const MachineInputs& in) {
     if (trial_.racing) trial_park();
     update_frame();
     const bool start = std::any_of(std::begin(in.coin), std::end(in.coin), [](bool c) { return c; });
+    started_ = started_ || start;
     start_pressed_ = start ? 60 : std::max(0, start_pressed_ - 1);
     choosing_ = nes_->ram()[ram::kChoosing] != 0 && nes_->ram()[ram::kPlaying] == 0 && (choosing_ || start_pressed_ > 0);
 }
 
 bool NesMachine::trial_known() const {
     const auto& rom = nes_->prg();
-    if (!known_sound_ || rom.size() < ram::kRaceTable + ram::kRaceTableSize) return false;
-    return std::all_of(rom.begin() + ram::kRaceTable, rom.begin() + ram::kRaceTable + ram::kRaceTableSize,
+    if (!map_known_) return false;
+    return std::all_of(rom.begin() + std::ptrdiff_t(race_table_), rom.begin() + std::ptrdiff_t(race_table_) + ram::kRaceTableSize,
                        [](std::uint8_t b) { return b < 2 * kTrackCount; });
 }
 
 void NesMachine::trial_list_back() {
-    if (trial_.list_byte >= 0) nes_->patch_prg(ram::kRaceTable, std::uint8_t(trial_.list_byte));
+    if (trial_.list_byte >= 0) nes_->patch_prg(race_table_, std::uint8_t(trial_.list_byte));
     trial_.list_byte = -1;
 }
 
 void NesMachine::trial_begin(int layout, bool reverse, bool autopilot) {
     trial_reset();
     trial_.autopilot = autopilot;
-    trial_.list_byte = nes_->prg()[ram::kRaceTable];
-    nes_->patch_prg(ram::kRaceTable, std::uint8_t((layout & 7) | (reverse ? 8 : 0)));
+    trial_.list_byte = nes_->prg()[race_table_];
+    nes_->patch_prg(race_table_, std::uint8_t((layout & 7) | (reverse ? 8 : 0)));
 }
 
 void NesMachine::trial_reset() {
     trial_list_back();
     trial_ = Trial{};
-    choosing_ = false;
+    choosing_ = started_ = false;
     start_pressed_ = 0;
     load_state(power_on_.data(), power_on_.size());
 }
@@ -134,7 +168,7 @@ bool NesMachine::trial_frame() {
         trial_park();
         return true;
     }
-    if (m[ram::kPlaying] && (m[ram::kScreen] | m[ram::kScreen + 1] << 8) == ram::kRaceScreen) {
+    if (m[ram::kPlaying] && (m[ram::kScreen] | m[ram::kScreen + 1] << 8) == screens_.race) {
         trial_list_back();
         trial_.racing = true;
         trial_park();

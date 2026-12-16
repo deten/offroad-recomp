@@ -15,10 +15,11 @@ namespace offroad::recomp::m65 { class Runtime; }
 
 namespace offroad::nes {
 
-// NTSC timing, in master clocks: 12 to a CPU cycle, 4 to a dot. A frame is 89,341.5 dots,
-// as every other one drops a dot while the picture is on.
-constexpr std::uint32_t kMasterHz = 21477272;
-constexpr std::uint32_t kFrameMasterClocks = 357366;
+// Timing, in master clocks. The American console (NTSC): 12 to a CPU cycle, 4 to a dot, and a
+// frame is 89,341.5 dots, as every other one drops a dot while the picture is on. The European
+// one (PAL): 16 to a cycle, 5 to a dot, so 3.2 dots a cycle, and a frame is always 106,392 dots.
+constexpr std::uint32_t kMasterHz = 21477272, kPalMasterHz = 26601712;
+constexpr std::uint32_t kFrameMasterClocks = 357366, kPalFrameMasterClocks = 531960;
 
 class Nes {
 public:
@@ -37,6 +38,8 @@ public:
     // Controllers 0-3, a bit a button in the order the console reads them: bit 0 is A, then
     // B, Select, Start, Up, Down, Left, Right.
     void set_pad(int pad, std::uint8_t buttons) { pads_[std::size_t(pad & 3)] = buttons; }
+
+    bool pal() const { return pal_; }  // the console the cartridge was made for
 
     const Ppu& ppu() const { return ppu_; }
     const Apu& apu() const { return apu_; }
@@ -77,7 +80,11 @@ private:
     void run_dma();
     void mark_effect(int channel) { apu_.set_effect(channel, ram_[std::size_t(effects_at_ + 4 * channel) & 0x7ff] != 0); }
 
+    // The dots the picture has drawn by the end of `cycles` CPU cycles.
+    std::uint64_t dots_at(std::uint64_t cycles) const { return pal_ ? cycles * 16 / 5 : cycles * 3; }
+
     Cartridge cart_;
+    bool pal_ = false;
     m6502::Cpu cpu_;
     m6502::Bus bus_;
     Ppu ppu_;

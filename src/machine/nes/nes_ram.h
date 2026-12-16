@@ -13,9 +13,11 @@ namespace offroad::nes {
 namespace ram {
 // Where the interrupt routine jumps (two bytes), which tells the screens apart.
 constexpr int kScreen = 0x0000;
-constexpr std::uint16_t kRaceScreen = 0x81ef;    // a race, its countdown included
-constexpr std::uint16_t kPausedScreen = 0x80a8;  // the same, paused
-constexpr std::uint16_t kMenuScreen = 0xe3a2;    // everything that isn't a track
+struct Screens {
+    std::uint16_t race = 0x81ef;    // a race, its countdown included
+    std::uint16_t paused = 0x80a8;  // the same, paused
+    std::uint16_t menu = 0xe3a2;    // everything that isn't a track
+};
 constexpr int kOrder = 0x005a;     // the four trucks in finishing order, once the race is over
 constexpr int kX = 0x0083;         // per truck: where it is on the screen
 constexpr int kY = 0x008b;         // 0 isn't drawn (3:83AF)
@@ -37,8 +39,7 @@ constexpr int kPlayers = 0x072d;   // players in the game: the first trucks are 
 constexpr int kOut = 0x07a8;       // per truck: set once its player has quit
 constexpr int kPlaying = 0x07ac;   // set while somebody is playing; 0 on the title and in its demo
 constexpr int kRace = 0x07af;      // race number, from 1; 0 until the first one
-constexpr int kRaceTable = 0x1fb69;  // in ROM (3:FB69): the races' track layouts, in order
-constexpr int kRaceTableSize = 43;
+constexpr int kRaceTableSize = 43;  // in ROM (3:FB69 on the USA cartridge): the races' track layouts, in order
 constexpr int kTrucks = 4;         // red, yellow, blue, grey; pad n drives truck n
 constexpr int kLapsPerRace = 4;
 // A landing to report: after this many frames in the air. Trucks hop all the time, some 90
@@ -77,12 +78,13 @@ struct RaceView {
     int race = 0;          // race number, from 1; 0 before the first
     TruckView truck[ram::kTrucks];
     int humans() const;
-    static RaceView read(const std::uint8_t* m);
+    static RaceView read(const std::uint8_t* m, const ram::Screens& at = {});
 };
 
 // Watches RAM frame by frame and reports what players do; the demo reports nothing.
 class Watcher {
 public:
+    void set_screens(const ram::Screens& s) { screens_ = s; }  // when the cartridge has them elsewhere
     void update(const std::uint8_t* m, std::vector<GameEvent>& out);
     // After a jump in time (state loaded, rewind): take the new state as it is, no events.
     void resync();
@@ -95,6 +97,7 @@ public:
 private:
     void update_order();
 
+    ram::Screens screens_;
     RaceView prev_, now_;
     bool have_prev_ = false;
     int nitros_used_[ram::kTrucks] = {};

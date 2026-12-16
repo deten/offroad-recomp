@@ -40,6 +40,7 @@
 #include "audio/post.h"
 #include "core/args.h"
 #include "input/bindings.h"
+#include "machine/code_marks.h"
 #include "machine/nes/nes_machine.h"
 #include "machine/snes/cart.h"
 #include "machine/snes/dsp.h"
@@ -62,6 +63,8 @@
 #include "present/hd_pack.h"
 #include "present/image_ops.h"
 #include "input/step_repeat.h"
+
+const std::filesystem::path& test_temp();  // in test_main.cpp
 
 using namespace offroad;
 
@@ -196,7 +199,7 @@ static void test_machine_runs() {
 }
 
 static void test_settings_roundtrip() {
-    const auto file = std::filesystem::temp_directory_path() / "offroad-recomp-test-config.ini";
+    const auto file = test_temp() / "offroad-recomp-test-config.ini";
     Settings a;
     a.romset = "C:/games/offroad.zip";
     a.original_view = true;
@@ -1095,8 +1098,47 @@ static void test_w65816_control() {
         }
 }
 
+// Addresses found by the code around them: wherever the code has moved to, and whatever the
+// address has become, unless the code itself has changed or its copies disagree.
+static void test_code_marks() {
+    auto hash = [](const std::vector<std::uint8_t>& run, unsigned skip) {
+        std::uint64_t h = 0xcbf29ce484222325ull;
+        for (std::size_t i = 0; i < run.size(); ++i)
+            if (!(skip >> i & 1)) h = (h ^ run[i]) * 0x100000001b3ull;
+        return h;
+    };
+    const std::vector<std::uint8_t> run = {0xad, 0x23, 0x07, 0x29, 0x08, 0xf0, 0x05}, small = {0xa5, 0x5a, 0x18, 0x69, 0x01};
+    const CodeMark marks[] = {{0, 7, 0x06, 1, 2, 0xad, 0x0723, hash(run, 0x06)},
+                              {1, 5, 0x02, 1, 1, 0xa5, 0x005a, hash(small, 0x02)},
+                              {2, 5, 0x02, 1, 1, 0xa5, 0x0001, 12345}};
+    auto look = [&](const std::vector<std::uint8_t>& rom) { return find_marks(rom, marks, 3, 3); };
+    auto put = [](std::vector<std::uint8_t>& rom, std::size_t at, const std::vector<std::uint8_t>& v) {
+        std::copy(v.begin(), v.end(), rom.begin() + std::ptrdiff_t(at));
+    };
+    std::vector<std::uint8_t> rom(0x1000, 0xad);
+    CHECK(look(rom) == std::vector<int>({kMarkMissing, kMarkMissing, kMarkMissing}));
+    put(rom, 0x345, run);
+    put(rom, rom.size() - small.size(), small);  // at the very end
+    CHECK(look(rom) == std::vector<int>({0x0723, 0x5a, kMarkMissing}));
+    auto moved = run;
+    moved[1] = 0x40;
+    moved[2] = 0x06;
+    put(rom, 0x345, moved);
+    CHECK(look(rom)[0] == 0x0640);
+    put(rom, 0x800, moved);  // used twice, alike
+    CHECK(look(rom)[0] == 0x0640);
+    put(rom, 0x900, run);    // and once otherwise
+    CHECK(look(rom)[0] == kMarkDisagree);
+    auto other = run;
+    other[4] = 0x10;
+    std::vector<std::uint8_t> changed(0x1000, 0);
+    put(changed, 0x345, other);
+    CHECK(look(changed)[0] == kMarkMissing);
+    CHECK(look({0xad, 0x23}) == std::vector<int>({kMarkMissing, kMarkMissing, kMarkMissing}));
+}
+
 // A made-up 512 KB LoROM cartridge, with or without a copier header.
-static std::vector<std::uint8_t> fake_snes_rom(const char* title, bool copier) {
+static std::vector<std::uint8_t> fake_snes_rom(const char* title, bool copier, int region = 1) {
     std::vector<std::uint8_t> rom(512 * 1024, 0);
     for (std::size_t i = 0; i < rom.size(); ++i) rom[i] = std::uint8_t(i * 7 + (i >> 9));
     const std::size_t h = 0x7fc0;
@@ -1106,7 +1148,7 @@ static std::vector<std::uint8_t> fake_snes_rom(const char* title, bool copier) {
     rom[h + 0x16] = 0x00;
     rom[h + 0x17] = 9;     // 512 KB
     rom[h + 0x18] = 0;
-    rom[h + 0x19] = 1;
+    rom[h + 0x19] = std::uint8_t(region);
     rom[h + 0x3c] = 0x00;
     rom[h + 0x3d] = 0x80;  // reset $8000
     // Checksum fields: set them to $FFFF/$0000 first (they add $1FE either way), then fill in.
@@ -1140,6 +1182,17 @@ static void test_snes_cart() {
         CHECK(parse_cart(bad, &c, &err) && !c.header.checksum_matches && c.id == CartId::Other);
         CHECK(!parse_cart(std::vector<std::uint8_t>(1000, 0), &c, &err));
         CHECK(!parse_cart(std::vector<std::uint8_t>(0x20000, 0), &c, &err));  // no header
+    }
+    // Japan (0) and the USA have 60 Hz consoles, Europe (2 and up) 50 Hz ones. An unlisted dump
+    // keeps its saves apart, and has nothing of the known map.
+    for (const int region : {0, 1, 2, 6, 17}) {
+        Cartridge c;
+        std::string err;
+        CHECK(parse_cart(fake_snes_rom("SUPER OFFROAD", false, region), &c, &err) && c.header.pal() == (region > 1));
+        CHECK(!c.checked && c.folder == "snes-" + c.sha1.substr(0, 8));
+        SnesMachine m(c);
+        CHECK(!m.map_known() && !m.checked() && m.console().pal() == (region > 1));
+        CHECK(std::abs(m.frame_rate_hz() - (region > 1 ? 50.007 : 60.098)) < 0.002);
     }
     // Non-power-of-two sizes mirror their last part: 768 KB = 512 KB + 256 KB twice.
     std::vector<std::uint8_t> odd(768 * 1024, 1);
@@ -1851,6 +1904,22 @@ static void test_snes_hdma() {
     CHECK(m.hdma_used());
 }
 
+// The game as another region's cartridge might be: for a 50 Hz console, and with its list of
+// races somewhere else (the old place spoiled). Real dumps of the others aren't at hand, so
+// this stands in for them: the port must find the list, and everything read from the game must
+// still work at the other pace.
+static void move_table(std::vector<std::uint8_t>& rom, std::size_t bank, int from, int size, int to,
+                       std::initializer_list<std::uint8_t> ops) {
+    const std::size_t old = bank + std::size_t(from - 0x8000), free = bank + std::size_t(to - 0x8000);
+    std::copy_n(rom.begin() + std::ptrdiff_t(old), size, rom.begin() + std::ptrdiff_t(free));
+    std::fill_n(rom.begin() + std::ptrdiff_t(old), size, std::uint8_t(0x33));
+    for (std::size_t i = bank; i + 2 < bank + 0x8000; ++i)
+        if (std::find(ops.begin(), ops.end(), rom[i]) != ops.end() && (rom[i + 1] | rom[i + 2] << 8) == from) {
+            rom[i + 1] = std::uint8_t(to);
+            rom[i + 2] = std::uint8_t(to >> 8);
+        }
+}
+
 // A real dump, when given: --snes <file> [folder for pictures of the frames].
 static int snes_dump_check(const std::filesystem::path& file, const std::filesystem::path& shots = {}) {
     snes::Cartridge c;
@@ -2434,7 +2503,7 @@ static bool save_state_check(Machine& m, int warmup, int frames) {
 // tiles changes every background pixel and no foreground one. A loaded state has the tile layout it was saved with.
 static bool hd_pack_check(const Romset& r) {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "offroad-hd-check";
+    const fs::path dir = test_temp() / "offroad-hd-check";
     std::error_code ec;
     fs::remove_all(dir, ec);
     constexpr int kFrames = 2400;
@@ -2650,7 +2719,7 @@ static void test_patches() {
 // CPU's region) lands on just that file's bytes; a patch for a file the version lacks, and
 // a damaged one, are named as errors; SNES and NES patches go to the cartridges.
 static void test_mod_folders() {
-    const auto dir = std::filesystem::temp_directory_path() / "offroad-mods-test";
+    const auto dir = test_temp() / "offroad-mods-test";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir / "B mod", ec);
@@ -2766,7 +2835,7 @@ static void test_best_times() {
     CHECK(b.add(4, 2800, "") == 0 && b.list(4).size() == 5 && b.list(4).back().ticks == 3100);
     CHECK(b.list(12).empty());
     CHECK(b.add(12, 4000, "2026-12-04") == 0);
-    const auto file = std::filesystem::temp_directory_path() / "offroad_best_times_test" / "best-times.txt";
+    const auto file = test_temp() / "offroad_best_times_test" / "best-times.txt";
     std::error_code ec;
     std::filesystem::remove_all(file.parent_path(), ec);
     CHECK(b.save(file));
@@ -2806,7 +2875,7 @@ static void test_best_times() {
 
 static void test_mod_sources() {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "offroad-mod-sources";
+    const fs::path root = test_temp() / "offroad-mod-sources";
     std::error_code ec;
     fs::remove_all(root, ec);
     const fs::path dl = root / "Downloads", mods = root / "mods";
@@ -3284,7 +3353,7 @@ static void test_netplay() {
 template <class M, class Cart>
 static bool console_hd_check(const char* name, const Cart& cart, const std::function<MachineInputs(int)>& input) {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / (std::string("offroad-hd-check-") + name);
+    const fs::path dir = test_temp() / (std::string("offroad-hd-check-") + name);
     std::error_code ec;
     fs::remove_all(dir, ec);
     constexpr int kFrames = 3000;
@@ -3787,7 +3856,7 @@ static void ghost_sheet(const Ghost& g, const char* name) {
 
 // A ghost through save and load: the same frames and looks.
 static bool ghost_round_trip(const Ghost& g) {
-    const auto file = std::filesystem::temp_directory_path() / "offroad_ghost_test.ghost";
+    const auto file = test_temp() / "offroad_ghost_test.ghost";
     Ghost back;
     bool ok = g.save(file) && back.load(file) && back.frames() == g.frames() && back.looks() == g.looks() &&
               back.time == g.time && back.screen_w == g.screen_w;
@@ -4024,7 +4093,7 @@ static bool recomp_check(const Romset& r, int frames) {
 static bool romset_lookup_check(const std::filesystem::path& zip) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path dir = fs::temp_directory_path() / "offroad-romset-lookup";
+    const fs::path dir = test_temp() / "offroad-romset-lookup";
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "offroad3", ec);
     fs::copy_file(zip, dir / "offroad.zip", ec);
@@ -4349,15 +4418,15 @@ static bool nes_time_trial_check(const nes::Cartridge& c) {
         const int ms = nes::race_time_ms(r.data());
         for (int f = 0; f < 3; ++f) m.run_frame(MachineInputs{});
         if (whole) ok = ok && finish > 0 && ms > 40000 && ms < nes::kTimeLimitMs && nes::race_time_ms(r.data()) == ms;
-        // Dust and the like may be drawn over the truck, but it shows nearly whole.
-        ok = ok && others == 0 && noisy == 0 && seen > int(g.frames()) * 9 / 10 && match > shown * 9 / 10 && g.looks() < 1000;
+        // Dust and the like may be drawn over the truck (at Cliffhanger's start the most), but it shows nearly whole.
+        ok = ok && others == 0 && noisy == 0 && seen > int(g.frames()) * 9 / 10 && match > shown * 17 / 20 && g.looks() < 1000;
         for (int d = 1; d < ram::kTrucks; ++d) ok = ok && r[std::size_t(ram::kTruck + ram::kTruckSize * d + ram::kLap)] == 1;
         if (t == 4) {
             g.time = ms;
             ok = ok && ghost_round_trip(g);
             ghost_sheet(g, "nes-ghost.bmp");
         }
-        if (whole || !ok)
+        if (whole || !ok || std::getenv("OFFROAD_TRIAL_ALL"))
             std::printf("  %s%s: start line after %d frames, red finished in %s, drawn on %d of %zu frames, %.1f%% of it seen, %zu looks%s\n",
                         nes::track_name(t & 7), t >= 8 ? " (reverse)" : "", start, time_text_ms(ms).c_str(), seen, g.frames(),
                         100.0 * double(match) / double(std::max(1L, shown)), g.looks(), ok ? "" : " WRONG");
@@ -4427,6 +4496,72 @@ static bool nes_events_check(nes::Cartridge c, const std::function<MachineInputs
     return ok;
 }
 
+static bool snes_other_region_check(const snes::Cartridge& usa) {
+    snes::Cartridge c = usa;
+    const int at = 0xe0b4;  // filler bytes
+    move_table(c.rom, 0, 0x8216, snes::ram::kRaceTableSize, at, {0xbd, 0xb9, 0xbf});
+    c.rom[0x7fd9] = c.header.region = 2;
+    c.checked = false;
+    c.folder = "snes-europe";
+    snes::SnesMachine m(c);
+    std::vector<float> sound;
+    for (int f = 0; f < 500; ++f) m.run_frame(MachineInputs{});
+    m.drain_audio(sound);
+    const double per_second = double(sound.size()) / 2 / 500 * m.frame_rate_hz();
+    bool ok = m.map_known() && m.console().pal() && std::abs(m.frame_rate_hz() - 50.007) < 0.001 &&
+              std::abs(per_second - 48000) < 100;
+    std::printf("SNES at 50 Hz (a stand-in for Europe's: list of races moved to %04X): %.3f frames and %.0f samples a second, map %s\n",
+                at, m.frame_rate_hz(), per_second, m.map_known() ? "found" : "NOT FOUND");
+    ok = snes_time_trial_check(c) && ok;
+    ok = netplay_machine_check("SNES at 50 Hz", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600, 2) && ok;
+    // A cartridge that keeps the laps elsewhere: it says it doesn't know, rather than misread.
+    auto odd = usa;
+    int patched = 0;
+    for (std::size_t i = 0; i + 2 < odd.rom.size(); ++i)
+        if ((odd.rom[i + 1] | odd.rom[i + 2] << 8) == snes::ram::kLap && (odd.rom[i] == 0xbd || odd.rom[i] == 0xfe || odd.rom[i] == 0x9d || odd.rom[i] == 0xb9 || odd.rom[i] == 0xad || odd.rom[i] == 0xdd)) {
+            odd.rom[i + 1] ^= 0x04;
+            ++patched;
+        }
+    const bool refused = patched > 0 && !snes::SnesMachine(odd).map_known();
+    std::printf("SNES with its laps kept elsewhere (%d places changed): %s\n", patched, refused ? "noticed" : "NOT NOTICED");
+    return ok && refused;
+}
+
+// As snes_other_region_check.
+static bool nes_other_region_check(const nes::Cartridge& usa, MachineInputs (*input)(int)) {
+    nes::Cartridge c = usa;
+    c.pal = true;
+    c.checked = false;
+    c.folder = "nes-europe";
+    nes::NesMachine m(c);
+    std::vector<float> sound;
+    for (int f = 0; f < 500; ++f) m.run_frame(MachineInputs{});
+    m.drain_audio(sound);
+    const double per_second = double(sound.size()) / 500 * m.frame_rate_hz();
+    // The list of races somewhere else: only found, not played, as this cartridge has no room
+    // to spare and it lands on something else.
+    nes::Cartridge moved = c;
+    move_table(moved.prg, moved.prg.size() - 0x8000, 0xfb69, nes::ram::kRaceTableSize, 0xcaa8, {0xbd, 0xb9, 0xbe, 0xbc});
+    const bool found = nes::NesMachine(moved).trial_known();
+    bool ok = found && m.map_known() && m.trial_known() && m.console().pal() && std::abs(m.frame_rate_hz() - 50.007) < 0.001 &&
+              std::abs(per_second - 48000) < 100;
+    std::printf("NES at 50 Hz (a stand-in for Europe's): %.3f frames and %.0f samples a second, map %s, list of races %s when moved\n",
+                m.frame_rate_hz(), per_second, m.map_known() && m.trial_known() ? "found" : "NOT FOUND", found ? "found" : "NOT FOUND");
+    ok = nes_recompiled_check(c, input, 3000) && ok;
+    ok = nes_time_trial_check(c) && ok;
+    ok = netplay_machine_check("NES at 50 Hz", [&] { return std::make_unique<nes::NesMachine>(c); }, 600, 4) && ok;
+    auto odd = usa;
+    int patched = 0;
+    for (std::size_t i = 0; i + 2 < odd.prg.size(); ++i)
+        if ((odd.prg[i + 1] | odd.prg[i + 2] << 8) == nes::ram::kTrack && (odd.prg[i] == 0xad || odd.prg[i] == 0xae || odd.prg[i] == 0xac || odd.prg[i] == 0x8d)) {
+            odd.prg[i + 1] ^= 0x04;
+            ++patched;
+        }
+    const bool refused = patched > 0 && !nes::NesMachine(odd).map_known();
+    std::printf("NES with its track kept elsewhere (%d places changed): %s\n", patched, refused ? "noticed" : "NOT NOTICED");
+    return ok && refused;
+}
+
 static int nes_dump_check(const std::filesystem::path& file, const std::filesystem::path& shots = {}) {
     nes::Cartridge c;
     std::string err;
@@ -4490,10 +4625,24 @@ static int nes_dump_check(const std::filesystem::path& file, const std::filesyst
     const bool split = nes_sound_split_check(c, input);
     const bool hd = console_hd_check<nes::NesMachine>("NES", c, input);
     const bool trial = nes_time_trial_check(c);
+    const bool region = nes_other_region_check(c, input);
     const bool state = save_state_check(*m, 0, 1200);
     std::printf("Save state check, NES (20 s of racing): %s\n", state ? "identical" : "DIFFERENT");
     const bool net_ok = netplay_machine_check("NES", [&] { return std::make_unique<nes::NesMachine>(c); }, 600, 4);
-    return wrong == 0 && nitros == 24 && peak > 3000 && recompiled && events && split && hd && trial && state && net_ok ? 0 : 1;
+    return wrong == 0 && nitros == 24 && peak > 3000 && recompiled && events && split && hd && trial && region && state && net_ok ? 0 : 1;
+}
+
+// This run's own temporary folder, so that two runs at once don't share files.
+const std::filesystem::path& test_temp() {
+    static const struct Dir {
+        std::filesystem::path path = std::filesystem::temp_directory_path() / ("offroad-tests-" + std::to_string(std::random_device{}()));
+        Dir() { std::filesystem::create_directories(path); }
+        ~Dir() {
+            std::error_code ec;
+            std::filesystem::remove_all(path, ec);
+        }
+    } dir;
+    return dir.path;
 }
 
 int main(int argc, char** argv) {
@@ -4517,7 +4666,8 @@ int main(int argc, char** argv) {
         const bool net_ok = netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600, 2);
         const bool trial_ok = snes_time_trial_check(c);
         const bool split_ok = snes_sound_split_check(c);
-        return hd_ok && net_ok && trial_ok && split_ok ? 0 : 1;
+        const bool region_ok = snes_other_region_check(c);
+        return hd_ok && net_ok && trial_ok && split_ok && region_ok ? 0 : 1;
     }
     if (argc == 3 && std::string(argv[1]) == "--romset") {
         Romset r;
@@ -4538,6 +4688,7 @@ int main(int argc, char** argv) {
     }
     test_sha1();
     test_crc32();
+    test_code_marks();
     test_timing();
     test_sim_clock_long_run();
     test_sim_clock_display_rates();

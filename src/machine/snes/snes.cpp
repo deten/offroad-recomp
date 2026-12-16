@@ -28,6 +28,11 @@ Snes::Snes(Cartridge cart) : cart_(std::move(cart)) {
     bus_.io = &Snes::bus_io;
     bus_.fetch = &Snes::bus_fetch;
     cpu_.bus = &bus_;
+    if (cart_.header.pal()) {
+        master_hz_ = kPalMasterHz;
+        lines_ = kPalLinesPerFrame;
+        ppu_.set_pal(true);
+    }
     reset();
 }
 
@@ -59,8 +64,8 @@ void Snes::run_frame() {
 // The sound unit runs on its own clock (1.024 MHz); it catches up whenever the CPU touches
 // its ports, and at the end of each frame.
 void Snes::sync_apu() {
-    const std::uint64_t whole = master_ / kMasterHz, part = master_ % kMasterHz;
-    apu_.run_until(whole * Apu::kClockHz + part * Apu::kClockHz / kMasterHz);
+    const std::uint64_t whole = master_ / master_hz_, part = master_ % master_hz_;
+    apu_.run_until(whole * Apu::kClockHz + part * Apu::kClockHz / master_hz_);
 }
 
 void Snes::serialize(StateIO& st) {
@@ -176,7 +181,7 @@ void Snes::advance(int clocks) {
         }
         if (dot_ >= kDotsPerLine) {
             dot_ = 0;
-            if (++line_ == kLinesPerFrame) {
+            if (++line_ == lines_) {
                 line_ = 0;
                 ++frame_;
                 frame_done_ = true;

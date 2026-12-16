@@ -10,10 +10,6 @@ namespace {
 constexpr std::uint8_t kLengths[32] = {10, 254, 20, 2,  40, 4,  80, 6,  160, 8,  60, 10, 14, 12, 26, 14,
                                        12, 16,  24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30};
 constexpr std::uint8_t kDuty[4] = {0b01000000, 0b01100000, 0b01111000, 0b10011111};
-constexpr std::uint16_t kNoisePeriods[16] = {4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068};
-constexpr std::uint16_t kSamplePeriods[16] = {428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54};
-
-constexpr std::uint32_t kPerCycle = 352, kPerSample = 13125;  // 48000 / 1789772.73
 constexpr int kPhases = 64;
 
 // A step of height 1, limited to what 48 kHz can hold: the differences between its samples,
@@ -51,6 +47,32 @@ struct MixTables {
 const MixTables kMix;
 
 } // namespace
+
+// What differs between the American chip and the European one.
+struct Rates {
+    std::uint16_t noise[16], sample[16];
+    std::uint32_t per_cycle, per_sample;  // of the 48 kHz output: a cycle's and a sample's share
+    // The frame counter's steps, in CPU cycles: the first three; the last of four, which takes
+    // three cycles; and the last of five, which takes two.
+    std::uint32_t step[8];
+};
+
+namespace {
+constexpr Rates kNtsc = {
+    {4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068},
+    {428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54},
+    352, 13125,  // 48000 / 1789772.73
+    {7457, 14913, 22371, 29828, 29829, 29830, 37281, 37282},
+};
+constexpr Rates kPal = {
+    {4, 8, 14, 30, 60, 88, 118, 148, 188, 236, 354, 472, 708, 944, 1890, 3778},
+    {398, 354, 316, 298, 276, 236, 210, 198, 176, 148, 132, 118, 98, 78, 66, 50},
+    1000, 34638,  // 48000 / 1662607
+    {8313, 16627, 24939, 33252, 33253, 33254, 41565, 41566},
+};
+} // namespace
+
+void Apu::set_pal(bool on) { rates_ = on ? &kPal : &kNtsc; }
 
 void Apu::Envelope::clock() {
     if (start) {
@@ -93,9 +115,9 @@ void Apu::reset() {
     tri_ = {};
     noise_ = {};
     noise_.shift = 1;
-    noise_.period = kNoisePeriods[0];
+    noise_.period = rates_->noise[0];
     dmc_ = {};
-    dmc_.period = kSamplePeriods[0];
+    dmc_.period = rates_->sample[0];
     dmc_.bits = 8;
     dmc_.silent = 1;
     dmc_.start = dmc_.addr = 0xc000;
@@ -159,7 +181,7 @@ void Apu::write(std::uint16_t addr, std::uint8_t v) {
         break;
     case 0x400e:
         noise_.short_mode = v >> 7;
-        noise_.period = kNoisePeriods[v & 15];
+        noise_.period = rates_->noise[v & 15];
         break;
     case 0x400f:
         if (enabled_ & 8) noise_.length = kLengths[v >> 3];
@@ -168,7 +190,7 @@ void Apu::write(std::uint16_t addr, std::uint8_t v) {
     case 0x4010:
         dmc_.irq_on = v >> 7;
         dmc_.loop = v >> 6 & 1;
-        dmc_.period = kSamplePeriods[v & 15];
+        dmc_.period = rates_->sample[v & 15];
         if (!dmc_.irq_on) dmc_.irq = 0;
         break;
     case 0x4011:
@@ -250,7 +272,7 @@ void Apu::half() {
 }
 
 void Apu::tick() {
-    // The frame counter, in CPU cycles: four steps of about 1/240 s, or five.
+    // The frame counter: four steps of about 1/240 s (1/200 on the European chip), or five.
     if (frame_reset_ && --frame_reset_ == 0) {
         frame_pos_ = 0;
         if (five_step_) {
@@ -259,26 +281,26 @@ void Apu::tick() {
         }
     } else {
         ++frame_pos_;
-        switch (frame_pos_) {
-        case 7457: case 22371: quarter(); break;
-        case 14913: quarter(); half(); break;
-        case 29828: if (!five_step_ && !irq_off_) frame_irq_ = 1; break;
-        case 29829:
+        const std::uint32_t* at = rates_->step;
+        if (frame_pos_ == at[0] || frame_pos_ == at[2]) {
+            quarter();
+        } else if (frame_pos_ == at[1]) {
+            quarter();
+            half();
+        } else if (frame_pos_ >= at[3] && frame_pos_ <= at[5]) {
             if (!five_step_) {
-                quarter();
-                half();
+                if (frame_pos_ == at[4]) {
+                    quarter();
+                    half();
+                }
                 if (!irq_off_) frame_irq_ = 1;
+                if (frame_pos_ == at[5]) frame_pos_ = 0;
             }
-            break;
-        case 29830:
-            if (!five_step_) {
-                if (!irq_off_) frame_irq_ = 1;
-                frame_pos_ = 0;
-            }
-            break;
-        case 37281: quarter(); half(); break;
-        case 37282: frame_pos_ = 0; break;
-        default: break;
+        } else if (frame_pos_ == at[6]) {
+            quarter();
+            half();
+        } else if (frame_pos_ == at[7]) {
+            frame_pos_ = 0;
         }
     }
 
@@ -342,8 +364,8 @@ void Apu::tick() {
 // Cycles from here in which nothing happens but timers counting down.
 std::uint32_t Apu::quiet() const {
     if (frame_reset_ || changed_) return 0;
-    std::uint32_t n = (kPerSample - 1 - moment_) / kPerCycle;
-    for (const std::uint32_t at : {7457u, 14913u, 22371u, 29828u, 29829u, 29830u, 37281u, 37282u})
+    std::uint32_t n = (rates_->per_sample - 1 - moment_) / rates_->per_cycle;
+    for (const std::uint32_t at : rates_->step)
         if (at > frame_pos_) {
             n = std::min(n, at - frame_pos_ - 1);
             break;
@@ -371,14 +393,14 @@ void Apu::run(std::uint32_t n) {
         odd_ ^= k & 1;
         noise_.timer = std::uint16_t(noise_.timer - k);
         dmc_.timer = std::uint16_t(dmc_.timer - k);
-        moment_ += k * kPerCycle;
+        moment_ += k * rates_->per_cycle;
     }
 }
 
 std::uint32_t Apu::until_event() const {
     if (frame_reset_) return 1;
     std::uint32_t n = 100000;
-    if (!five_step_ && !irq_off_ && !frame_irq_) n = frame_pos_ < 29828 ? 29828 - frame_pos_ : 1;
+    if (!five_step_ && !irq_off_ && !frame_irq_) n = frame_pos_ < rates_->step[3] ? rates_->step[3] - frame_pos_ : 1;
     // The sample channel wants its next byte as it takes up the one it holds.
     if (dmc_.left) n = std::min(n, dmc_.full ? dmc_.timer + 1u + (dmc_.bits - 1u) * dmc_.period : 1u);
     return n;
@@ -403,7 +425,7 @@ void Apu::step_to(const std::array<int, 5>& l) {
     }
     if (now != level_) {
         const float change = now - level_;
-        const float* step = kStep.t[moment_ * kPhases / kPerSample];
+        const float* step = kStep.t[moment_ * kPhases / rates_->per_sample];
         for (std::size_t i = 0; i < ahead_.size(); ++i) ahead_[i] += change * step[i];
         level_ = now;
     }
@@ -414,9 +436,9 @@ void Apu::mix() {
         changed_ = 0;
         step_to(levels());
     }
-    moment_ += kPerCycle;
-    if (moment_ < kPerSample) return;
-    moment_ -= kPerSample;
+    moment_ += rates_->per_cycle;
+    if (moment_ < rates_->per_sample) return;
+    moment_ -= rates_->per_sample;
     sum_ += ahead_[0];
     std::copy(ahead_.begin() + 1, ahead_.end(), ahead_.begin());
     ahead_.back() = 0;

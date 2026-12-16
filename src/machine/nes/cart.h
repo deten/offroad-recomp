@@ -14,6 +14,7 @@ struct CartHeader {
     std::uint32_t prg_kb = 0, chr_kb = 0;  // chr_kb 0: the pattern tables are RAM
     bool battery = false;
     bool vertical = false;                 // nametable mirroring, when the board fixes it
+    bool pal = false;                      // the header says it is for a 50 Hz console
     std::uint16_t nmi = 0, reset = 0, irq = 0;  // from the first bank, as after power-on
 };
 
@@ -30,6 +31,9 @@ struct Cartridge {
     std::string sha1;    // of the ROM without its header, so a corrected header changes nothing
     CartId id = CartId::Other;
     std::string name;    // "Super Off Road (USA)" when known
+    std::string folder;  // "nes-usa": its saves' folder
+    bool checked = false;  // this very dump has been played through the port's tests
+    bool pal = false;    // made for a 50 Hz console: by the dump when known, else by its header
     std::string source;  // file name (inside the zip when zipped)
 };
 

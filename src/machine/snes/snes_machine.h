@@ -24,8 +24,8 @@ public:
     int audio_channels() const override { return 2; }
     bool splits_sound() const override { return snes_->apu().splits_sound(); }
     void set_sound_mix(float music, float effects) override { snes_->set_sound_mix(music, effects); }
-    std::int64_t clock_hz() const override { return kMasterHz; }
-    std::int64_t frame_ticks() const override { return std::int64_t(kDotsPerLine) * kLinesPerFrame; }
+    std::int64_t clock_hz() const override { return snes_->master_hz(); }
+    std::int64_t frame_ticks() const override { return std::int64_t(kDotsPerLine) * snes_->lines_per_frame(); }
     int players() const override { return 2; }
 
     bool save_state(std::vector<std::uint8_t>& out) override;
@@ -44,8 +44,15 @@ public:
     // The title, high scores, credits, demo race and the "push Select" screen: no driver has
     // joined yet. $7E:0558 is 0 through all of those and 1 from a driver joining (seen on the
     // USA dump; docs/phase0-research.md §14.4).
-    bool attract_mode() const { return snes_->wram()[0x0558] == 0; }
+    bool attract_mode() const { return map_known_ ? snes_->wram()[0x0558] == 0 : !started_; }
     const std::string& title() const { return title_; }
+    const std::string& folder() const { return folder_; }  // the cartridge's saves' folder: "snes-usa"
+    // This dump has been played through the port's tests. Others may run the game at another
+    // pace, so their times and winnings stay off the leaderboards.
+    bool checked() const { return checked_; }
+    // The code in this cartridge uses the addresses of snes_ram.h (snes_marks.h). Without it the
+    // game plays, but nothing can be read from its RAM: no rumble, achievements or Time Trial.
+    bool map_known() const { return map_known_; }
 
     // A player's controls as SNES pad bits. Gas is B and nitro is Y; nitro presses B too,
     // since B is also the game's confirm button and nitro is the arcade's pick button.
@@ -53,8 +60,8 @@ public:
     static std::uint16_t pad_bits(const PlayerInput& p, bool coin);
 
     // Time Trial: the console from its reset button to the start line of a new game's first
-    // race, run on `layout` (0-15) that way round, driver 1 alone. trial_begin resets the
-    // console and sets the race table's first entry (data at $00:8216: the game zeroes the
+    // race, run on `layout` (0-15) that way round, driver 1 alone. Only when map_known(). trial_begin
+    // resets the console and sets the race table's first entry (data in bank $00: the game zeroes the
     // race number and looks it up in the same frame, so RAM can't pick the first race);
     // each trial_frame runs a frame with the presses that get there (joining, a name, the
     // Speed Shop) and returns true on the start line, with the table put back and the other
@@ -80,6 +87,7 @@ public:
 
 private:
     void update_frame();
+    void read_marks(const std::vector<std::uint8_t>& rom);
 
     std::unique_ptr<Snes> snes_;
     struct Trial {
@@ -88,7 +96,10 @@ private:
         bool autopilot = false;
     } trial_;
     std::string title_;
-    std::string sha1_;
+    std::string sha1_, folder_;
+    bool checked_ = false, map_known_ = false;
+    std::size_t race_table_ = 0;  // the list of races, in the ROM; 0 when not found
+    bool started_ = false;  // Start has been pressed (for attract_mode without the map)
     FrameBuffer fb_;
     std::vector<std::int16_t> pcm_;  // 32 kHz stereo from the sound unit
     // 32 kHz to 48 kHz: three samples out for every two in, by linear interpolation.

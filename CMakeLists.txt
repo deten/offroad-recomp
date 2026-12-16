@@ -67,6 +67,7 @@ add_library(offroad_core STATIC
     src/core/ghost.cpp
     src/core/romset.cpp
     src/core/sha1.cpp
+    src/machine/code_marks.cpp
     src/machine/test_machine.cpp
     src/machine/leland/ay8910.cpp
     src/machine/leland/eeprom_93c46.cpp

@@ -23,6 +23,8 @@
 #include "recomp/m6502_runtime.h"
 #include "recomp/m6502_translate.h"
 
+const std::filesystem::path& test_temp();  // in test_main.cpp
+
 using namespace offroad;
 
 static int failures = 0;
@@ -356,10 +358,27 @@ void test_cart() {
     std::memcpy(old.data() + 7, "DiskDude!", 9);
     CHECK(parse_cart(old, &c, &err) && c.header.mapper == 7 && !c.header.nes20);
 
+    // The console it was made for, by the header: NES 2.0's byte 12, or the old byte 9.
+    auto europe = ines(bank, 4);
+    CHECK(parse_cart(europe, &c, &err) && !c.pal && !c.checked && c.folder == "nes-" + c.sha1.substr(0, 8));
+    europe[12] = 1;
+    CHECK(parse_cart(europe, &c, &err) && c.pal);
+    {
+        NesMachine m(c);
+        CHECK(m.console().pal() && !m.map_known() && !m.trial_known() && std::abs(m.frame_rate_hz() - 50.007) < 0.002);
+    }
+    europe[12] = 2;  // "either": the American one
+    CHECK(parse_cart(europe, &c, &err) && !c.pal);
+    europe[7] &= 0xf0;  // an old header
+    for (int i = 8; i < 16; ++i) europe[std::size_t(i)] = 0;
+    CHECK(parse_cart(europe, &c, &err) && !c.pal);
+    europe[9] = 1;
+    CHECK(parse_cart(europe, &c, &err) && c.pal);
+
     // Which file in a folder is the game: by what is inside, as the versions' zips have much
     // the same name.
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "offroad-nes-find";
+    const fs::path dir = test_temp() / "offroad-nes-find";
     fs::remove_all(dir);
     fs::create_directories(dir);
     auto zip = [&](const char* name, const char* member, const std::vector<std::uint8_t>& bytes) {
@@ -625,7 +644,7 @@ void test_apu() {
 
 // Many dots or cycles at once leave the chips as one at a time does, whatever is written in
 // between, and nothing the CPU watches for moves before until_event() says it may.
-void test_batches() {
+void test_batches(bool pal) {
     auto bytes = [](auto& chip) {
         StateIO s = StateIO::saver();
         chip.serialize(s);
@@ -634,6 +653,8 @@ void test_batches() {
     std::mt19937 rng(341);
     {
         auto a = std::make_unique<nes::Ppu>(), b = std::make_unique<nes::Ppu>();
+        a->set_pal(pal);
+        b->set_pal(pal);
         for (auto& v : a->chr) v = std::uint8_t(rng());
         for (auto& v : a->vram) v = std::uint8_t(rng());
         for (auto& v : a->oam) v = std::uint8_t(rng());
@@ -667,6 +688,8 @@ void test_batches() {
         CHECK(bad == 0 && a->frames() > 50);
     }
     nes::Apu a, b;
+    a.set_pal(pal);
+    b.set_pal(pal);
     std::vector<float> sa, sb;
     int bad = 0;
     for (int i = 0; i < 60000 && !bad; ++i) {
@@ -1010,7 +1033,7 @@ void test_watcher() {
         ev.clear();
         w.update(m.data(), ev);
     };
-    screen(R::kMenuScreen);
+    screen(R::Screens{}.menu);
     m[R::kPlaying] = 0xff;
     m[R::kPlayers] = 2;
     step();
@@ -1027,7 +1050,7 @@ void test_watcher() {
         rec(t, R::kNitro) = 25;
         rec(t, R::kCheckpoint) = t ? 4 : 0;
     }
-    screen(R::kRaceScreen);
+    screen(R::Screens{}.race);
     step();
     CHECK(ev.size() == 1 && ev[0].kind == K::RaceStart && ev[0].value == 5 && w.view().reverse);
     CHECK(std::string(nes::track_name(5)) == "Fandango" && nes::track_name(8) == nullptr);
@@ -1052,7 +1075,7 @@ void test_watcher() {
     auto jump = [&](int t, int frames, int paused = 0) {
         rec(t, R::kAirborne) = 1;
         for (int i = 0; i < frames + paused; ++i) {
-            screen(i >= frames / 2 && i < frames / 2 + paused ? R::kPausedScreen : R::kRaceScreen);
+            screen(i >= frames / 2 && i < frames / 2 + paused ? R::Screens{}.paused : R::Screens{}.race);
             step();
             CHECK(ev.empty());
         }
@@ -1088,10 +1111,10 @@ void test_watcher() {
     step();
     CHECK(ev.size() == 1 && ev[0].kind == K::Bump && ev[0].truck == 0 && ev[0].value == 2);
     // A pause is still the race.
-    screen(R::kPausedScreen);
+    screen(R::Screens{}.paused);
     step();
     CHECK(ev.empty() && w.view().racing);
-    screen(R::kRaceScreen);
+    screen(R::Screens{}.race);
     step();
     CHECK(ev.empty());
     // The race over: nothing until the results screen, which has the order and the prizes.
@@ -1100,7 +1123,7 @@ void test_watcher() {
         step();
         CHECK(ev.empty() && !w.view().racing);
     }
-    screen(R::kMenuScreen);
+    screen(R::Screens{}.menu);
     const std::uint8_t order[4] = {1, 3, 0, 2};
     for (int i = 0; i < 4; ++i) m[std::size_t(R::kOrder + i)] = order[i];
     rec(1, R::kMoney + 2) = 1;
@@ -1118,25 +1141,25 @@ void test_watcher() {
     }
     // A player who has quit is the computer's; loading a state while results wait drops them.
     m[R::kOut] = 0xff;
-    screen(R::kRaceScreen);
+    screen(R::Screens{}.race);
     step();
     CHECK(ev.size() == 1 && w.view().humans() == 1 && !w.view().truck[0].human);
     screen(0x81cd);
     step();
     w.resync();
-    screen(R::kMenuScreen);
+    screen(R::Screens{}.menu);
     for (int i = 0; i < 10; ++i) {
         step();
         CHECK(ev.empty());
     }
     // The demo: nobody playing.
     m[R::kPlaying] = 0;
-    screen(R::kRaceScreen);
+    screen(R::Screens{}.race);
     step();
     rec(1, R::kLap) = 4;
     rec(1, R::kNitro) = 9;
     step();
-    screen(R::kMenuScreen);
+    screen(R::Screens{}.menu);
     for (int i = 0; i < 10; ++i) {
         step();
         CHECK(ev.empty());
@@ -1153,7 +1176,8 @@ int nes_unit_tests() {
     test_cart();
     test_ppu();
     test_apu();
-    test_batches();
+    test_batches(false);
+    test_batches(true);
     test_console();
     test_machine();
     test_watcher();

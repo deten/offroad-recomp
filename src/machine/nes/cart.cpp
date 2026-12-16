@@ -15,11 +15,15 @@ namespace {
 
 struct KnownDump {
     const char* name;
+    const char* folder;
     const char* sha1;
+    bool pal, checked;
 };
-// Dumps checked by hand. Add other regions here once a dump has been looked at.
+// The cartridge's releases, by the SHA-1 No-Intro lists for each without its header.
+// `checked`: a dump has been through offroad_tests --nes; the other is known by name only.
 constexpr KnownDump kKnown[] = {
-    {"Ivan \"Ironman\" Stewart's Super Off Road (USA)", "61df677041a4899a8cd6eeeb1f789a2c70adb482"},
+    {"Ivan \"Ironman\" Stewart's Super Off Road (USA)", "nes-usa", "61df677041a4899a8cd6eeeb1f789a2c70adb482", false, true},
+    {"Ivan \"Ironman\" Stewart's Super Off Road (Europe)", "nes-europe", "e83443c990d36dd3c851a317fafc87f2abf4a944", true, false},
 };
 
 constexpr std::size_t kMaxFile = 4u << 20;
@@ -62,6 +66,7 @@ bool parse_cart(const std::vector<std::uint8_t>& bytes, Cartridge* out, std::str
         prg16 |= std::uint32_t(b[9] & 0x0f) << 8;
         chr8 |= std::uint32_t(b[9] & 0xf0) << 4;
     }
+    h.pal = h.nes20 ? (b[12] & 3) == 1 : clean && (b[9] & 1);
     h.prg_kb = prg16 * 16;
     h.chr_kb = chr8 * 8;
     h.battery = (b[6] & 2) != 0;
@@ -85,11 +90,18 @@ bool parse_cart(const std::vector<std::uint8_t>& bytes, Cartridge* out, std::str
     h.irq = word(0x7ffe);
     c.sha1 = Sha1::hex(c.prg.data(), c.prg.size());
     static constexpr char kCredit[] = "Conversion by Paul Machacek";  // the cartridge has no title field
-    if (std::search(c.prg.begin(), c.prg.end(), kCredit, kCredit + sizeof kCredit - 1) != c.prg.end()) c.id = CartId::Similar;
+    if (std::search(c.prg.begin(), c.prg.end(), kCredit, kCredit + sizeof kCredit - 1) != c.prg.end()) {
+        c.id = CartId::Similar;
+        c.folder = "nes-" + c.sha1.substr(0, 8);
+    }
+    c.pal = h.pal;
     for (const auto& k : kKnown)
         if (c.sha1 == k.sha1) {
             c.id = CartId::Known;
             c.name = k.name;
+            c.folder = k.folder;
+            c.checked = k.checked;
+            c.pal = k.pal;
         }
     *out = std::move(c);
     return true;

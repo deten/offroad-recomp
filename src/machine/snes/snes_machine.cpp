@@ -1,7 +1,10 @@
 #include "machine/snes/snes_machine.h"
+#include "machine/snes/snes_marks.h"
 #include "machine/snes/snes_ram.h"
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 namespace offroad::snes {
@@ -10,9 +13,28 @@ namespace {
 constexpr std::uint32_t kStateVersion = 1;
 }
 
+// Whether the cartridge's code uses the addresses in snes_ram.h, and where its race table is.
+void SnesMachine::read_marks(const std::vector<std::uint8_t>& rom) {
+    static constexpr struct { Place place; int at; } kPlaces[] = {
+        {Place::Racers, ram::kRacers}, {Place::Track, ram::kTrack}, {Place::Race, ram::kRace}, {Place::Mode, ram::kMode},
+        {Place::Reverse, ram::kReverse}, {Place::Lap, ram::kLap}, {Place::Players, ram::kPlayers},
+        {Place::Money, ram::kMoney}, {Place::Nitro, ram::kNitro}, {Place::Order, ram::kOrder}, {Place::X, ram::kX},
+        {Place::Y, ram::kY}, {Place::Speed, ram::kSpeed}, {Place::Clock, ram::kClock},
+    };
+    const auto at = find_marks(rom, kMarks, std::size(kMarks), int(Place::Count));
+    auto found = [&](Place p) { return at[std::size_t(p)]; };
+    const std::int64_t table = found(Place::RaceTable) < 0 ? -1 : lorom_offset(std::uint32_t(found(Place::RaceTable)), rom.size());
+    if (table > 0 && std::size_t(table) + ram::kRaceTableSize <= rom.size()) race_table_ = std::size_t(table);
+    map_known_ = race_table_ != 0 &&
+                 std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const auto& p) { return found(p.place) == p.at; });
+}
+
 SnesMachine::SnesMachine(Cartridge cart) {
     title_ = cart.name.empty() ? cart.header.title : cart.name;
     sha1_ = cart.sha1;
+    folder_ = cart.folder;
+    checked_ = cart.checked;
+    read_marks(cart.rom);
     snes_ = std::make_unique<Snes>(std::move(cart));
     fb_.width = kScreenWidth;
     fb_.height = kScreenHeight;
@@ -35,32 +57,26 @@ std::uint16_t SnesMachine::pad_bits(const PlayerInput& p, bool coin) {
 
 void SnesMachine::run_frame(const MachineInputs& in) {
     for (int port = 0; port < 2; ++port) snes_->set_pad(port, pad_bits(in.player[port], in.coin[port]));
+    started_ = started_ || in.coin[0] || in.coin[1];
     snes_->run_frame();
     snes_->drain_audio(pcm_);
     update_frame();
 }
 
-namespace {
-std::size_t race_table(const std::vector<std::uint8_t>& rom) {
-    const std::int64_t at = lorom_offset(std::uint32_t(ram::kRaceTable), rom.size());  // $00:8216
-    return at < 0 || std::size_t(at) + 64 > rom.size() ? 0 : std::size_t(at);
-}
-} // namespace
-
 void SnesMachine::trial_begin(int layout, bool reverse, bool autopilot) {
     trial_end();
     trial_ = Trial{};
     trial_.autopilot = autopilot;
-    if (const std::size_t at = race_table(snes_->rom())) {
-        trial_.table_byte = snes_->rom()[at];
-        snes_->patch_rom(at, std::uint8_t((layout & 0x0f) | (reverse ? 0x80 : 0)));
+    if (race_table_) {
+        trial_.table_byte = snes_->rom()[race_table_];
+        snes_->patch_rom(race_table_, std::uint8_t((layout & 0x0f) | (reverse ? 0x80 : 0)));
     }
     snes_->reset();
 }
 
 void SnesMachine::trial_end() {
     if (trial_.table_byte < 0) return;
-    if (const std::size_t at = race_table(snes_->rom())) snes_->patch_rom(at, std::uint8_t(trial_.table_byte));
+    if (race_table_) snes_->patch_rom(race_table_, std::uint8_t(trial_.table_byte));
     trial_.table_byte = -1;
 }
 
@@ -162,10 +178,9 @@ bool SnesMachine::truck_picture(int d, GhostLook& look, int& x, int& y) const {
 
 int SnesMachine::race_for(int layout, bool reverse) const {
     const auto& rom = snes_->rom();
-    const std::size_t at = race_table(rom);
-    if (at == 0) return -1;
-    for (int i = 0; i < 64; ++i) {
-        const std::uint8_t e = rom[at + std::size_t(i)];
+    if (race_table_ == 0) return -1;
+    for (int i = 0; i < ram::kRaceTableSize; ++i) {
+        const std::uint8_t e = rom[race_table_ + std::size_t(i)];
         if ((e & 0x0f) == layout && ((e & 0x80) != 0) == reverse) return i;
     }
     return -1;

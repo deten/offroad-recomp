@@ -91,10 +91,18 @@ private:
     void finish_recompile();
     void stop_recompile();
     void save_codemap();
+    // Each cartridge release keeps its own: "snes-usa", "nes-europe".
+    std::string snes_folder() const;
+    std::string nes_folder() const;
+    // The playing cartridge's release, as the corner of the menu shows it: "Super Off Road (Europe)".
+    std::string cartridge_label() const;
+    // The playing game's times and winnings count on the leaderboards: the arcade's, and those
+    // of the cartridges the port has been checked on.
+    bool ranked() const;
     // The SNES version's folder for saves and its code map: its own with mods on.
     std::filesystem::path snes_dir() const {
-        return snes_mods_hash_ ? data_dir_ / "modded" / mod_folder_name("snes-usa", snes_mods_hash_)
-                               : data_dir_ / "versions" / "snes-usa";
+        return snes_mods_hash_ ? data_dir_ / "modded" / mod_folder_name(snes_folder().c_str(), snes_mods_hash_)
+                               : data_dir_ / "versions" / snes_folder();
     }
 
     // Mods ({data}/mods): patches applied to the loaded game. A modded game keeps its saves,
@@ -118,8 +126,8 @@ private:
     void drop_snes_runtime();
     void drop_nes_runtime();
     std::filesystem::path nes_dir() const {
-        return nes_mods_hash_ ? data_dir_ / "modded" / mod_folder_name("nes-usa", nes_mods_hash_)
-                              : data_dir_ / "versions" / "nes-usa";
+        return nes_mods_hash_ ? data_dir_ / "modded" / mod_folder_name(nes_folder().c_str(), nes_mods_hash_)
+                              : data_dir_ / "versions" / nes_folder();
     }
 
     // What the game is doing, read from its RAM after each real frame: rumble, achievement

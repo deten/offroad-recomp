@@ -17,10 +17,11 @@ class Runtime;
 
 namespace offroad::snes {
 
-// NTSC timing, in master clocks (21.477 MHz).
-constexpr std::uint32_t kMasterHz = 21477272;
+// Timing, in master clocks: 21.477 MHz on the American and Japanese consoles (NTSC), 21.281
+// on the European one (PAL), whose frames are 50 more lines of blank long.
+constexpr std::uint32_t kMasterHz = 21477272, kPalMasterHz = 21281370;
 constexpr int kDotsPerLine = 1364;
-constexpr int kLinesPerFrame = 262;
+constexpr int kLinesPerFrame = 262, kPalLinesPerFrame = 312;
 constexpr int kVblankLine = 225;
 
 class Snes {
@@ -45,6 +46,11 @@ public:
     // Controllers in the SNES's own bit order: B Y Select Start Up Down Left Right in the
     // high byte, A X L R in the top half of the low byte.
     void set_pad(int port, std::uint16_t buttons) { pads_[port & 1] = buttons; }
+
+    // The console the cartridge was made for.
+    bool pal() const { return lines_ == kPalLinesPerFrame; }
+    std::uint32_t master_hz() const { return master_hz_; }
+    int lines_per_frame() const { return lines_; }
 
     const Ppu& ppu() const { return ppu_; }
     void record_tiles(bool on) { ppu_.record_tiles = on; }
@@ -97,6 +103,8 @@ private:
     void sync_apu();                               // brings the sound unit up to now
 
     Cartridge cart_;
+    std::uint32_t master_hz_ = kMasterHz;
+    int lines_ = kLinesPerFrame;
     w65816::Cpu cpu_;
     w65816::Bus bus_;
     Ppu ppu_;

@@ -138,7 +138,7 @@ std::uint8_t Ppu::read(std::uint8_t r, std::uint8_t mdr, int line, int dot) {
         }
         case 0x3e: return std::uint8_t(0x01 | (mdr & 0x10));
         case 0x3f: {
-            const std::uint8_t v = std::uint8_t((counters_latched_ ? 0x40 : 0) | (mdr & 0x20) | 0x02);
+            const std::uint8_t v = std::uint8_t((counters_latched_ ? 0x40 : 0) | (mdr & 0x20) | (pal_ ? 0x10 : 0) | 0x02);
             counters_latched_ = 0;
             latch_flip_h_ = latch_flip_v_ = 0;
             return v;

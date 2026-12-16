@@ -32,12 +32,12 @@ int RaceView::humans() const {
     return n;
 }
 
-RaceView RaceView::read(const std::uint8_t* m) {
+RaceView RaceView::read(const std::uint8_t* m, const ram::Screens& screens) {
     RaceView v;
     v.attract = m[ram::kPlaying] == 0;
     const std::uint16_t at = screen(m);
-    v.racing = !v.attract && (at == ram::kRaceScreen || at == ram::kPausedScreen);
-    v.paused = v.racing && at == ram::kPausedScreen;
+    v.racing = !v.attract && (at == screens.race || at == screens.paused);
+    v.paused = v.racing && at == screens.paused;
     v.race = m[ram::kRace];
     if (v.racing) {
         v.track = m[ram::kTrack] & 7;
@@ -87,7 +87,7 @@ void Watcher::update_order() {
 
 void Watcher::update(const std::uint8_t* m, std::vector<GameEvent>& out) {
     prev_ = now_;
-    now_ = RaceView::read(m);
+    now_ = RaceView::read(m, screens_);
     if (!have_prev_) {
         have_prev_ = true;
         return;
@@ -105,7 +105,7 @@ void Watcher::update(const std::uint8_t* m, std::vector<GameEvent>& out) {
         result_in_ = ram::kResultDelay;
     }
     // The race over, the track fades, and the results screen comes up with the order worked out.
-    if (result_due_ && screen(m) == ram::kMenuScreen && --result_in_ == 0) {
+    if (result_due_ && screen(m) == screens_.menu && --result_in_ == 0) {
         result_due_ = false;
         for (int t = 0; t < ram::kTrucks; ++t)
             for (int i = 0; i < ram::kTrucks; ++i)

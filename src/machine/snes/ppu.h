@@ -28,6 +28,7 @@ public:
     void write(std::uint8_t reg, std::uint8_t v);
     std::uint8_t read(std::uint8_t reg, std::uint8_t mdr, int line, int dot);
     void vblank_start();          // the OAM address reloads
+    void set_pal(bool on) { pal_ = on; }  // what $213F says the console is
     void render_line(int line);   // lines 1..224 become rows 0..223 of the frame
 
     // HD tile packs: record which tile each pixel shows (backgrounds in modes 0-6 without
@@ -90,6 +91,7 @@ private:
     std::uint8_t fixed_[3] = {};  // fixed colour: red, green, blue (5 bits each)
     std::uint16_t hcount_latch_ = 0, vcount_latch_ = 0;
     std::uint8_t latch_flip_h_ = 0, latch_flip_v_ = 0, counters_latched_ = 0;
+    bool pal_ = false;
 
     std::array<std::uint32_t, kScreenWidth * kScreenHeight> frame_{};
 };

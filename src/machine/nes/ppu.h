@@ -14,11 +14,14 @@ namespace offroad::nes {
 constexpr int kScreenWidth = 256;
 constexpr int kScreenHeight = 240;
 constexpr int kDotsPerLine = 341;
-constexpr int kLinesPerFrame = 262;
+constexpr int kLinesPerFrame = 262, kPalLinesPerFrame = 312;
 constexpr int kVblankLine = 241;
 
 class Ppu {
 public:
+    // The European chip: 50 more lines of blank, no dropped dots, and its red and green
+    // emphasis bits the other way round. Set once, before anything runs.
+    void set_pal(bool on) { pal_ = on; lines_ = on ? kPalLinesPerFrame : kLinesPerFrame; }
     void reset();
     void tick();  // one dot
     // `n` dots, as that many ticks would leave it but mostly eight at a time: nothing reads
@@ -81,6 +84,8 @@ private:
     void note_pixel(int x, bool background, bool sprite);
     std::uint32_t tile_ref(unsigned tile, unsigned pal);
 
+    bool pal_ = false;
+    int lines_ = kLinesPerFrame;
     std::uint8_t ctrl_ = 0, mask_ = 0, status_ = 0, oam_addr_ = 0;
     std::uint16_t v_ = 0, t_ = 0;  // the scroll: current and to come
     std::uint8_t fine_x_ = 0, second_write_ = 0;

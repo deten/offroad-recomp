@@ -80,6 +80,79 @@ bool is_nes_dump(const std::filesystem::path& p) {
     std::string err;
     return nes::load_cart(p, &cart, &err) && cart.id != nes::CartId::Other;
 }
+
+// What --game names: an arcade romset, a cartridge dump, or a folder of either. Returns the
+// cartridge dumps (at most one for each console: one the port was checked on, else a listed
+// one, else any), and leaves anything else to the romset loader, in `arcade`.
+std::vector<std::filesystem::path> console_dumps_in(const std::filesystem::path& p, std::optional<std::filesystem::path>* arcade) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(p, ec)) {
+        if (is_snes_dump(p) || is_nes_dump(p)) return {p};
+        *arcade = p;
+        return {};
+    }
+    std::vector<std::filesystem::path> files, zips, out;
+    for (std::filesystem::directory_iterator it(p, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& e = *it;
+        std::error_code fec;
+        if (!e.is_regular_file(fec) || e.file_size(fec) > (8u << 20) || files.size() >= 500) continue;
+        std::string ext = path_to_utf8(e.path().extension());
+        for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (ext == ".zip" || ext == ".sfc" || ext == ".smc" || ext == ".nes") files.push_back(e.path());
+        if (ext == ".zip") zips.push_back(e.path());
+    }
+    std::sort(files.begin(), files.end());
+    std::sort(zips.begin(), zips.end());
+    std::filesystem::path best[2];
+    int rank[2] = {0, 0};
+    for (const auto& f : files) {
+        snes::Cartridge s;
+        nes::Cartridge n;
+        std::string err;
+        const bool is_snes = snes::load_cart(f, &s, &err) && s.id != snes::CartId::Other;
+        if (!is_snes && !(nes::load_cart(f, &n, &err) && n.id != nes::CartId::Other)) continue;
+        const bool checked = is_snes ? s.checked : n.checked;
+        const bool listed = is_snes ? s.id == snes::CartId::Known : n.id == nes::CartId::Known;
+        const int r = checked ? 3 : listed ? 2 : 1, i = is_snes ? 0 : 1;
+        if (r > rank[i]) rank[i] = r, best[i] = f;
+        zips.erase(std::remove(zips.begin(), zips.end(), f), zips.end());
+    }
+    for (const auto& b : best)
+        if (!b.empty()) out.push_back(b);
+    // The arcade's: a zip under one of MAME's names, else another that holds it, else loose files.
+    for (int v = 0; v < int(GameVersion::Count); ++v) {
+        const auto named = p / (std::string(game_set(GameVersion(v)).id) + ".zip");
+        if (std::filesystem::exists(named, ec) && load_romset(named, nullptr).ok()) {
+            *arcade = named;
+            return out;
+        }
+    }
+    for (const auto& z : zips)
+        if (load_romset(z, nullptr).ok()) {
+            *arcade = z;
+            return out;
+        }
+    if (out.empty() || load_romset(p, nullptr).ok()) *arcade = p;
+    return out;
+}
+
+std::string cartridge_report(const std::filesystem::path& p) {
+    snes::Cartridge s;
+    nes::Cartridge n;
+    std::string err, name, sha1;
+    bool checked = false, pal = false, known = false;
+    if (snes::load_cart(p, &s, &err) && s.id != snes::CartId::Other) {
+        name = "SNES: " + s.name, sha1 = s.sha1, checked = s.checked;
+        pal = s.header.pal();
+        known = snes::SnesMachine(std::move(s)).map_known();
+    } else if (nes::load_cart(p, &n, &err)) {
+        name = "NES: " + (n.name.empty() ? n.source : n.name), sha1 = n.sha1, checked = n.checked, pal = n.pal;
+        known = nes::NesMachine(std::move(n)).map_known();
+    }
+    return name + "\n  SHA-1 " + sha1 + "\n  " + (pal ? "50" : "60") + " frames a second\n  " +
+           (checked ? "checked with this port" : "not tried with this port yet") + "\n  " +
+           (known ? "every feature available" : "its code differs: no rumble, achievements or Time Trial") + "\n";
+}
 } // namespace
 
 App::~App() {
@@ -143,16 +216,21 @@ int App::run(int argc, char** argv) {
 
     // Romset: --romset, then the remembered one, then next to the executable.
     std::optional<std::filesystem::path> rom_path;
-    if (args_.romset) rom_path = path_from_utf8(*args_.romset);
+    std::vector<std::filesystem::path> picked;  // what --game named, when it isn't just an arcade romset
+    if (args_.romset) picked = console_dumps_in(path_from_utf8(*args_.romset), &rom_path);
+    if (args_.arcade && !args_.arcade->empty()) rom_path = path_from_utf8(*args_.arcade);
+    if (rom_path || (args_.verify_only && !picked.empty())) {}  // only what was named is checked
     else if (!settings_.romset.empty()) rom_path = path_from_utf8(settings_.romset);
     else rom_path = find_romset_nearby();
 
     if (args_.verify_only) {
         RomsetReport rep = rom_path ? load_romset(*rom_path, nullptr) : RomsetReport{};
-        if (!rom_path) rep.open_error = "no romset given (use --romset)";
-        std::ofstream(data_dir_ / "romset-report.txt") << rep.details();
-        SDL_Log("%s", rep.details().c_str());
-        return rep.ok() ? 0 : 1;
+        if (!rom_path) rep.open_error = "no romset given (use --game)";
+        std::string text = picked.empty() || rom_path ? rep.details() : std::string();
+        for (const auto& p : picked) text += cartridge_report(p);
+        std::ofstream(data_dir_ / "romset-report.txt") << text;
+        SDL_Log("%s", text.c_str());
+        return rep.ok() || !picked.empty() ? 0 : 1;
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -179,17 +257,23 @@ int App::run(int argc, char** argv) {
 
     // The SNES version: --snes, then the remembered one, then one next to the executable.
     std::optional<std::filesystem::path> snes_path, nes_path;
+    for (const auto& p : picked) (is_snes_dump(p) ? snes_path : nes_path) = p;
     if (args_.snes && !args_.snes->empty()) snes_path = path_from_utf8(*args_.snes);
+    else if (snes_path) {}
     else if (!settings_.snes_file.empty()) snes_path = path_from_utf8(settings_.snes_file);
     else snes_path = find_dump_nearby({".sfc", ".smc"}, is_snes_dump);
     if (snes_path) load_snes_from(*snes_path);
     // The NES version: the same, with --nes.
     if (args_.nes && !args_.nes->empty()) nes_path = path_from_utf8(*args_.nes);
+    else if (nes_path) {}
     else if (!settings_.nes_file.empty()) nes_path = path_from_utf8(settings_.nes_file);
     else nes_path = find_dump_nearby({".nes"}, is_nes_dump);
     if (nes_path) load_nes_from(*nes_path);
-    // The arcade version starts unless --edition asks for another, or it isn't there.
+    // The arcade version starts unless --edition asks for another, --game named a cartridge,
+    // or it isn't there.
     Edition first = Edition::Arcade;
+    if (args_.romset && picked.size() == 1 && picked[0] == path_from_utf8(*args_.romset))
+        first = is_snes_dump(picked[0]) ? Edition::Snes : Edition::Nes;
     if (args_.edition) first = *args_.edition == "snes" ? Edition::Snes : *args_.edition == "nes" ? Edition::Nes : first;
     for (const Edition e : {first, Edition::Arcade, Edition::Snes, Edition::Nes})
         if (edition_machine(e)) {
@@ -361,6 +445,15 @@ bool App::load_romset_from(const std::filesystem::path& p) {
     return true;
 }
 
+namespace {
+// What a cartridge the port hasn't been checked on gets: for the log, and for bug reports.
+void log_map(const char* what, bool known, double hz) {
+    SDL_Log("%s: %.2f frames a second; %s", what, hz,
+            known ? "its code uses the addresses the port knows: every feature is on"
+                  : "its code differs: no rumble, achievements or Time Trial");
+}
+} // namespace
+
 bool App::load_snes_from(const std::filesystem::path& p) {
     snes::Cartridge cart;
     std::string err;
@@ -375,7 +468,7 @@ bool App::load_snes_from(const std::filesystem::path& p) {
         return false;
     }
     SDL_Log("SNES: %s (%s%s)", cart.name.empty() ? cart.header.title.c_str() : cart.name.c_str(), cart.sha1.c_str(),
-            cart.id == snes::CartId::Known ? "" : ", not a known dump: it may not play as tested");
+            cart.checked ? "" : cart.id == snes::CartId::Known ? ", not tried with this port yet" : ", not a listed dump");
     snes_error_.clear();
     const bool playing = snes_playing();
     stop_recompile();
@@ -389,7 +482,9 @@ bool App::load_snes_from(const std::filesystem::path& p) {
     const ModResult mods = apply_snes_mods(enabled_mods(), cart.rom);
     log_mods("SNES", mods);
     snes_mods_hash_ = mods.hash;
+    const bool checked = cart.checked;
     snes_ = std::make_unique<snes::SnesMachine>(std::move(cart));
+    if (!checked) log_map("SNES", snes_->map_known(), snes_->frame_rate_hz());
     settings_.snes_file = path_to_utf8(std::filesystem::absolute(p));
     save();
     if (playing || !machine_) set_edition(Edition::Snes);
@@ -407,7 +502,7 @@ bool App::load_nes_from(const std::filesystem::path& p) {
         return false;
     }
     SDL_Log("NES: %s (%s%s)", (cart.name.empty() ? cart.source : cart.name).c_str(), cart.sha1.c_str(),
-            cart.id == nes::CartId::Known ? "" : ", not a known dump: it may not play as tested");
+            cart.checked ? "" : cart.id == nes::CartId::Known ? ", not tried with this port yet" : ", not a listed dump");
     nes_error_.clear();
     const bool playing = nes_playing();
     stop_recompile();
@@ -421,6 +516,9 @@ bool App::load_nes_from(const std::filesystem::path& p) {
         nes::Cartridge patched;
         if (nes::parse_cart(file, &patched, &err)) {
             patched.name = cart.name;
+            patched.folder = cart.folder;
+            patched.checked = cart.checked;
+            patched.pal = cart.pal;
             patched.source = cart.source;
             cart = std::move(patched);
         } else {  // too short, or for another kind of cartridge board
@@ -431,7 +529,10 @@ bool App::load_nes_from(const std::filesystem::path& p) {
     }
     log_mods("NES", mods);
     nes_mods_hash_ = mods.hash;
+    const bool checked = cart.checked;
     nes_ = std::make_unique<nes::NesMachine>(std::move(cart));
+    nes_watcher_.set_screens(nes_->screens());
+    if (!checked) log_map("NES", nes_->map_known(), nes_->frame_rate_hz());
     settings_.nes_file = path_to_utf8(std::filesystem::absolute(p));
     save();
     if (playing || !machine_) set_edition(Edition::Nes);
@@ -452,7 +553,25 @@ void App::drop_nes_runtime() {
 }
 
 void App::open_file(const std::filesystem::path& p) {
-    std::string ext = p.extension().string();
+    std::error_code ec;
+    if (std::filesystem::is_directory(p, ec)) {  // a folder of the player's games: every version in it
+        std::optional<std::filesystem::path> arcade;
+        const auto dumps = console_dumps_in(p, &arcade);
+        if (dumps.empty()) {  // an arcade romset's loose files, or nothing
+            if (load_romset_from(p)) set_edition(Edition::Arcade);
+            else if (machine_) show_toast("No version of this game in that folder");
+            return;
+        }
+        std::string added;
+        auto add = [&](bool ok, Edition e) {
+            if (ok) added += (added.empty() ? "" : ", ") + std::string(edition_name(e));
+        };
+        if (arcade) add(load_romset_from(*arcade), Edition::Arcade);
+        for (const auto& d : dumps) is_snes_dump(d) ? add(load_snes_from(d), Edition::Snes) : add(load_nes_from(d), Edition::Nes);
+        if (!added.empty()) show_toast("Added: " + added);
+        return;
+    }
+    std::string ext = path_to_utf8(p.extension());
     for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
     // A console's dump, bare or zipped (an arcade romset holds none), else the arcade romset.
     if (ext == ".sfc" || ext == ".smc" || (ext == ".zip" && is_snes_dump(p))) {
@@ -562,7 +681,7 @@ void App::next_edition(int dir) {
 void App::add_edition() {
     if (online()) { show_toast("Leave online play to add a version"); return; }
     show_toast("Choose the " + missing_editions() + " version's file: " +
-               (arcade_ ? "a Super Off Road (USA) cartridge dump" : "offroad.zip, or a cartridge dump"));
+               (arcade_ ? "a Super Off Road cartridge dump" : "offroad.zip, or a cartridge dump"));
     open_romset_dialog();
 }
 
@@ -571,6 +690,18 @@ std::string App::missing_editions() const {
     for (const Edition e : kEditions)
         if (!edition_machine(e)) out += (out.empty() ? "" : " or ") + std::string(edition_name(e));
     return out;
+}
+
+std::string App::snes_folder() const { return snes_ && !snes_->folder().empty() ? snes_->folder() : "snes-usa"; }
+std::string App::nes_folder() const { return nes_ && !nes_->folder().empty() ? nes_->folder() : "nes-usa"; }
+
+bool App::ranked() const { return snes_playing() ? snes_->checked() : !nes_playing() || nes_->checked(); }
+
+std::string App::cartridge_label() const {
+    const std::string& title = snes_playing() ? snes_->title() : nes_->title();
+    const std::size_t at = title.rfind('('), end = title.find(')', at == std::string::npos ? 0 : at);
+    if (at == std::string::npos || end == std::string::npos) return "Super Off Road (unlisted dump)";
+    return "Super Off Road " + title.substr(at, end + 1 - at);
 }
 
 std::string App::edition_label() const {
@@ -769,8 +900,8 @@ void App::open_romset_dialog() {
     static const SDL_DialogFileFilter filters[] = {
         {"Arcade romset (offroad.zip), SNES or NES dump", "zip;sfc;smc;nes"},
         {"Arcade romset (offroad.zip)", "zip"},
-        {"SNES dump (Super Off Road (USA))", "sfc;smc;zip"},
-        {"NES dump (Super Off Road (USA))", "nes;zip"}};
+        {"SNES dump (USA, Europe or Japan)", "sfc;smc;zip"},
+        {"NES dump (USA or Europe)", "nes;zip"}};
     SDL_ShowOpenFileDialog(on_dialog, this, window_, filters, int(std::size(filters)), nullptr, false);
 }
 
@@ -1732,6 +1863,10 @@ void App::watch_game() {
     ach_.ra_hold(!snes_playing() || snes_mods_hash_ != 0);
     ach_.frame();
     show_ra_notices();
+    if ((nes_playing() && !nes_->map_known()) || (snes_playing() && !snes_->map_known())) {
+        ach_.presence("Playing " + cartridge_label());
+        return;
+    }
     if (nes_playing()) {
         if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
         events_.clear();
@@ -1869,6 +2004,9 @@ void App::toggle_mod(int index) {
 // What both sides must be playing: the version and, for the arcade, the romset revision.
 std::uint32_t App::net_game_id() const {
     std::string what = snes_playing() ? "snes" : nes_playing() ? "nes4" : std::string("arcade:") + game_set(romset_.version).id;
+    // Cartridges of other regions run other code. The USA ones add nothing, as before there were others.
+    if (snes_playing() && snes_folder() != "snes-usa") what += ":" + snes_folder();
+    if (nes_playing() && nes_folder() != "nes-usa") what += ":" + nes_folder();
     // Both must play the same mods, too.
     what += ":" + std::to_string(edition_mods());
     std::uint32_t h = 2166136261u;
@@ -2232,6 +2370,7 @@ void App::on_game_event(const GameEvent& e) {
                 if (humans >= 2) ach_.event(pre + "race_won_multiplayer");
                 if (humans >= 3) ach_.event(pre + "race_won_three_players");
             }
+            if (!ranked()) break;
             if (snes) ach_.lboard(2, snes_watcher_.view().driver[e.truck].money);
             else if (nes) ach_.lboard(3, nes_watcher_.view().truck[e.truck].money);
             else ach_.lboard(1, watcher_.view().truck[e.truck].money * 1000);
@@ -2418,7 +2557,7 @@ void App::launch_press(int i) {
         case Launch::TimeTrial:
             if (!trial_available()) {
                 show_toast(net_              ? "Time Trial isn't available online"
-                           : nes_playing() ? "Time Trial doesn't work with a mod that moves the track list"
+                           : console_playing() ? "Time Trial isn't available for this cartridge or its mods"
                                            : "Time Trial needs the rev 4 romset (offroad.zip) for now");
                 break;
             }
@@ -2502,7 +2641,7 @@ std::vector<MenuLine> App::launch_lines() const {
 
 bool App::trial_available() const {
     if (net_) return false;
-    return snes_playing() || (nes_playing() && nes_->trial_known()) || (arcade_playing() && romset_.version == GameVersion::Rev4);
+    return (snes_playing() && snes_->map_known()) || (nes_playing() && nes_->trial_known()) || (arcade_playing() && romset_.version == GameVersion::Rev4);
 }
 
 int App::trial_layouts() const {
@@ -2630,7 +2769,8 @@ void App::trial_check_finish() {
     // Every finished run goes to the track's leaderboard, in milliseconds; not one the
     // computer drove for a test.
     const int board = trial_board(trial_track()), ms = console_playing() ? ticks : leland::race_time_ms(ticks);
-    if (!env_set("OFFROAD_TRIAL_RIVAL")) ach_.lboard(board, ms);
+    if (!ranked()) SDL_Log("Time Trial: not posted: this cartridge's pace hasn't been compared with the USA one's");
+    else if (!env_set("OFFROAD_TRIAL_RIVAL")) ach_.lboard(board, ms);
     else SDL_Log("Time Trial: not posted to leaderboard %d (%d ms): the computer drove", board, ms);
     if (trial_place_ >= 0 && !best_times_.save(best_times_path())) show_toast("Couldn't save the best times");
     if (trial_place_ == 0) {  // the new best run becomes the track's ghost
@@ -2940,7 +3080,7 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
     v.legend.push_back({b.confirm, "Select"});
     if (page_ != Page::Closed) v.legend.push_back({b.back, "Back"});
     else v.legend.push_back({b.coin, console_playing() ? "Start" : "Coin"});
-    v.corner = std::string("v") + OFFROAD_VERSION + "  " + (edition_ != Edition::Arcade ? "Super Off Road (USA)" : game_set(romset_.version).title);
+    v.corner = std::string("v") + OFFROAD_VERSION + "  " + (console_playing() ? cartridge_label() : game_set(romset_.version).title);
     return v;
 }
 
@@ -3322,16 +3462,23 @@ void App::render() {
             }
             if (!line.empty()) lines.push_back(line);
         } else {
-            lines.push_back("No romset found.");
+            lines.push_back("No game yet.");
         }
         lines.push_back("");
-        lines.push_back("This needs your own copy of the arcade romset: MAME 'offroad' (rev 4), as offroad.zip,");
-        lines.push_back("or of the SNES or NES version: a Super Off Road (USA) cartridge dump (.sfc, .smc, .nes or a");
-        lines.push_back("zip of one).");
+        lines.push_back("Bring your own copy of Super Off-Road. Any one will do:");
+        lines.push_back("");
+        lines.push_back("  ARCADE  offroad.zip, offroad3.zip, offroadt.zip");
+        lines.push_back("          or offroadt2p.zip, as MAME keeps them");
+        lines.push_back("  SNES    USA, Europe or Japan (.sfc, .smc or .zip)");
+        lines.push_back("  NES     USA or Europe (.nes or .zip)");
+        lines.push_back("");
+        lines.push_back("Got more than one? Drop the whole folder in, and switch");
+        lines.push_back("between them from the main menu.");
+        lines.push_back("");
         if (!snes_error_.empty()) lines.push_back("SNES file: " + snes_error_);
         if (!nes_error_.empty()) lines.push_back("NES file: " + nes_error_);
-        lines.push_back("Drop one onto this window, or press Enter / A to choose it.");
-        overlay_->message_screen("Offroad Recomp: romset needed", lines);
+        lines.push_back("Drop it onto this window, or press Enter / A to choose.");
+        overlay_->message_screen("Offroad Recomp: bring your game", lines);
     }
 
     if (show_pads_) overlay_->controller_test(input_.pads(), settings_.steer_mode);

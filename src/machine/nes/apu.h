@@ -10,8 +10,14 @@
 
 namespace offroad::nes {
 
+struct Rates;
+
 class Apu {
 public:
+    Apu() { set_pal(false); }
+    // The European chip runs slower (1.663 MHz): its own tables keep the notes and the frame
+    // counter about where they were. Set once, before anything runs.
+    void set_pal(bool on);
     void reset();
     void tick();  // one CPU cycle
     // `n` cycles, as that many ticks would leave it, going from one change to the next:
@@ -82,6 +88,7 @@ private:
     void step_to(const std::array<int, 5>& levels);
     void mix();
 
+    const Rates* rates_;
     std::array<Pulse, 2> pulse_{};
     Triangle tri_{};
     Noise noise_{};
@@ -93,7 +100,7 @@ private:
     std::uint8_t frame_reset_ = 0;         // cycles until a write to $4017 takes hold
 
     // Making 48 kHz from 1.79 MHz: each change of level adds a smooth step to the samples
-    // around its moment. The moment is counted in 1/13125ths of a sample; a cycle is 352.
+    // around its moment. The moment is counted in parts of a sample (Rates, in apu.cpp).
     static constexpr int kTaps = 16;
     std::uint8_t changed_ = 0;             // something that could move the level happened
     float level_ = 0;                      // what the steps so far add up to

@@ -29,8 +29,8 @@ public:
     void set_sound_mix(float music, float effects) override {
         if (known_sound_) nes_->set_sound_mix(music, effects);
     }
-    std::int64_t clock_hz() const override { return kMasterHz; }
-    std::int64_t frame_ticks() const override { return kFrameMasterClocks; }
+    std::int64_t clock_hz() const override { return nes_->pal() ? kPalMasterHz : kMasterHz; }
+    std::int64_t frame_ticks() const override { return nes_->pal() ? kPalFrameMasterClocks : kFrameMasterClocks; }
     int players() const override { return 4; }  // through the Four Score
 
     bool save_state(std::vector<std::uint8_t>& out) override;
@@ -44,11 +44,19 @@ public:
     const Nes& console() const { return *nes_; }
     void reset() { nes_->reset(); }
     const std::string& title() const { return title_; }
+    const std::string& folder() const { return folder_; }  // the cartridge's saves' folder: "nes-usa"
+    // This dump has been played through the port's tests. Others may run the game at another
+    // pace, so their times and winnings stay off the leaderboards.
+    bool checked() const { return checked_; }
+    // The code in this cartridge uses the addresses of nes_ram.h (nes_marks.h). Without it the
+    // game plays, but nothing can be read from its RAM: no rumble, achievements or Time Trial.
+    bool map_known() const { return map_known_; }
+    const ram::Screens& screens() const { return screens_; }
     const std::vector<std::uint8_t>& prg() const { return nes_->prg(); }
     // Recompiled code for the CPU, or nullptr; see Nes::set_runtime.
     void set_runtime(recomp::m65::Runtime* rt) { nes_->set_runtime(rt); }
     // The title and the demo, until Start brings up the choice of players.
-    bool attract_mode() const { return nes_->ram()[ram::kPlaying] == 0 && !choosing_; }
+    bool attract_mode() const { return map_known_ ? nes_->ram()[ram::kPlaying] == 0 && !choosing_ : !started_; }
 
     // A player's controls as pad bits (see Nes::set_pad). Gas is A and nitro is B; nitro
     // presses A too, since A is also the game's confirm button and nitro is the arcade's
@@ -63,7 +71,7 @@ public:
     // away: taken as players with nobody at their pads, so the computer doesn't drive them,
     // and held still at Y 0, off the track, where the game doesn't draw a truck. autopilot
     // gives red to the computer instead (for tests: it finishes on its own).
-    bool trial_known() const;  // the list of races is where this game keeps it
+    bool trial_known() const;  // the list of races is known, and looks like one
     void trial_begin(int layout, bool reverse, bool autopilot = false);
     bool trial_frame();
     void trial_reset();  // out of a trial: the list put back, the console switched off and on
@@ -72,6 +80,7 @@ public:
     bool truck_picture(int d, GhostLook& look, int& x, int& y) const;
 
 private:
+    void read_marks(const std::vector<std::uint8_t>& prg);
     void update_frame();
     void trial_list_back();
     void trial_park();
@@ -86,7 +95,11 @@ private:
 
     std::unique_ptr<Nes> nes_;
     std::string title_;
-    std::string sha1_;
+    std::string sha1_, folder_;
+    bool checked_ = false, map_known_ = false;
+    ram::Screens screens_;
+    std::size_t race_table_ = 0;  // the list of races, in the ROM
+    bool started_ = false;  // Start has been pressed (for attract_mode without the map)
     FrameBuffer fb_;
     bool known_sound_ = false;  // the game's sound program is the one the RAM map knows
     // The demo brings up the choice of players too: it is a player's when Start was pressed

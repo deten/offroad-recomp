@@ -1,0 +1,88 @@
+#pragma once
+// Where the NES game keeps what the port reads (nes_ram.h), found by the code that uses it, so
+// that other versions of the cartridge can be checked against the map. Made from the USA
+// cartridge; see machine/code_marks.h.
+#include "machine/code_marks.h"
+
+namespace offroad::nes {
+
+enum class Place : std::uint8_t {
+    Order, X, Y, Speed, Knock, Contact, Effect, Truck, Nitro, Lap, Checkpoint, Airborne,
+    Choosing, Track, Clock, Players, Out, Playing, Race, RaceTable, Screens, Count
+};
+
+constexpr CodeMark kMarks[] = {
+    {int(Place::Order), 16, 0x0010, 4, 1, 0xa8, 0x005a, 0x64549cae808c22f4ull},
+    {int(Place::Order), 16, 0x0002, 1, 1, 0x86, 0x005a, 0x06cbb41b1bd1f456ull},
+    {int(Place::Order), 15, 0x0020, 5, 1, 0x90, 0x005a, 0xace83c218d364e80ull},
+    {int(Place::Order), 16, 0x0620, 5, 1, 0xa5, 0x005a, 0xd52bdc5cc46ea92cull},
+    {int(Place::X), 16, 0x0002, 1, 1, 0xb5, 0x0083, 0xbfb6a529ad96aa29ull},
+    {int(Place::X), 16, 0x0010, 4, 1, 0x4a, 0x0083, 0x940d6816c4a7d6e1ull},
+    {int(Place::X), 16, 0x0008, 3, 1, 0x95, 0x0083, 0x012619cb12d0f60dull},
+    {int(Place::X), 16, 0x0004, 2, 1, 0xc8, 0x0083, 0xab96fbe50812b2daull},
+    {int(Place::Y), 16, 0x0002, 1, 1, 0xb5, 0x008b, 0x14227c85aa568dc9ull},
+    {int(Place::Y), 16, 0x0040, 6, 1, 0xc8, 0x008b, 0xbfc0122c3b352f39ull},
+    {int(Place::Y), 16, 0x0040, 6, 1, 0xc8, 0x008b, 0xeefea942eb40789bull},
+    {int(Place::Y), 16, 0x0080, 7, 1, 0x95, 0x008b, 0xe1440af4a431832dull},
+    {int(Place::Speed), 16, 0x0002, 1, 1, 0xb5, 0x0097, 0xaf54869c63937159ull},
+    {int(Place::Speed), 16, 0x0080, 7, 1, 0xf6, 0x0097, 0x1dffa54289deebeeull},
+    {int(Place::Speed), 16, 0x0002, 1, 1, 0x95, 0x0097, 0x61231a5eed76e521ull},
+    {int(Place::Speed), 16, 0x0002, 1, 1, 0xb5, 0x0097, 0xe0d465d79d8c01dbull},
+    {int(Place::Knock), 16, 0x0008, 3, 1, 0x95, 0x00df, 0x3ec056d2b1c4ee03ull},
+    {int(Place::Knock), 16, 0x0002, 1, 1, 0xb5, 0x00df, 0xf5edc0a2c1333be0ull},
+    {int(Place::Knock), 16, 0x0004, 2, 1, 0xaa, 0x00df, 0x22795f1c6e3705b0ull},
+    {int(Place::Knock), 16, 0x0002, 1, 1, 0x95, 0x00df, 0x4b52fcb5c01b2a5cull},
+    {int(Place::Contact), 16, 0x3018, 3, 2, 0xa9, 0x0133, 0xb3bc7b659f99403eull},
+    {int(Place::Contact), 14, 0x00d8, 3, 2, 0x69, 0x0133, 0x24287328037cc211ull},
+    {int(Place::Effect), 16, 0x00c6, 1, 2, 0xbd, 0x0153, 0x2665668161071a5bull},
+    {int(Place::Effect), 16, 0x3180, 7, 2, 0xd0, 0x0153, 0x51b034d0c1734243ull},
+    {int(Place::Effect), 16, 0x0d80, 7, 2, 0xa0, 0x0153, 0x1c5c355f68d65b5cull},
+    {int(Place::Effect), 15, 0x00d8, 6, 2, 0xd0, 0x0153, 0x2585e520e41dc8e7ull},
+    {int(Place::Truck), 15, 0x00cc, 2, 2, 0xaa, 0x0300, 0x786854ad675b7c1eull},
+    {int(Place::Nitro), 16, 0x0002, 1, 1, 0xa0, 0x0010, 0xd7c81ec26842cc29ull},
+    {int(Place::Nitro), 16, 0x0008, 3, 1, 0xa9, 0x0010, 0x49146a5f42837b41ull},
+    {int(Place::Nitro), 15, 0x0008, 3, 1, 0xf0, 0x0010, 0x42be38a162ab9626ull},
+    {int(Place::Lap), 16, 0x0040, 6, 1, 0x38, 0x003f, 0x5232f894c9ee84b6ull},
+    {int(Place::Lap), 16, 0x0002, 1, 1, 0xa0, 0x003f, 0x86c7ba18783454e7ull},
+    {int(Place::Lap), 15, 0x0002, 1, 1, 0xa0, 0x003f, 0x195b7acfc822a720ull},
+    {int(Place::Lap), 15, 0x0008, 3, 1, 0x85, 0x003f, 0x5e3e4c3f728075feull},
+    {int(Place::Checkpoint), 16, 0x0002, 1, 1, 0xa0, 0x0044, 0xf81b09c6843af5a1ull},
+    {int(Place::Checkpoint), 16, 0x0004, 2, 1, 0x98, 0x0044, 0x473f2649f1dfa381ull},
+    {int(Place::Checkpoint), 16, 0x0020, 5, 1, 0xc9, 0x0044, 0x240a88d73f1cdbe6ull},
+    {int(Place::Checkpoint), 16, 0x0c20, 5, 1, 0xf0, 0x0044, 0xdda4b994acdd8c31ull},
+    {int(Place::Airborne), 16, 0x0620, 5, 1, 0x85, 0x0046, 0x1833ca8929251615ull},
+    {int(Place::Airborne), 16, 0x0602, 1, 1, 0xa0, 0x0046, 0x272b40c03bd7ab2full},
+    {int(Place::Airborne), 14, 0x3040, 6, 1, 0xa0, 0x0046, 0xabad32b87cd38e6bull},
+    {int(Place::Choosing), 16, 0x0006, 1, 2, 0xad, 0x0512, 0x8cdbf87f33470e94ull},
+    {int(Place::Choosing), 14, 0x00c6, 1, 2, 0xad, 0x0512, 0x6f5723677d4dd2abull},
+    {int(Place::Choosing), 16, 0x60c6, 1, 2, 0xad, 0x0512, 0x77fa864a96bdf61eull},
+    {int(Place::Choosing), 14, 0x0c60, 5, 2, 0xc9, 0x0512, 0x438cc0ca38ecbad2ull},
+    {int(Place::Track), 16, 0x0006, 1, 2, 0xad, 0x0723, 0xa7851b579cb1f9c6ull},
+    {int(Place::Track), 16, 0x000c, 2, 2, 0xaa, 0x0723, 0x205dc84dedcb6673ull},
+    {int(Place::Track), 16, 0x0030, 4, 2, 0xca, 0x0723, 0x91b47c532bd6f88full},
+    {int(Place::Track), 16, 0x0006, 1, 2, 0xad, 0x0723, 0xb8339c8bb737e224ull},
+    {int(Place::Clock), 16, 0x0060, 5, 2, 0x69, 0x0737, 0x171ce764e711afadull},
+    {int(Place::Clock), 15, 0x01b0, 7, 2, 0x29, 0x0737, 0x5598852e6112856full},
+    {int(Place::Clock), 15, 0x6306, 1, 2, 0xad, 0x0737, 0x0c805f3d22fe5997ull},
+    {int(Place::Clock), 15, 0x6036, 1, 2, 0xee, 0x0737, 0xe87a7876b9a05cceull},
+    {int(Place::Players), 16, 0x0060, 5, 2, 0x85, 0x072d, 0x9004834f4f2ef4edull},
+    {int(Place::Players), 16, 0x0006, 1, 2, 0xec, 0x072d, 0x7a7b1a4f9c5a011aull},
+    {int(Place::Players), 16, 0x0018, 3, 2, 0xd0, 0x072d, 0xdf61173906a2e2bbull},
+    {int(Place::Players), 15, 0x0006, 1, 2, 0xad, 0x072d, 0xcf22bad6154b10edull},
+    {int(Place::Out), 15, 0x0006, 1, 2, 0xbd, 0x07a8, 0xfab1d21ae2032d1full},
+    {int(Place::Out), 15, 0x0018, 3, 2, 0xb0, 0x07a8, 0xe5600d0d2e1e6508ull},
+    {int(Place::Out), 15, 0x0006, 1, 2, 0xbd, 0x07a8, 0x5e64d2ececcef122ull},
+    {int(Place::Out), 16, 0x00c6, 1, 2, 0xbd, 0x07a8, 0x593892522827c32cull},
+    {int(Place::Playing), 15, 0x1b06, 1, 2, 0xad, 0x07ac, 0x008be2f6cd0b8019ull},
+    {int(Place::Playing), 15, 0x01b6, 1, 2, 0x8d, 0x07ac, 0xba1a807b29a36c26ull},
+    {int(Place::Playing), 16, 0x3636, 1, 2, 0x8d, 0x07ac, 0x99e4b0d076264aabull},
+    {int(Place::Playing), 16, 0x36d8, 3, 2, 0xa9, 0x07ac, 0x7d2984f2eba1e507ull},
+    {int(Place::Race), 16, 0x0006, 1, 2, 0xad, 0x07af, 0x4dfd738ff231e093ull},
+    {int(Place::Race), 15, 0x0180, 7, 2, 0x85, 0x07af, 0x1db5fd887ed84e49ull},
+    {int(Place::Race), 15, 0x0006, 1, 2, 0xad, 0x07af, 0xbb5b82cad6e93b2aull},
+    {int(Place::Race), 16, 0x0360, 8, 2, 0xf0, 0x07af, 0x3a27458aaf88bbe3ull},
+    {int(Place::RaceTable), 16, 0xc036, 1, 2, 0xbd, 0xfb69, 0xe35dd5b4394d2cbdull},
+    {int(Place::Screens), 11, 0x00c6, 1, 2, 0xbd, 0xff87, 0x6e8e491e06f038b6ull},
+};
+
+} // namespace offroad::nes
