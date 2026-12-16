@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "machine/machine.h"
+#include "present/hd_screen.h"
 
 namespace offroad {
 
@@ -40,6 +41,8 @@ namespace offroad {
 //   team_red, team_yellow, team_blue, team_grey, dust, smoke, splash, flag = r g b (0-1, linear)
 //   sun        = x y z            towards the sun (x right, y up the screen, z up)
 //   sun_light, sky_light, bounce_light = r g b, exposure, saturation: how trucks are lit
+//   bottom     = the line of the game's screen that shows the track's point 0, 0 at height 0:
+//                241 unless given; Blaster has 242 and Cliffhanger 209
 //   light      = the palette's brightness (palette_light()) when the screen is fully lit, for fades
 class HdScenes {
 public:
@@ -51,9 +54,10 @@ public:
     // Finds the scenes in a pack's folder; their pictures load when first seen. Returns how many.
     int load(const std::filesystem::path& pack);
     void clear();
-    bool empty() const { return entries_.empty(); }
+    bool empty() const { return entries_.empty() && screens_.empty(); }
     // Waits for the scene of this view to load, for tests and screenshots.
     bool wait(std::uint64_t view);
+    void wait_screens() { screens_.wait(); }
 
     struct Frame {
         const std::uint16_t* pens = nullptr;  // 320x240
@@ -83,8 +87,10 @@ private:
         bool known = false;
     };
     Scene* scene_for(std::uint64_t view);
+    void keep_left_sprites(const Frame& f);
     void release_textures();
 
+    HdScreens screens_;  // the folders that hold a screen: see hd_screen.h
     std::vector<Entry> entries_;
     std::shared_ptr<Scene> scene_;
     std::uint64_t scene_view_ = 0;
@@ -106,6 +112,13 @@ private:
     std::array<Spin, 8> spin_;
     std::map<int, float> lean_;  // how far each flag bends now, by where it stands
     float fade_ = 1.0f;
+
+    // The sprites of the frame drawn last, with those the game left on the screen, and whose
+    // each pixel was.
+    std::vector<FrameSprite> sprites_;
+    std::vector<std::uint8_t> owner_;
+    std::vector<std::uint16_t> pens_;
+    std::uint64_t sprites_view_ = 0;
 };
 
 // Which screen a frame shows: a hash of its background tiles, whatever ROM they come from.

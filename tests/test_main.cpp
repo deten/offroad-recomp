@@ -2608,6 +2608,98 @@ static bool sprite_list_check(const Romset& r) {
     return ok;
 }
 
+// HD screens: known by their colours, parts and text by condition, and held while the game draws.
+static void test_hd_screens() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "offroad-screen-test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const fs::path shop = dir / "scenes" / "shop";
+    fs::create_directories(shop, ec);
+    auto flat = [&](const char* name, int w, int h, std::uint32_t colour) {
+        SDL_Surface* s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ARGB8888);
+        SDL_FillSurfaceRect(s, nullptr, colour);
+        CHECK(SDL_SavePNG(s, path_to_utf8(shop / name).c_str()));
+        SDL_DestroySurface(s);
+    };
+    flat("background.png", 1280, 960, 0xff204060u);
+    flat("lamp.png", 64, 64, 0xff00ff00u);
+    std::ofstream(shop / "scene.txt", std::ios::binary)
+        << "# a test\nview = 00000000000000ab\nview = 00000000000000ac\nscreen = 0 0 20 20 3 300 0 220 10 10 4 -5\n"
+           "background = background.png\npart = lamp.png 100 100 20 20 if 50 50 4 4 9 10\npart = none.png 1 1 5 5\n"
+           "part = lamp.png 1 1 5 5 if 1 2 3\ntext = 200 100 40 40 -9 if 50 50 4 4 9 10\nlight = 60\n";
+
+    SDL_Surface* screen = SDL_CreateSurface(640, 480, SDL_PIXELFORMAT_XRGB8888);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(screen);
+    CHECK(renderer != nullptr);
+    if (renderer) {
+        HdScenes scenes;
+        CHECK(scenes.load(dir) >= 1);
+        CHECK(!scenes.empty());
+        scenes.wait_screens();
+        std::vector<std::uint16_t> pens(320 * 240, 0);
+        std::vector<std::uint8_t> owner(pens.size(), 0);
+        std::vector<FrameSprite> sprites;
+        std::array<std::uint32_t, 1024> palette{};
+        palette.fill(0x3c3c3c);
+        palette[5 << 6] = 0xff00ff;
+        auto fill = [&](int x, int y, int w, int h, int colour) {
+            for (int j = y; j < y + h; ++j)
+                for (int i = x; i < x + w; ++i) pens[std::size_t(j * 320 + i)] = std::uint16_t(colour << 6 | 7);
+        };
+        palette[5 << 6 | 7] = 0xff00ff;
+        std::uint64_t serial = 0;
+        auto draw = [&](std::uint64_t view) {
+            HdScenes::Frame f;
+            f.pens = pens.data();
+            f.palette = palette.data();
+            f.sprites = &sprites;
+            f.sprite_at = owner.data();
+            f.view = view;
+            f.serial = ++serial;
+            SDL_SetRenderDrawColor(renderer, 1, 2, 3, 255);
+            SDL_RenderClear(renderer);
+            const bool drawn = scenes.draw(renderer, f, SDL_FRect{0, 0, 640, 480}, nullptr, 0);
+            SDL_FlushRenderer(renderer);
+            return drawn;
+        };
+        auto at = [&](int x, int y) {
+            Uint8 r = 0, g = 0, b = 0, a = 0;
+            SDL_ReadSurfacePixel(screen, x * 2, y * 2, &r, &g, &b, &a);
+            return unsigned(r) << 16 | unsigned(g) << 8 | b;
+        };
+        CHECK(!draw(0xff));  // another background
+        CHECK(draw(0xab));   // not drawn yet: black
+        CHECK(at(160, 120) == 0);
+        fill(0, 0, 20, 20, 3);
+        CHECK(draw(0xab));
+        CHECK(at(160, 120) == 0x204060);
+        CHECK(at(110, 110) == 0x204060);  // the lamp is out
+        fill(50, 50, 4, 4, 9);
+        fill(210, 110, 8, 8, 5);  // text
+        fill(230, 110, 8, 8, 9);  // ...but not this colour
+        CHECK(draw(0xac));
+        CHECK(at(110, 110) == 0x00ff00);
+        CHECK(at(214, 114) == 0xff00ff);
+        CHECK(at(234, 114) == 0x204060);
+        palette.fill(0xd0d0d0);  // a camera's flash
+        CHECK(draw(0xab));
+        CHECK((at(160, 120) & 255) > 0xa0);
+        palette.fill(0x3c3c3c);
+        fill(0, 220, 10, 10, 4);  // the second condition fails: the screen is held, then given up
+        CHECK(draw(0xab));
+        CHECK(at(160, 120) == 0x204060);
+        int held = 1;
+        while (held < 200 && draw(0xab)) ++held;
+        CHECK(held >= 30 && held < 200);
+        fill(0, 220, 10, 10, 0);
+        CHECK(draw(0xab));
+        SDL_DestroyRenderer(renderer);
+    }
+    SDL_DestroySurface(screen);
+    fs::remove_all(dir, ec);
+}
+
 // A scene made here: a green screen, a box for a truck, and no pickups.
 static void test_hd_scenes() {
     namespace fs = std::filesystem;
@@ -2692,6 +2784,40 @@ static void test_hd_scenes() {
         CHECK(body[0] > 60 && body[0] > body[1] * 2 && body[0] > body[2] * 2);
         CHECK(word[2] > 200 && word[0] < 40);
         CHECK(bag[2] > 200 && bag[0] < 40);
+        // A flag the game leaves on the screen after dropping it from its list is still a flag.
+        auto red_at_flag = [&] {
+            const auto c = at(250, 108);
+            return c[0] > 200 && c[1] < 40 && c[2] < 40;
+        };
+        palette[0x80] = 0xff0000;
+        FrameSprite flag;
+        flag.id = 0x4147;
+        flag.flags = 0x09;
+        flag.x = flag.left = 248;
+        flag.y = 124;
+        flag.top = 100;
+        flag.width = 4;
+        flag.height = 24;
+        for (int y = 100; y < 124; ++y)
+            for (int x = 248; x < 252; ++x) pens[std::size_t(y * 320 + x)] = 0x80, owner[std::size_t(y * 320 + x)] = 3;
+        sprites.push_back(flag);
+        for (f.serial = 2; f.serial < 6; ++f.serial) {
+            if (f.serial == 3) {
+                sprites.pop_back();
+                for (std::uint8_t& o : owner)
+                    if (o == 3) o = 0;
+            }
+            CHECK(scenes.draw(renderer, f, all, nullptr, 0));
+            SDL_RenderPresent(renderer);
+            CHECK(!red_at_flag());
+        }
+        // ...but what was no sprite's is not.
+        for (int y = 100; y < 124; ++y)
+            for (int x = 248; x < 252; ++x) pens[std::size_t(y * 320 + x)] = 0x81;
+        palette[0x81] = 0xff0000;
+        CHECK(scenes.draw(renderer, f, all, nullptr, 0));
+        SDL_RenderPresent(renderer);
+        CHECK(red_at_flag());
         // Screens without a scene, or with one that can't be read, are left to the game.
         f.view = 0xee;
         CHECK(!scenes.draw(renderer, f, all, nullptr, 0));
@@ -4749,6 +4875,7 @@ int main(int argc, char** argv) {
     test_best_times();
     test_game_watcher();
     test_hd_scenes();
+    test_hd_screens();
     test_snes_watcher();
     test_leland_recompiled_blank();
     g_failures += nes_unit_tests();

@@ -1,7 +1,6 @@
 #include "present/hd_scene.h"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -12,6 +11,7 @@
 #include <system_error>
 
 #include "core/paths.h"
+#include "present/hd_picture.h"
 
 namespace offroad {
 
@@ -37,42 +37,20 @@ struct M3 {
 M3 operator*(const M3& p, const M3& q) { return {p * q.a, p * q.b, p * q.c}; }
 
 // The game's projection: a point of the track to a pixel of its 320x240 screen. Of the points
-// a pixel shows, the highest is the nearest.
+// a pixel shows, the highest is the nearest. Tracks sit higher or lower on the screen: bottom
+// is the line that shows the point 0, 0 at height 0.
 constexpr float kDepthY = 0.6640625f, kShear = kDepthY / 2, kUp = 0.75f, kLeft = -71.0f, kBottom = 241.0f;
-void project(V3 p, float& sx, float& sy) {
+void project(V3 p, float bottom, float& sx, float& sy) {
     sx = p.x + p.y * kShear + kLeft;
-    sy = kBottom - p.y * kDepthY - p.z * kUp;
+    sy = bottom - p.y * kDepthY - p.z * kUp;
 }
-V3 unproject(float sx, float sy, float h) {
-    const float y = (kBottom - sy - kUp * h) / kDepthY;
+V3 unproject(float sx, float sy, float bottom, float h) {
+    const float y = (bottom - sy - kUp * h) / kDepthY;
     return {sx - kLeft - y * kShear, y, h};
 }
 // The original's trucks are drawn this much lower than the height the physics gives.
 constexpr float kSettle = 1.2f;
 const V3 kToEye = unit({kUp * kShear / kDepthY, -kUp / kDepthY, 1.0f});
-
-struct Picture {
-    int w = 0, h = 0;
-    std::vector<std::uint32_t> px;  // ARGB
-    bool empty() const { return px.empty(); }
-};
-
-Picture load_picture(const std::filesystem::path& file) {
-    Picture p;
-    SDL_Surface* s = SDL_LoadPNG(path_to_utf8(file).c_str());
-    if (!s) return p;
-    SDL_Surface* c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ARGB8888);
-    SDL_DestroySurface(s);
-    if (!c) return p;
-    p.w = c->w;
-    p.h = c->h;
-    p.px.resize(std::size_t(p.w) * std::size_t(p.h));
-    for (int y = 0; y < p.h; ++y)
-        std::memcpy(&p.px[std::size_t(y) * std::size_t(p.w)], static_cast<const std::uint8_t*>(c->pixels) + std::size_t(y) * std::size_t(c->pitch),
-                    std::size_t(p.w) * 4);
-    SDL_DestroySurface(c);
-    return p;
-}
 
 float to_linear(std::uint32_t v) {
     const float f = float(v & 0xff) / 255.0f;
@@ -356,6 +334,7 @@ struct HdScenes::Scene {
     V3 dust{0.55f, 0.36f, 0.2f}, smoke{0.85f, 0.85f, 0.85f}, splash{0.6f, 0.75f, 0.9f}, flag{0.03f, 0.12f, 0.6f};
     V3 sun = unit({0.62f, 0.3f, 0.6f}), sun_light{4.3f, 3.65f, 2.85f}, sky{0.62f, 0.74f, 0.98f}, bounce{0.5f, 0.27f, 0.13f};
     float exposure = 0.62f, saturation = 1.12f, light = 0;
+    float bottom = kBottom;
 
     float height_at(float sx, float sy) const {
         const int x = std::clamp(int(sx * float(dw) / float(kW)), 0, dw - 1), y = std::clamp(int(sy * float(dh) / float(kH)), 0, dh - 1);
@@ -383,29 +362,9 @@ struct HdScenes::Scene {
     static std::shared_ptr<Scene> load(const std::filesystem::path& dir);
 };
 
-namespace {
-std::map<std::string, std::string> read_values(const std::filesystem::path& file) {
-    std::map<std::string, std::string> v;
-    std::ifstream in(file);
-    std::string line;
-    while (std::getline(in, line)) {
-        line = line.substr(0, line.find('#'));
-        const std::size_t eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        auto trim = [](std::string s) {
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
-            std::size_t i = 0;
-            while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
-            return s.substr(i);
-        };
-        v[trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
-    }
-    return v;
-}
-} // namespace
-
 std::shared_ptr<HdScenes::Scene> HdScenes::Scene::load(const std::filesystem::path& dir) {
-    const auto v = read_values(dir / "scene.txt");
+    std::map<std::string, std::string> v;
+    for (auto& [name, value] : read_settings(dir / "scene.txt")) v[name] = value;
     auto s = std::make_shared<Scene>();
     auto file = [&](const char* key) {
         const auto it = v.find(key);
@@ -436,31 +395,14 @@ std::shared_ptr<HdScenes::Scene> HdScenes::Scene::load(const std::filesystem::pa
     number("exposure", s->exposure);
     number("saturation", s->saturation);
     number("light", s->light);
+    number("bottom", s->bottom);
 
     Picture back = load_picture(file("background"));
     if (back.empty() || back.w < kW || back.h < kH) {
         SDL_Log("HD scene %s: no background picture", path_to_utf8(dir).c_str());
         return nullptr;
     }
-    s->back.push_back(std::move(back));
-    while (s->back.back().w >= kW * 4) {  // halves, so that a smaller window stays smooth
-        const Picture& a = s->back.back();
-        Picture b;
-        b.w = a.w / 2;
-        b.h = a.h / 2;
-        b.px.resize(std::size_t(b.w) * std::size_t(b.h));
-        for (int y = 0; y < b.h; ++y) {
-            const std::uint32_t* p = &a.px[std::size_t(y * 2) * std::size_t(a.w)];
-            const std::uint32_t* q = p + a.w;
-            for (int x = 0; x < b.w; ++x, p += 2, q += 2) {
-                std::uint32_t c = 0xff000000u;
-                for (int sh = 0; sh <= 16; sh += 8)
-                    c |= ((((p[0] >> sh) & 255) + ((p[1] >> sh) & 255) + ((q[0] >> sh) & 255) + ((q[1] >> sh) & 255) + 2) >> 2) << sh;
-                b.px[std::size_t(y) * std::size_t(b.w) + std::size_t(x)] = c;
-            }
-        }
-        s->back.push_back(std::move(b));
-    }
+    s->back = with_halves(std::move(back), kW * 2);
     const Picture depth = load_picture(file("depth"));
     if (depth.empty()) {  // nothing hides a truck, and the sun is out everywhere
         s->dw = s->dh = 1;
@@ -497,6 +439,7 @@ Kind kind_of(const FrameSprite& s) {
     if (bank == 0xd && s.id >= kTruckShadows && s.id < kTruckShadows + 32 * 16) return Kind::Hide;
     if (bank == 7 && s.id >= 0x4127 && s.id <= 0x4167) return Kind::Flag;
     if (bank == 7 && s.id >= 0x42a7 && s.id <= 0x4427) return Kind::Hide;  // the starter: he is in the scene
+    if (bank == 7 && s.id >= 0x4037 && s.id <= 0x4117) return Kind::Hide;  // strings of pennants: likewise
     if (s.id == 0x4007 && s.flags == 0x0a) return Kind::Money;
     if (s.id == 0x44f7 && s.flags == 0x0a) return Kind::Nitro;
     if (bank == 7 && s.id >= 0x4177 && s.id <= 0x41d7) return Kind::Dust;
@@ -518,7 +461,7 @@ Patch HdScenes::Scene::draw_mesh(const Placed& p, const ShadowMap& shadow, float
     std::vector<float> sx(n), sy(n);
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     for (std::size_t i = 0; i < n; ++i) {
-        project(p.points[i].p, sx[i], sy[i]);
+        project(p.points[i].p, bottom, sx[i], sy[i]);
         x0 = std::min(x0, sx[i]);
         x1 = std::max(x1, sx[i]);
         y0 = std::min(y0, sy[i]);
@@ -581,7 +524,7 @@ Patch HdScenes::Scene::draw_mesh(const Placed& p, const ShadowMap& shadow, float
                         if (m.team) own = t.own;
                     }
                     base = base * (p.team * (1 - own) + V3{own, own, own});
-                    const V3 world = unproject(gx, gy, s.z);
+                    const V3 world = unproject(gx, gy, bottom, s.z);
                     const float ndl = std::max(dot(nrm, sun), 0.0f);
                     const float lit = ndl > 0 ? p.sunlit * (1 - shadow.at_point(world + nrm * 0.12f, 0.3f)) : 0.0f;
                     const float up = nrm.z * 0.5f + 0.5f;
@@ -623,7 +566,7 @@ Patch HdScenes::Scene::draw_shadow(const ShadowMap& shadow, float ground, float 
     const float drop = std::max(shadow.at.z - ground, 0.0f) / sun.z;
     const V3 mid = shadow.at - sun * drop;
     float cx, cy;
-    project({mid.x, mid.y, ground}, cx, cy);
+    project({mid.x, mid.y, ground}, bottom, cx, cy);
     const float stretch = 1.0f / sun.z;
     out.step = k < 3 ? 1 : 2;
     const float g = k / float(out.step);
@@ -637,7 +580,7 @@ Patch HdScenes::Scene::draw_shadow(const ShadowMap& shadow, float ground, float 
     for (int y = 1; y + 1 < out.h; ++y)
         for (int x = 1; x + 1 < out.w; ++x) {
             const float sx = (float(x + out.x) + 0.5f) / g, sy = (float(y + out.y) + 0.5f) / g;
-            const V3 p = unproject(sx, sy, height_at(sx, sy));
+            const V3 p = unproject(sx, sy, bottom, height_at(sx, sy));
             float a = 0;
             const float lit = clamp01(sun_at(sx, sy) * 2.0f - 0.3f);
             if (lit > 0) {
@@ -688,6 +631,7 @@ void HdScenes::release_textures() {
 void HdScenes::clear() {
     release_textures();
     entries_.clear();  // waits for any still loading
+    screens_.clear();
     scene_.reset();
     scene_view_ = 0;
     lean_.clear();
@@ -701,15 +645,18 @@ int HdScenes::load(const std::filesystem::path& pack) {
         if (e.is_directory(ec)) dirs.push_back(e.path());
     std::sort(dirs.begin(), dirs.end());
     for (const auto& d : dirs) {
-        const auto v = read_values(d / "scene.txt");
-        const auto it = v.find("view");
-        if (it == v.end()) continue;
-        Entry e;
-        e.view = std::strtoull(it->second.c_str(), nullptr, 16);
-        e.dir = d;
-        entries_.push_back(std::move(e));
+        if (screens_.add(d)) continue;
+        for (const auto& [name, value] : read_settings(d / "scene.txt")) {
+            if (name != "view") continue;
+            Entry e;
+            e.view = std::strtoull(value.c_str(), nullptr, 16);
+            e.dir = d;
+            entries_.push_back(std::move(e));
+            break;
+        }
     }
-    return int(entries_.size());
+    screens_.preload();
+    return int(entries_.size() + screens_.size());
 }
 
 HdScenes::Scene* HdScenes::scene_for(std::uint64_t view) {
@@ -841,41 +788,50 @@ Mesh make_flag(V3 colour, float height, float lean, float t) {
     return m;
 }
 
-// Twice the size, keeping edges (Scale2x).
-void twice(const std::vector<std::uint32_t>& in, int w, int h, std::vector<std::uint32_t>& out) {
-    out.resize(in.size() * 4);
-    auto at = [&](int x, int y) { return in[std::size_t(std::clamp(y, 0, h - 1)) * std::size_t(w) + std::size_t(std::clamp(x, 0, w - 1))]; };
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const std::uint32_t e = at(x, y), b = at(x, y - 1), d = at(x - 1, y), f = at(x + 1, y), g = at(x, y + 1);
-            std::uint32_t* p = &out[std::size_t(y * 2) * std::size_t(w * 2) + std::size_t(x * 2)];
-            const bool edge = b != g && d != f;
-            p[0] = edge && d == b ? d : e;
-            p[1] = edge && b == f ? f : e;
-            p[w * 2] = edge && d == g ? d : e;
-            p[w * 2 + 1] = edge && g == f ? f : e;
-        }
-}
-
-SDL_Texture* make_texture(SDL_Renderer* r, int w, int h, SDL_TextureAccess access) {
-    SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, access, w, h);
-    if (!t) {
-        SDL_Log("HD scene: %s", SDL_GetError());
-        return nullptr;
-    }
-    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
-    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-    return t;
-}
-
 } // namespace
 
-bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const std::uint32_t* adjust, std::uint64_t adjust_key) {
-    if (entries_.empty() || dst.w < 8 || dst.h < 8) return false;
+// When the winner crosses the line the game starts its list of sprites afresh without wiping
+// those on the screen: the flags and pickups stay there as they were, in no list. Pixels that
+// were a sprite's and have not changed, though no sprite has them now, are still that sprite.
+void HdScenes::keep_left_sprites(const Frame& f) {
+    std::vector<FrameSprite> now = *f.sprites;
+    std::vector<std::uint8_t> owner(std::size_t(kW) * kH, 0);
+    if (f.sprite_at) std::copy(f.sprite_at, f.sprite_at + owner.size(), owner.begin());
+    if (sprites_view_ == f.view && !owner_.empty()) {
+        std::array<int, 256> open{}, same{}, becomes{};
+        auto stays = [&](std::size_t i) { return !owner[i] && f.pens[i] == pens_[i] && f.pens[i] >> 6; };
+        for (std::size_t i = 0; i < owner.size(); ++i)
+            if (const int o = owner_[i]; o && !owner[i]) {
+                ++open[std::size_t(o)];
+                same[std::size_t(o)] += stays(i);
+            }
+        for (std::size_t o = 1; o <= sprites_.size() && now.size() < 255; ++o) {
+            if (same[o] < 4 || same[o] * 5 < open[o] * 4) continue;
+            FrameSprite s = sprites_[o - 1];
+            const Kind kind = kind_of(s);
+            if (kind == Kind::Keep || kind == Kind::Truck) continue;
+            s.gone = kind != Kind::Flag && kind != Kind::Money && kind != Kind::Nitro;  // a puff just goes
+            now.push_back(s);
+            becomes[o] = int(now.size());
+        }
+        for (std::size_t i = 0; i < owner.size(); ++i)
+            if (const int o = owner_[i]; o && becomes[std::size_t(o)] && stays(i)) owner[i] = std::uint8_t(becomes[std::size_t(o)]);
+    }
+    sprites_ = std::move(now);
+    owner_ = std::move(owner);
+    pens_.assign(f.pens, f.pens + std::size_t(kW) * kH);
+    sprites_view_ = f.view;
+}
+
+bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, const std::uint32_t* adjust, std::uint64_t adjust_key) {
+    Frame f = shown;
+    if (empty() || dst.w < 8 || dst.h < 8) return false;
     if (r != renderer_) {
         release_textures();
+        screens_.release_textures();
         renderer_ = r;
     }
+    if (screens_.draw(r, {f.pens, f.palette, f.view, f.serial, adjust, adjust ? adjust_key : 0}, dst)) return true;
     Scene* scene = scene_for(f.view);
     if (!scene) return false;
     if (!adjust) adjust_key = 0;
@@ -912,6 +868,9 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const
     const float k = dst.w / float(kW);
     if (drawn_serial_ != f.serial || drawn_key_ != adjust_key || drawn_w_ != out_w || drawn_h_ != out_h) {
         const bool moved = drawn_serial_ != f.serial;
+        if (moved || sprites_view_ != f.view) keep_left_sprites(f);
+        f.sprites = &sprites_;
+        f.sprite_at = owner_.data();
         drawn_serial_ = f.serial;
         drawn_key_ = adjust_key;
         drawn_w_ = out_w;
@@ -972,7 +931,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const
                         p.points[i] = c;
                     }
                     float sx, sy;
-                    project({at.x, at.y, ground}, sx, sy);
+                    project({at.x, at.y, ground}, scene->bottom, sx, sy);
                     p.sunlit = (scene->sun_at(sx, sy) + scene->sun_at(sx - 4, sy) + scene->sun_at(sx + 4, sy) + scene->sun_at(sx, sy - 3) + scene->sun_at(sx, sy + 3)) / 5;
                     ShadowMap shadow;
                     shadow.build(p, scene->sun);
@@ -991,7 +950,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const
                     Placed p;
                     p.mesh = &m;
                     const float sx = float(sp.x) + 0.5f, sy = float(sp.y);
-                    p.at = unproject(sx, sy, scene->height_at(sx, sy));
+                    p.at = unproject(sx, sy, scene->bottom, scene->height_at(sx, sy));
                     p.points = m.points;
                     for (Point& c : p.points) c.p = c.p + p.at;
                     ShadowMap shadow;
@@ -1007,7 +966,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const
                     Placed p;
                     p.mesh = &m;
                     const float sx = float(sp.left) + float(sp.width) / 2, sy = float(sp.top + sp.height) - 1.5f;
-                    p.at = unproject(sx, sy, scene->height_at(sx, sy));
+                    p.at = unproject(sx, sy, scene->bottom, scene->height_at(sx, sy));
                     p.sunlit = scene->sun_at(sx, sy);
                     p.points = m.points;
                     const M3 turn = about(2, seconds * 2.2f);
@@ -1083,7 +1042,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const
         // What stays as the game draws it, over a soft dark edge to read it by.
         std::vector<std::uint32_t> ink(std::size_t(kW) * kH, 0);
         const std::vector<std::uint8_t> specks = find_specks(f, replaced);
-        int x0 = kW, y0 = kH, x1 = -1, y1 = -1;
+        has_text_ = false;
         for (int i = 0; i < kW * kH; ++i) {
             const std::uint16_t pen = f.pens[i];
             if (!(pen >> 6)) continue;
@@ -1091,34 +1050,14 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const
             if (owner && replaced[std::size_t(owner - 1)]) continue;
             if (specks[std::size_t(i)]) continue;
             ink[std::size_t(i)] = tune(0xff000000u | f.palette[pen & 0x3ff]);
-            x0 = std::min(x0, i % kW);
-            x1 = std::max(x1, i % kW);
-            y0 = std::min(y0, i / kW);
-            y1 = std::max(y1, i / kW);
+            has_text_ = true;
         }
-        has_text_ = x1 >= 0;
         if (has_text_ && (ink != ink_ || !text_)) {
-            x0 = std::max(x0 - 2, 0);
-            y0 = std::max(y0 - 2, 0);
-            x1 = std::min(x1 + 2, kW - 1);
-            y1 = std::min(y1 + 2, kH - 1);
-            const int w = x1 - x0 + 1, h = y1 - y0 + 1;
-            std::vector<std::uint32_t> shaded(std::size_t(w) * std::size_t(h)), big, bigger;
-            for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x) {
-                    const int at = (y + y0) * kW + x + x0;
-                    std::uint32_t c = ink[std::size_t(at)];
-                    for (int dy = -1; dy <= 1 && !c; ++dy)
-                        for (int dx = -1; dx <= 1 && !c; ++dx)
-                            if (x + x0 + dx >= 0 && x + x0 + dx < kW && y + y0 + dy >= 0 && y + y0 + dy < kH && ink[std::size_t(at + dy * kW + dx)]) c = 0x90000000u;
-                    shaded[std::size_t(y) * std::size_t(w) + std::size_t(x)] = c;
-                }
-            twice(shaded, w, h, big);
-            twice(big, w * 2, h * 2, bigger);
+            std::vector<std::uint32_t> big;
+            text_at_ = enlarge_text(ink, big);
             if (!text_) text_ = make_texture(r, kW * 4, kH * 4, SDL_TEXTUREACCESS_STREAMING);
-            const SDL_Rect at{0, 0, w * 4, h * 4};
-            if (text_) SDL_UpdateTexture(text_, &at, bigger.data(), w * 4 * 4);
-            text_at_ = {x0, y0, w, h};
+            const SDL_Rect at{0, 0, text_at_.w * 4, text_at_.h * 4};
+            if (text_) SDL_UpdateTexture(text_, &at, big.data(), at.w * 4);
             ink_ = std::move(ink);
         }
     }
