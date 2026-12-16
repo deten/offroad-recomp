@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)  # FetchContent_Declare(EXCLUDE_FROM_ALL)
 
 project(OffroadRecomp
-    VERSION 0.10.0
+    VERSION 0.10.1
     DESCRIPTION "Unofficial native runtime for the Super Off-Road arcade romset (bring your own files)"
     LANGUAGES C CXX)
 
@@ -106,6 +106,7 @@ add_library(offroad_core STATIC
     src/recomp/m6502_map.cpp
     src/recomp/m6502_translate.cpp
     src/recomp/m6502_runtime.cpp
+    src/present/hd_board.cpp
     src/present/hd_pack.cpp
     src/present/hd_picture.cpp
     src/present/hd_scene.cpp

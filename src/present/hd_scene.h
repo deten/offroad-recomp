@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "machine/machine.h"
+#include "present/hd_board.h"
 #include "present/hd_screen.h"
 
 namespace offroad {
@@ -20,8 +21,9 @@ namespace offroad {
 // The game is untouched: it still draws its original frame, and the presenter swaps that for
 // a scene when a pack has one for the view on screen. Trucks are drawn from the position and
 // angles the game's own physics holds, so they turn, pitch and roll freely where the
-// original picks from a set of pictures. Text and everything else the game draws in front
-// stays as the game draws it.
+// original picks from a set of pictures. The lap board and the track's name are drawn anew,
+// too (hd_board.h). Other text and everything else the game draws in front stays as the game
+// draws it.
 //
 // A pack keeps its scenes in folders under `scenes`, each with a scene.txt of "name = value"
 // lines ('#' starts a comment); file names are relative to the scene's folder:
@@ -69,6 +71,7 @@ public:
         int age = 0, period = 1;
         std::uint64_t view = 0;     // view_hash()
         std::uint64_t serial = 0;   // changes with every frame
+        const RaceBoard* board = nullptr;  // null: the lap board stays the game's own
     };
     // Draws the frame into dst. False when there is no scene for it (yet): nothing is drawn.
     // adjust: the colour settings as a table of 262,144 colours (6 bits a channel), or null;
@@ -91,6 +94,7 @@ private:
     Scene* scene_for(std::uint64_t view);
     void keep_left_sprites(const Frame& f);
     void release_textures();
+    template <typename Tune> void make_board(SDL_Renderer* r, const RaceBoard& b, float k, std::uint64_t key, const Tune& tune);
 
     HdScreens screens_;  // the folders that hold a screen: see hd_screen.h
     std::vector<Entry> entries_;
@@ -107,8 +111,18 @@ private:
     bool has_text_ = false;
     SDL_Rect text_at_{};               // where it goes, in the game's pixels
     std::vector<std::uint32_t> ink_;   // what it was made from
+    // The lap board and the track's name: which are on the screen, and their pictures, made
+    // for one size and one set of colours.
+    BoardFinder found_;
+    SDL_Texture* board_tex_ = nullptr;
+    SDL_Texture* name_tex_ = nullptr;
+    Picture board_blank_;
+    RaceBoard board_says_;
+    int name_of_ = -1;
+    float board_k_ = 0;
+    std::uint64_t board_key_ = 0;
     std::vector<Layer> layers_;
-    std::size_t layers_used_ = 0;
+    std::size_t layers_used_ = 0, shadows_ = 0;  // the shadows come first
     std::uint64_t drawn_serial_ = 0, drawn_key_ = 0;
     int drawn_w_ = 0, drawn_h_ = 0;
     std::array<Spin, 8> spin_;

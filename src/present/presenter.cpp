@@ -81,6 +81,7 @@ void Presenter::submit(const FrameBuffer& fb) {
         s.sprite_at = fb.sprite_at;
         s.sprite_age = fb.sprite_age;
         s.sprite_period = fb.sprite_period;
+        s.board = fb.board;
     }
     s.serial = ++serial_;
 }
@@ -169,6 +170,7 @@ bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL
     f.sprite_at = slot.sprite_at.data();
     f.age = slot.sprite_age;
     f.period = slot.sprite_period;
+    f.board = &slot.board;
     f.view = view_hash(*slot.tiles, slot.spans);
     f.serial = slot.serial;
     return hd_scenes_->draw(r_, f, dst, neutral ? nullptr : hd_lut_.data(), settings_key(s) | 1);

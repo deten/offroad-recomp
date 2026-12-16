@@ -87,6 +87,13 @@ struct FrameSprite {
     TruckPose pose, next;
 };
 
+// What the lap board of an arcade race says, for HD scenes to draw it themselves.
+struct RaceBoard {
+    std::uint8_t laps[4] = {}, nitro[4] = {};  // red, yellow, blue, grey; laps completed
+    std::uint8_t clock[3] = {};                // tenths, seconds, tens of seconds; 10: a blank
+    bool operator==(const RaceBoard&) const = default;
+};
+
 // The machine's output for one frame, exactly as the hardware composes it. The arcade
 // board: 10-bit pens (background d0-d5, VRAM foreground d6-d9) into a 1024-entry palette,
 // 320x240. A machine that makes colours directly (the SNES, 256x224) fills `xrgb` instead,
@@ -118,6 +125,7 @@ struct FrameBuffer {
     std::vector<std::uint8_t> sprite_at;
     int sprite_age = 0, sprite_period = 1;
     bool has_sprites = false;
+    RaceBoard board;  // with them
 };
 
 // Palette RAM byte -> colour. MAME: palette_device::BGR_233 (R = bits 0-2, G = 3-5, B = 6-7).

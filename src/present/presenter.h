@@ -65,6 +65,7 @@ private:
         std::vector<FrameSprite> sprites;
         std::vector<std::uint8_t> sprite_at;
         int sprite_age = 0, sprite_period = 1;
+        RaceBoard board;
         bool has_sprites = false;
         SDL_Texture* hd = nullptr;  // w*N x h*N, made when an HD pack draws this frame
         int hd_w = 0, hd_h = 0;

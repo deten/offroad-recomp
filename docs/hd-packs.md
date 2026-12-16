@@ -67,7 +67,7 @@ The SNES version draws a line at a time, each pixel from one of several layers w
 
 ## Scenes: whole tracks and screens
 
-A scene replaces a whole screen of the arcade version. The game still runs and draws its own frame; the Enhanced view shows the scene in its place, and the Original View button flips between the two at any moment. The scores, the lap board and the rest of the text stay the game's own, drawn on top.
+A scene replaces a whole screen of the arcade version. The game still runs and draws its own frame; the Enhanced view shows the scene in its place, and the Original View button flips between the two at any moment. On the tracks the port draws the lap board and the track's name itself, at the screen's resolution and with what the game's own board says; a pack has nothing to supply for them. The scores and the rest of the text stay the game's own, drawn on top.
 
 Each scene is a folder under `scenes` in the pack, with a `scene.txt` of `name = value` lines (`#` starts a comment) and the files it names:
 

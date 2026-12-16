@@ -2,6 +2,10 @@
 
 Notable changes, newest first.
 
+## [0.10.1] - 2026-12-16
+
+- HD tracks: the lap board and the eight track names are redrawn to match. They look the same and sit where they did, but are drawn at your screen's own resolution instead of being enlarged from the 1989 pixels, and trucks driving over the board no longer rub holes in it. No new download is needed
+
 ## [0.10.0] - 2026-12-16
 
 - The arcade version in HD, from its own menu: all eight tracks and the trucks. The title, the Speed Shop, the winners and the scores stay as they were in 1989. It is offered the first time you press Play, and is under Options, HD Art, from then on

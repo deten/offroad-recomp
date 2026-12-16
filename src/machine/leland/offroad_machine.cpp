@@ -648,6 +648,14 @@ void OffroadMachine::build_sprites() {
     fb_.sprite_at.assign(std::size_t(FrameBuffer::kWidth) * FrameBuffer::kHeight, 0);
     fb_.has_sprites = sprite_list_.shown != nullptr;
     if (!fb_.has_sprites) return;
+    for (int t = 0; t < ram::kTrucks; ++t) {
+        fb_.board.laps[t] = master_ram_[std::size_t(ram::truck(t) + ram::kLaps)];
+        fb_.board.nitro[t] = master_ram_[std::size_t(ram::truck(t) + ram::kNitro)];
+    }
+    for (int i = 0; i < 3; ++i) {
+        const std::uint8_t c = master_ram_[std::size_t(ram::kBoardClock + i)];
+        fb_.board.clock[i] = c >= '0' && c <= '9' ? std::uint8_t(c - '0') : std::uint8_t(10);
+    }
     // The slave can still be painting as a new picture's first frame goes out, so that some of
     // the one before shows: its sprites come first, under the new ones.
     if (sprite_list_.age == 0 && sprite_list_.before) {

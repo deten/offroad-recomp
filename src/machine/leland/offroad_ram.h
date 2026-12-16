@@ -35,6 +35,9 @@ constexpr int kWallContact = 0xaf;  // frames in contact with a wall (0 when cle
 constexpr int kLapsPerRace = 4;
 // The game plays its landing thud when a truck comes down faster than this.
 constexpr int kHardLanding = -64;
+// The lap board's clock, as the characters it shows: tenths, seconds and tens of seconds, '!'
+// for a place left empty. It counts on its own, apart from the race clock.
+constexpr int kBoardClock = 0x7e5;
 // Time Trial (rev 4).
 constexpr int kLayout = 0x045;       // the track: layout 0-7, plus 8 for the reverse direction
 constexpr int kWinnerTime = 0x684;   // 16-bit: the winner's time in race clock ticks, written at the finish

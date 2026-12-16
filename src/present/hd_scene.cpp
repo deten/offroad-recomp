@@ -429,7 +429,7 @@ std::shared_ptr<HdScenes::Scene> HdScenes::Scene::load(const std::filesystem::pa
 
 namespace {
 
-enum class Kind { Keep, Hide, Truck, Flag, Money, Nitro, Dust, Smoke, Splash };
+enum class Kind { Keep, Hide, Truck, Flag, Money, Nitro, Dust, Smoke, Splash, Board, Name };
 
 // What a sprite of the game is, from which picture it uses (rev 4's numbers): the low 4 bits
 // are the ROM bank, and pictures are grouped by bank.
@@ -445,6 +445,8 @@ Kind kind_of(const FrameSprite& s) {
     if (bank == 7 && s.id >= 0x4177 && s.id <= 0x41d7) return Kind::Dust;
     if (bank == 7 && s.id >= 0x41e7 && s.id <= 0x4287) return Kind::Smoke;
     if (bank == 6 && s.id >= 0x41d6 && s.id <= 0x43f6) return Kind::Splash;
+    if (s.id == 0x44d7 || s.id == 0x44e7) return Kind::Board;  // the lap board, painted afresh now and then
+    if (bank == 4 && s.id >= 0x40a4 && s.id <= 0x4174) return Kind::Name;  // the track's name with it
     if ((s.flags & 0x0f) == 0x0a) return Kind::Hide;  // pieces of the scenery drawn over trucks
     return Kind::Keep;
 }
@@ -615,7 +617,7 @@ HdScenes::HdScenes() = default;
 HdScenes::~HdScenes() { clear(); }
 
 void HdScenes::release_textures() {
-    for (SDL_Texture** t : {&back_, &puff_, &text_}) {
+    for (SDL_Texture** t : {&back_, &puff_, &text_, &board_tex_, &name_tex_}) {
         if (*t) SDL_DestroyTexture(*t);
         *t = nullptr;
     }
@@ -809,7 +811,7 @@ void HdScenes::keep_left_sprites(const Frame& f) {
             if (same[o] < 4 || same[o] * 5 < open[o] * 4) continue;
             FrameSprite s = sprites_[o - 1];
             const Kind kind = kind_of(s);
-            if (kind == Kind::Keep || kind == Kind::Truck) continue;
+            if (kind == Kind::Keep || kind == Kind::Truck || kind == Kind::Board || kind == Kind::Name) continue;
             s.gone = kind != Kind::Flag && kind != Kind::Money && kind != Kind::Nitro;  // a puff just goes
             now.push_back(s);
             becomes[o] = int(now.size());
@@ -821,6 +823,40 @@ void HdScenes::keep_left_sprites(const Frame& f) {
     owner_ = std::move(owner);
     pens_.assign(f.pens, f.pens + std::size_t(kW) * kH);
     sprites_view_ = f.view;
+}
+
+// The lap board and the name as they are to be seen now: the board again when it says something
+// else, both when the size or the colours change.
+template <typename Tune>
+void HdScenes::make_board(SDL_Renderer* r, const RaceBoard& b, float k, std::uint64_t key, const Tune& tune) {
+    if (board_k_ != k || board_key_ != key) {
+        for (SDL_Texture** t : {&board_tex_, &name_tex_}) {
+            if (*t) SDL_DestroyTexture(*t);
+            *t = nullptr;
+        }
+        if (board_k_ != k) board_blank_ = {};
+        board_k_ = k;
+        board_key_ = key;
+    }
+    auto show = [&](SDL_Texture*& t, Picture& p) {
+        for (std::uint32_t& c : p.px) c = tune(c);
+        if (!t) t = make_texture(r, p.w, p.h, SDL_TEXTUREACCESS_STATIC);
+        if (t) SDL_UpdateTexture(t, nullptr, p.px.data(), p.w * 4);
+    };
+    if (found_.board() >= 0 && (!board_tex_ || !(b == board_says_))) {
+        if (board_blank_.empty()) board_blank_ = draw_board(k);
+        Picture p = board_blank_;
+        draw_board_numbers(p, k, b);
+        show(board_tex_, p);
+        board_says_ = b;
+    }
+    if (found_.name() >= 0 && (!name_tex_ || name_of_ != found_.name())) {
+        if (name_tex_) SDL_DestroyTexture(name_tex_);
+        name_tex_ = nullptr;
+        name_of_ = found_.name();
+        Picture p = draw_track_name(name_of_, k);
+        show(name_tex_, p);
+    }
 }
 
 bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, const std::uint32_t* adjust, std::uint64_t adjust_key) {
@@ -889,7 +925,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
             const Kind kind = kind_of(s);
             const bool missing = (kind == Kind::Truck && scene->truck.corners.empty()) || (kind == Kind::Money && scene->money.corners.empty()) ||
                                  (kind == Kind::Nitro && scene->nitro.corners.empty());
-            replaced.push_back(kind != Kind::Keep && !missing);
+            replaced.push_back(kind != Kind::Keep && kind != Kind::Board && kind != Kind::Name && !missing);
             if (!replaced.back() || kind == Kind::Hide || s.gone) continue;
             order.push_back(&s);
             if (kind == Kind::Truck) {
@@ -1019,6 +1055,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
         for (auto& s : solids) done[s.first] = s.second.get();
         for (const FrameSprite* s : order)
             if (const auto it = done.find(s); it != done.end()) add_patch(it->second.shadow);
+        shadows_ = layers_used_;
         for (const FrameSprite* s : order) {
             if (const auto it = done.find(s); it != done.end()) {
                 add_patch(it->second.body);
@@ -1039,7 +1076,31 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
             l.alpha = kind == Kind::Dust ? 0.62f : 0.8f;
         }
 
+        if (f.board) {
+            found_.update(f.pens);
+            make_board(r, *f.board, k, adjust_key, tune);
+        } else {
+            found_.reset();
+        }
+
         // What stays as the game draws it, over a soft dark edge to read it by.
+        const int board = board_tex_ ? found_.board() : -1, name = name_tex_ ? found_.name() : -1;
+        auto redrawn = [&](int i, int colour, int owner) {
+            if (owner) {
+                const Kind kind = kind_of((*f.sprites)[std::size_t(owner - 1)]);
+                return (kind == Kind::Board && board >= 0) || (kind == Kind::Name && name >= 0);
+            }
+            const int x = i % kW, y = i / kW;
+            if (board >= 0) {
+                const BoardPlace& p = kBoardPlace[board];
+                if (x >= p.x && x < p.x + kBoardW && y >= p.y && y < p.y + kBoardH) return true;
+            }
+            if (name >= 0 && (colour == 1 || colour == 9)) {
+                const BoardPlace& p = kBoardPlace[name];
+                if (x >= p.name_x && x < p.name_x + p.name_w && y >= p.name_y && y < p.name_y + p.name_h) return true;
+            }
+            return false;
+        };
         std::vector<std::uint32_t> ink(std::size_t(kW) * kH, 0);
         const std::vector<std::uint8_t> specks = find_specks(f, replaced);
         has_text_ = false;
@@ -1048,7 +1109,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
             if (!(pen >> 6)) continue;
             const int owner = f.sprite_at ? f.sprite_at[i] : 0;
             if (owner && replaced[std::size_t(owner - 1)]) continue;
-            if (specks[std::size_t(i)]) continue;
+            if (specks[std::size_t(i)] || redrawn(i, pen >> 6, owner)) continue;
             ink[std::size_t(i)] = tune(0xff000000u | f.palette[pen & 0x3ff]);
             has_text_ = true;
         }
@@ -1069,8 +1130,22 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
     if (clipped) SDL_GetRenderClipRect(r, &old);
     const SDL_Rect clip{int(dst.x), int(dst.y), out_w, out_h};
     SDL_SetRenderClipRect(r, &clip);
+    // The lap board and the name: trucks drive over them, and no shadow falls on them, as they
+    // would take the shape of the ground behind. Put down pixel on pixel.
+    auto lay = [&](SDL_Texture* t, int x, int y) {
+        float w = 0, h = 0;
+        SDL_GetTextureSize(t, &w, &h);
+        SDL_SetTextureColorModFloat(t, fade_, fade_, fade_);
+        const SDL_FRect at{std::round(dst.x + float(x - kBoardEdge) * k), std::round(dst.y + float(y - kBoardEdge) * k), w, h};
+        SDL_RenderTexture(r, t, nullptr, &at);
+    };
     const auto& show = display_table();
-    for (std::size_t i = 0; i < layers_used_; ++i) {
+    for (std::size_t i = 0; i <= layers_used_; ++i) {
+        if (i == shadows_) {
+            if (board_tex_ && found_.board() >= 0) lay(board_tex_, kBoardPlace[found_.board()].x, kBoardPlace[found_.board()].y);
+            if (name_tex_ && found_.name() >= 0) lay(name_tex_, kBoardPlace[found_.name()].name_x, kBoardPlace[found_.name()].name_y);
+        }
+        if (i == layers_used_) break;
         Layer& l = layers_[i];
         const SDL_FRect at{dst.x + l.dst.x, dst.y + l.dst.y, l.dst.w, l.dst.h};
         if (l.puff) {

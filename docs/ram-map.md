@@ -14,6 +14,8 @@ The headless runner does the recording: `OFFROAD_INPUTS` scripts the controls, `
 | E045 | **The track**: bits 0–2 the layout, bit 3 set for the reverse direction | The background's tile bank and scroll are looked up from it as the race loads (4F8E–500F); six demo races gave Fandango 4, Huevos Grande 6 and 14, Sidewinder 2 and 10, Big Dukes 1 |
 | E513–E514 | Races started since power-on, demo races included | Steps by one at each race (36FE) |
 | E515–E516 | **The race clock**, in ticks of two frames (33 a second, as the game counts them): 0 at the green light, stopped when the race ends | 2,946 when the race ended; the results screen showed the winner's 89.21 s, 2,944 ticks |
+| E517–E518 | The race clock when the race started: the demo races don't set the clock back, and the code at 4E63 takes this off it | 2,945 in a demo race whose board showed 10.4 with the clock at 3,290 |
+| E7E5–E7E7 | The lap board's clock, as the characters it shows: tenths, seconds, tens of seconds, "!" for a place left empty. It counts on its own (4CDA) and goes on from 99.9 to 00.0. Now and then the game paints the board and the track's name again, as sprites (44E7 and 44D7, and 40A4 to 4174) | Read beside the board through whole races |
 | E684–E685 | The winner's time in clock ticks, written as the winner crosses the line (also into each truck's +94) | 2,944 = 89.21 s × 33, the time on the results screen |
 | E6E3–E6E4 | The next entry of the race order (below) | 54CA at the start of a game, one more after each race |
 

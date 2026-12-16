@@ -52,7 +52,7 @@
 <li><a href="#games"><img src="screens/snes.png" alt="A race on the SNES version" width="320" height="240"><b>SNES</b><span class="gr">USA · Europe · Japan</span><span class="gs">Up to 2 players</span></a></li>
 <li><a href="#games"><img src="screens/nes.png" alt="A race on the NES version" width="320" height="240"><b>NES</b><span class="gr">USA · Europe</span><span class="gs">Up to 4 players</span></a></li>
 </ul>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.10.0">Download v0.10.0</a><a class="btn alt" href="#games">Will my copy work?</a></p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.10.1">Download v0.10.1</a><a class="btn alt" href="#games">Will my copy work?</a></p>
 <p class="what">Offroad Recomp rebuilds the game from your own copy, on your own computer. Load more than one version and switch between them from the main menu: each keeps its own saves, and they share your settings.</p>
 <h3>1989 to HD, on one button</h3>
 <figure class="big"><a class="shot" href="screens/hd.png" data-title="1989 to HD, on one button" data-caption="Wipeout on the arcade version: the left half is the 1989 picture, the right half the same track in HD"><img src="screens/hd.png" alt="Wipeout on the arcade version: the left half is the 1989 picture, the right half the same track in HD" width="1200" height="900"></a></figure>
@@ -73,7 +73,7 @@
 </ul>
 <h3>The game</h3>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
-<p class="headline">Status: <strong>Phase 12 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.10.0">v0.10.0</a></p>
+<p class="headline">Status: <strong>Phase 12 in progress</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.10.1">v0.10.1</a></p>
 <p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of any one of these versions.</p>
 </section>
 <section id="games" class="sec" aria-labelledby="h-games">
@@ -184,7 +184,7 @@
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.10.0">v0.10.0</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and start it, then drop your game, or a whole folder of them, onto the window. Or run <code>offroad-recomp --game path/to/your-game</code>. It works out which version it is from what is inside, not from its name.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.10.1">v0.10.1</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and start it, then drop your game, or a whole folder of them, onto the window. Or run <code>offroad-recomp --game path/to/your-game</code>. It works out which version it is from what is inside, not from its name.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
@@ -235,6 +235,7 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">0.10.1</span><span>HD tracks: the lap board and the eight track names are redrawn to match. They look the same and sit where they did, but are drawn at your screen&#x27;s own resolution instead of being enlarged from the 1989 pixels, and trucks driving over the board no longer rub holes in it. No new download is needed</span></li>
 <li><span class="ver">0.10.0</span><span>The arcade version in HD, from its own menu: all eight tracks and the trucks. The title, the Speed Shop, the winners and the scores stay as they were in 1989. It is offered the first time you press Play, and is under Options, HD Art, from then on</span></li>
 <li><span class="ver">0.10.0</span><span>The HD art is a separate download of about 210 MB from this project&#x27;s GitHub releases. It comes while you play, carries on where it was after a stop or a lost connection, is checked part by part and switches on by itself. Original View still flips back to 1989</span></li>
 <li><span class="ver">0.10.0</span><span>It stays through updates of the port. When a newer version has newer art, only the parts that changed download. Remove deletes it</span></li>
@@ -242,7 +243,6 @@
 <li><span class="ver">0.9.0</span><span>The menus and hints show the keys and buttons themselves instead of their names: key caps with what is printed on your keyboard, and each controller&#x27;s own buttons, for Xbox 360, Xbox One and Series, PlayStation 3, 4 and 5, Switch, GameCube and the Steam Deck and Steam Controller. They follow whatever you used last, and a connected controller&#x27;s show from the start. Everywhere a control is named: the main menu, the pause menu, How to Play, the pages for changing keys and buttons, and the bar of hints in the game</span></li>
 <li><span class="ver">0.9.0</span><span>HD packs can now redraw whole tracks and screens of the arcade version, not only tiles: a track as one picture of any size, with 3D trucks driven by the game&#x27;s own positions and angles, dust, splashes and pickups, and the title, Speed Shop, winners and scores screens. The Original View button flips to the 1989 picture and back in the middle of a race. The trucks need the revision 4 romset. No such pack comes with the port yet; <a href="https://github.com/deten/offroad-recomp/blob/main/docs/hd-packs.md">docs/hd-packs.md</a> has the format for making one, and the launcher has a button that opens the packs folder</span></li>
 <li><span class="ver">0.9.0</span><span>Bring any one version. The arcade romset isn&#x27;t needed any more: an SNES or NES cartridge dump on its own is enough to play, in the app and with <code>--game</code>. Add others when you like</span></li>
-<li><span class="ver">0.9.0</span><span>European and Japanese cartridges: the SNES version&#x27;s Europe and Japan releases and the NES version&#x27;s Europe release are recognised by name. European ones run at 50 frames a second, as on a European console, with the sound at its own rate</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

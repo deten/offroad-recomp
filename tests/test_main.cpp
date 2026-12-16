@@ -64,6 +64,7 @@
 #include "core/mods.h"
 #include "net/netplay.h"
 #include "present/hd_pack.h"
+#include "present/hd_board.h"
 #include "present/hd_scene.h"
 #include "present/image_ops.h"
 #include "input/step_repeat.h"
@@ -2825,6 +2826,8 @@ static bool sprite_list_check(const Romset& r) {
     std::vector<float> discard;
     std::vector<std::uint8_t> state, now;
     std::vector<FrameSprite> saved;
+    int boards = 0, board_wrong = 0, nameless = 0;  // what the lap board says, against the race clock and the trucks' records
+    BoardFinder find;
     int listed = 0, trucks = 0, steep = 0, unmatched = 0;  // unmatched: frames with more or fewer trucks than shadows
     double worst = 0;
     for (int f = 0; f < 3000; ++f) {
@@ -2860,6 +2863,15 @@ static bool sprite_list_check(const Romset& r) {
         }
         if (!fb.has_sprites) continue;
         ++listed;
+        find.update(fb.pens.data());
+        if (find.board() >= 0 && fb.board.clock[0] <= 9) {
+            ++boards;
+            const std::uint8_t* ram = m.master_ram();
+            const int ticks = ram[0x515] | ram[0x516] << 8;
+            const int shown = fb.board.clock[0] + (fb.board.clock[1] <= 9 ? fb.board.clock[1] * 10 : 0) + (fb.board.clock[2] <= 9 ? fb.board.clock[2] * 100 : 0);
+            board_wrong += std::abs(shown - ticks * 10 / 33) > 2 || (find.name() >= 0 && find.name() != find.board()) || fb.board.laps[0] > 4;
+            nameless += find.name() < 0;  // the game paints it two frames after the board
+        }
         int bodies = 0, shadows = 0;
         for (const FrameSprite& s : fb.sprites) {
             if (s.gone) continue;
@@ -2876,7 +2888,8 @@ static bool sprite_list_check(const Romset& r) {
             worst = std::max(worst, std::hypot(x - s.x, y - s.y));
         }
     }
-    const bool ok = listed > 500 && trucks > 1000 && worst < 3.0 && unmatched == 0;
+    const bool ok = listed > 500 && trucks > 1000 && worst < 3.0 && unmatched == 0 && boards > 300 && board_wrong == 0 && nameless <= 4;
+    std::printf("Lap board check: %d frames, %d of them wrong\n", boards, board_wrong);
     std::printf("Sprite list check: %d frames, %d trucks (%d at their steepest), at most %.2f pixels from their pose, %d frames where one is missing: %s\n",
                 listed, trucks, steep, worst, unmatched, ok ? "OK" : "FAILED");
     return ok;
@@ -2972,6 +2985,58 @@ static void test_hd_screens() {
     }
     SDL_DestroySurface(screen);
     fs::remove_all(dir, ec);
+}
+
+// The HD lap board: found by its panel's lines whatever rubs holes in it, and drawn at any size
+// with what the game's own says.
+static void test_hd_board() {
+    std::vector<std::uint16_t> pens(320 * 240, 5);
+    auto paint = [&](int t, int part, int of) {  // the panel and the name, so much of them
+        const BoardPlace& p = kBoardPlace[t];
+        for (int y = 0; y < kBoardH; ++y)
+            for (int x = 0; x < kBoardW; ++x) pens[std::size_t((p.y + y) * 320 + p.x + x)] = x * of < kBoardW * part ? 4 << 6 : 5;
+        for (int y = 0; y < p.name_h; ++y)
+            for (int x = 0; x < p.name_w; ++x) pens[std::size_t((p.name_y + y) * 320 + p.name_x + x)] = x * of < p.name_w * part ? 9 << 6 : 5;
+    };
+    for (int t = 0; t < kBoards; ++t) {
+        std::fill(pens.begin(), pens.end(), std::uint16_t(5));
+        BoardFinder find;
+        auto see = [&](int part, int of) {
+            paint(t, part, of);
+            find.update(pens.data());
+            return find.board();
+        };
+        CHECK(see(0, 1) == -1 && find.name() == -1);
+        CHECK(see(1, 4) == -1);
+        CHECK(see(1, 1) == t && find.name() == t);
+        CHECK(see(1, 3) == t);  // most of it rubbed out: still there
+        CHECK(see(0, 1) == -1 && find.name() == -1);
+    }
+
+    for (const float k : {0.5f, 1.0f, 3.37f, 6.0f}) {
+        const Picture blank = draw_board(k);
+        CHECK(blank.w >= int(kBoardW * k) && blank.h >= int(kBoardH * k) && blank.px.size() == std::size_t(blank.w) * std::size_t(blank.h));
+        for (int t = 0; t < kBoards; ++t) CHECK(!draw_track_name(t, k).empty());
+    }
+    const float k = 6;
+    const Picture blank = draw_board(k);
+    RaceBoard says;
+    says.clock[1] = says.clock[2] = 10;
+    Picture a = blank, b = blank;
+    draw_board_numbers(a, k, says);
+    says.nitro[2] = 7;
+    draw_board_numbers(b, k, says);
+    int in = 0, out = 0;
+    for (int y = 0; y < a.h; ++y)
+        for (int x = 0; x < a.w; ++x) {
+            const std::size_t i = std::size_t(y * a.w + x);
+            if (a.px[i] == b.px[i]) continue;
+            const float bx = (float(x) + .5f) / k - kBoardEdge, by = (float(y) + .5f) / k - kBoardEdge;
+            (bx >= 45 && bx < 56 && by >= 21 && by < 28 ? in : out) += 1;
+        }
+    CHECK(in > 100 && out == 0);  // only the blue truck's nitros
+    auto at = [&](float x, float y) { return blank.px[std::size_t(int((y + kBoardEdge) * k) * blank.w + int((x + kBoardEdge) * k))]; };
+    CHECK(at(22.5f, 12.0f) >> 16 == 0xffff && at(36, 5) == 0xff000000u && (at(-2, -2) >> 24) < 64);
 }
 
 // A scene made here: a green screen, a box for a truck, and no pickups.
@@ -3092,6 +3157,39 @@ static void test_hd_scenes() {
         CHECK(scenes.draw(renderer, f, all, nullptr, 0));
         SDL_RenderPresent(renderer);
         CHECK(red_at_flag());
+        // The lap board is drawn anew, also while the game paints its own again as a sprite; what
+        // other sprites lie on it stays.
+        const BoardPlace& place = kBoardPlace[0];
+        RaceBoard says;
+        f.board = &says;
+        for (int y = 0; y < kBoardH; ++y)
+            for (int x = 0; x < kBoardW; ++x) pens[std::size_t((place.y + y) * 320 + place.x + x)] = 4 << 6;
+        palette[4 << 6] = 0x00ff00;
+        auto panel = [&] {
+            ++f.serial;
+            CHECK(scenes.draw(renderer, f, all, nullptr, 0));
+            SDL_RenderPresent(renderer);
+            return at(place.x + 30, place.y + 9);
+        };
+        auto light_blue = [](const std::array<int, 3>& c) { return c[2] > 230 && c[0] > 150 && c[1] > 150; };
+        CHECK(light_blue(panel()));
+        FrameSprite own;
+        own.id = 0x44d7;
+        own.flags = 2;
+        own.left = std::int16_t(place.x);
+        own.top = std::int16_t(place.y);
+        own.width = kBoardW;
+        own.height = kBoardH;
+        sprites.assign(1, own);
+        for (int y = 0; y < kBoardH; ++y)
+            for (int x = 0; x < kBoardW; ++x) owner[std::size_t((place.y + y) * 320 + place.x + x)] = 1;
+        f.sprites = &sprites;
+        CHECK(light_blue(panel()));
+        sprites[0].id = 0x44c7;
+        CHECK(panel()[1] > 200 && !light_blue(panel()));
+        f.board = nullptr;
+        sprites[0] = own;
+        CHECK(!light_blue(panel()));
         // Screens without a scene, or with one that can't be read, are left to the game.
         f.view = 0xee;
         CHECK(!scenes.draw(renderer, f, all, nullptr, 0));
@@ -5232,6 +5330,7 @@ int main(int argc, char** argv) {
     test_mod_sources();
     test_best_times();
     test_game_watcher();
+    test_hd_board();
     test_hd_scenes();
     test_hd_screens();
     test_snes_watcher();
