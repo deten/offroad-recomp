@@ -11,6 +11,7 @@ Notable changes, newest first.
 - Each cartridge keeps its own saves, best times and ghosts. Times and prize money from cartridges that haven't been tested yet stay off the leaderboards, and online play checks that everyone has the same version
 - `--arcade` names the arcade romset when `--game` is another version, and `--verify` checks cartridge dumps too
 - Not tried yet: a real European or Japanese cartridge dump. The 50 Hz consoles were tested with the USA games made over to run on them
+- Fixed: with more than one version's files set up, the arcade or SNES version could be left on the slower interpreter after starting, adding a game file or switching a mod, although its recompiled code had been built
 
 ## [0.8.0] - 2026-12-15
 

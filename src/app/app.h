@@ -87,9 +87,10 @@ private:
 
     // Recompiled code: built on a background thread, switched to between frames.
     void start_recompile();
+    void recompile_playing();
     void poll_recompile();
     void finish_recompile();
-    void stop_recompile();
+    void stop_recompile(std::optional<Edition> loading = std::nullopt);
     void save_codemap();
     // Each cartridge release keeps its own: "snes-usa", "nes-europe".
     std::string snes_folder() const;

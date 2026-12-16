@@ -416,7 +416,7 @@ bool App::load_romset_from(const std::filesystem::path& p) {
     drop_trial();
     const bool playing = machine_ && machine_ == arcade_.get();
     if (arcade_) arcade_->save_nvram(arcade_dir_);
-    stop_recompile();
+    stop_recompile(Edition::Arcade);
     save_codemap();
     if (playing) machine_ = nullptr;
     romset_ = std::move(loaded);
@@ -441,7 +441,7 @@ bool App::load_romset_from(const std::filesystem::path& p) {
     recomp_status_ = "interpreter";
     arcade_->load_nvram(arcade_dir_);
     if (playing || !machine_) set_edition(Edition::Arcade);
-    start_recompile();
+    recompile_playing();
     return true;
 }
 
@@ -471,7 +471,7 @@ bool App::load_snes_from(const std::filesystem::path& p) {
             cart.checked ? "" : cart.id == snes::CartId::Known ? ", not tried with this port yet" : ", not a listed dump");
     snes_error_.clear();
     const bool playing = snes_playing();
-    stop_recompile();
+    stop_recompile(Edition::Snes);
     save_codemap();  // to the folder of the game being replaced
     drop_snes_runtime();
     if (playing) machine_ = nullptr;
@@ -488,7 +488,7 @@ bool App::load_snes_from(const std::filesystem::path& p) {
     settings_.snes_file = path_to_utf8(std::filesystem::absolute(p));
     save();
     if (playing || !machine_) set_edition(Edition::Snes);
-    if (snes_playing()) start_recompile();
+    recompile_playing();
     return true;
 }
 
@@ -505,7 +505,7 @@ bool App::load_nes_from(const std::filesystem::path& p) {
             cart.checked ? "" : cart.id == nes::CartId::Known ? ", not tried with this port yet" : ", not a listed dump");
     nes_error_.clear();
     const bool playing = nes_playing();
-    stop_recompile();
+    stop_recompile(Edition::Nes);
     save_codemap();
     drop_nes_runtime();
     if (playing) machine_ = nullptr;
@@ -536,7 +536,7 @@ bool App::load_nes_from(const std::filesystem::path& p) {
     settings_.nes_file = path_to_utf8(std::filesystem::absolute(p));
     save();
     if (playing || !machine_) set_edition(Edition::Nes);
-    if (nes_playing()) start_recompile();
+    recompile_playing();
     return true;
 }
 
@@ -658,7 +658,7 @@ void App::set_edition(Edition e) {
         SDL_Log("Playing the %s version", e == Edition::Arcade ? "arcade" : edition_name(e));
         if (edition_mods() != 0) ach_.casual("mods");
         // Each version's code is compiled when it is first played.
-        if (e == Edition::Snes ? !snes_runtime_ : e == Edition::Nes ? !nes_runtime_ : !runtime_[0]) start_recompile();
+        recompile_playing();
     }
 }
 
@@ -804,13 +804,17 @@ void App::start_recompile() {
     });
 }
 
+// Starts a build if the version playing has no recompiled code yet.
+void App::recompile_playing() {
+    if (snes_playing() ? !snes_runtime_ : nes_playing() ? !nes_runtime_ : !runtime_[0]) start_recompile();
+}
+
 void App::poll_recompile() {
     if (!recomp_thread_.joinable() || !recomp_done_) return;
     recomp_thread_.join();
     finish_recompile();
     // The player may have switched versions meanwhile.
-    const bool has = snes_playing() ? snes_runtime_ != nullptr : nes_playing() ? nes_runtime_ != nullptr : runtime_[0] != nullptr;
-    if (building_ != edition_ && !has) start_recompile();
+    if (building_ != edition_) recompile_playing();
 }
 
 void App::finish_recompile() {
@@ -849,8 +853,13 @@ void App::finish_recompile() {
     recomp_status_ = "recompiled";
 }
 
-void App::stop_recompile() {
-    if (recomp_thread_.joinable()) recomp_thread_.join();
+// Waits for a build and drops it. With the version about to be loaded, only that version's build
+// is dropped: another's is still good, and is put to use.
+void App::stop_recompile(std::optional<Edition> loading) {
+    if (recomp_thread_.joinable()) {
+        recomp_thread_.join();
+        if (loading && building_ != *loading) finish_recompile();
+    }
     pending_[0].reset();
     pending_[1].reset();
     snes_pending_.reset();
