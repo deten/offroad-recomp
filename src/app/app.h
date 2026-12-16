@@ -136,7 +136,7 @@ private:
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
                       Vsync, Fullscreen, Speed, Volume, MusicVolume, EffectsVolume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3, Seat4,
-                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, TiltShift, DumpTiles, ShaderFolder, ShaderPreset, ToRa, RaEnable, RaUser, RaPassword, RaSignIn, RaSignOut,
+                      GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles, ShaderFolder, ShaderPreset, ToRa, RaEnable, RaUser, RaPassword, RaSignIn, RaSignOut,
                       ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
                       ToMods, Mod, OpenModsFolder, AddMods, AddModSource, RescanSources,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds,

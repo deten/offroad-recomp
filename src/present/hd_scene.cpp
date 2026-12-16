@@ -680,11 +680,6 @@ void HdScenes::release_textures() {
         if (l.tex) SDL_DestroyTexture(l.tex);
     layers_.clear();
     layers_used_ = 0;
-    for (SDL_Texture*& t : soft_) {
-        if (t) SDL_DestroyTexture(t);
-        t = nullptr;
-    }
-    soft_w_ = soft_h_ = 0;
     back_level_ = -1;
     back_scene_ = nullptr;
     drawn_serial_ = 0;
@@ -875,122 +870,6 @@ SDL_Texture* make_texture(SDL_Renderer* r, int w, int h, SDL_TextureAccess acces
 
 } // namespace
 
-void HdScenes::paint(SDL_Renderer* r, float x, float y, float w, float h) {
-    const SDL_FRect whole{x, y, w, h};
-    SDL_SetTextureColorModFloat(back_, fade_, fade_, fade_);
-    SDL_RenderTexture(r, back_, nullptr, &whole);
-    SDL_Rect old{};
-    const bool clipped = SDL_RenderClipEnabled(r);
-    if (clipped) SDL_GetRenderClipRect(r, &old);
-    const SDL_Rect clip{int(x), int(y), int(w), int(h)};
-    SDL_SetRenderClipRect(r, &clip);
-    const auto& show = display_table();
-    for (std::size_t i = 0; i < layers_used_; ++i) {
-        Layer& l = layers_[i];
-        const SDL_FRect at{x + l.dst.x, y + l.dst.y, l.dst.w, l.dst.h};
-        if (l.puff) {
-            auto mod = [&](float v) { return Uint8(float(show[std::size_t(clamp01(v) * 1024)]) * fade_); };
-            SDL_SetTextureColorMod(puff_, mod(l.tint.x), mod(l.tint.y), mod(l.tint.z));
-            SDL_SetTextureAlphaModFloat(puff_, l.alpha);
-            SDL_RenderTextureRotated(r, puff_, &l.src, &at, double(l.angle), nullptr, SDL_FLIP_NONE);
-        } else {
-            SDL_SetTextureColorModFloat(l.tex, fade_, fade_, fade_);
-            SDL_RenderTexture(r, l.tex, &l.src, &at);
-        }
-    }
-    SDL_SetRenderClipRect(r, clipped ? &old : nullptr);
-}
-
-// What tilt-shift keeps in focus: the players' trucks, all of them, followed smoothly. With
-// nobody playing, the middle of the screen.
-void HdScenes::follow(const Frame& f, bool jump) {
-    float lo = 1e9f, hi = -1e9f;
-    for (const FrameSprite& s : *f.sprites) {
-        if (!s.posed || s.gone || !s.human) continue;
-        lo = std::min(lo, float(s.y));
-        hi = std::max(hi, float(s.y));
-    }
-    const bool anyone = lo <= hi;
-    const float want = anyone ? std::clamp((lo + hi) / 2, 30.0f, float(kH) - 30.0f) : float(kH) / 2, reach = anyone ? (hi - lo) / 2 : 0.0f;
-    const float part = jump ? 1.0f : 0.07f;
-    focus_ += (want - focus_) * part;
-    focus_reach_ += (reach - focus_reach_) * part;
-}
-
-bool HdScenes::make_soft(SDL_Renderer* r, int w, int h) {
-    if (soft_[0] && soft_w_ == w && soft_h_ == h) return true;
-    static constexpr int kSmaller[] = {1, 2, 2, 4};
-    for (std::size_t i = 0; i < soft_.size(); ++i) {
-        if (soft_[i]) SDL_DestroyTexture(soft_[i]);
-        soft_[i] = make_texture(r, (w + kSmaller[i] - 1) / kSmaller[i], (h + kSmaller[i] - 1) / kSmaller[i], SDL_TEXTUREACCESS_TARGET);
-        if (!soft_[i]) {
-            soft_[0] = nullptr;
-            return false;
-        }
-    }
-    soft_w_ = w;
-    soft_h_ = h;
-    return true;
-}
-
-// The picture like a photo of a model through a tilted lens: sharp in a band across it, and
-// softer the farther above and below that. False when it can't be drawn here.
-bool HdScenes::paint_tilted(SDL_Renderer* r, const SDL_FRect& dst, int strength) {
-    const int w = int(dst.w), h = int(dst.h);
-    if (!make_soft(r, w, h)) return false;
-    SDL_Texture* const before = SDL_GetRenderTarget(r);
-    if (!SDL_SetRenderTarget(r, soft_[0])) return false;
-    paint(r, 0, 0, dst.w, dst.h);
-
-    // Each softer copy is the one before it spread over a disc, as a lens spreads a point:
-    // drawn at 20 places with weights that leave every one an equal share.
-    const float most = (strength > 1 ? 3.4f : 1.8f) * dst.w / float(kW);  // the disc's radius at its largest
-    static constexpr float kSpread[] = {0, 0.24f, 0.42f, 0.84f};
-    for (std::size_t i = 1; i < soft_.size(); ++i) {
-        SDL_SetRenderTarget(r, soft_[i]);
-        float tw = 0, th = 0;
-        SDL_GetTextureSize(soft_[i], &tw, &th);
-        const float spread = most * kSpread[i] * tw / dst.w;
-        constexpr int kPlaces = 20;
-        for (int p = 0; p < kPlaces; ++p) {
-            const float out = p == 0 ? 0.0f : spread * std::sqrt((float(p) + 0.5f) / float(kPlaces)), turn = float(p) * 2.3999632f;
-            const SDL_FRect at{out * std::cos(turn), out * std::sin(turn), tw, th};
-            SDL_SetTextureBlendMode(soft_[i - 1], p == 0 ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
-            SDL_SetTextureAlphaModFloat(soft_[i - 1], 1.0f / float(p + 1));
-            SDL_RenderTexture(r, soft_[i - 1], nullptr, &at);
-        }
-        SDL_SetTextureAlphaModFloat(soft_[i - 1], 1);
-    }
-    SDL_SetRenderTarget(r, before);
-
-    SDL_SetTextureBlendMode(soft_[0], SDL_BLENDMODE_NONE);
-    SDL_RenderTexture(r, soft_[0], nullptr, &dst);
-    // Each softer copy over the sharper ones, coming in where the focus is farther away.
-    constexpr int kRows = 60;
-    const float sharp = focus_reach_ + (strength > 1 ? 17.0f : 24.0f), fall = strength > 1 ? 82.0f : 100.0f;
-    std::array<SDL_Vertex, 2 * (kRows + 1)> corner{};
-    std::array<int, 6 * kRows> index{};
-    for (int y = 0; y < kRows; ++y) {
-        const int a = y * 2, six[] = {a, a + 1, a + 2, a + 1, a + 3, a + 2};
-        std::copy(std::begin(six), std::end(six), index.begin() + y * 6);
-    }
-    for (int i = 1; i <= kSofter; ++i) {
-        for (int y = 0; y <= kRows; ++y) {
-            const float v = float(y) / kRows, far = clamp01((std::fabs(v * float(kH) - focus_) - sharp) / fall);
-            const float soft = far * (2 - far) * float(kSofter);
-            for (int x = 0; x < 2; ++x) {
-                SDL_Vertex& c = corner[std::size_t(y * 2 + x)];
-                c.position = {dst.x + float(x) * dst.w, dst.y + v * dst.h};
-                c.tex_coord = {float(x), v};
-                c.color = {1, 1, 1, clamp01(soft - float(i - 1))};
-            }
-        }
-        SDL_SetTextureBlendMode(soft_[std::size_t(i)], SDL_BLENDMODE_BLEND);
-        SDL_RenderGeometry(r, soft_[std::size_t(i)], corner.data(), int(corner.size()), index.data(), int(index.size()));
-    }
-    return true;
-}
-
 bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const std::uint32_t* adjust, std::uint64_t adjust_key) {
     if (entries_.empty() || dst.w < 8 || dst.h < 8) return false;
     if (r != renderer_) {
@@ -1033,7 +912,6 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const
     const float k = dst.w / float(kW);
     if (drawn_serial_ != f.serial || drawn_key_ != adjust_key || drawn_w_ != out_w || drawn_h_ != out_h) {
         const bool moved = drawn_serial_ != f.serial;
-        if (moved) follow(f, f.serial - drawn_serial_ > 30);
         drawn_serial_ = f.serial;
         drawn_key_ = adjust_key;
         drawn_w_ = out_w;
@@ -1245,7 +1123,28 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst, const
         }
     }
 
-    if (!(f.tilt_shift > 0 && paint_tilted(r, dst, f.tilt_shift))) paint(r, dst.x, dst.y, dst.w, dst.h);
+    SDL_SetTextureColorModFloat(back_, fade_, fade_, fade_);
+    SDL_RenderTexture(r, back_, nullptr, &dst);
+    SDL_Rect old{};
+    const bool clipped = SDL_RenderClipEnabled(r);
+    if (clipped) SDL_GetRenderClipRect(r, &old);
+    const SDL_Rect clip{int(dst.x), int(dst.y), out_w, out_h};
+    SDL_SetRenderClipRect(r, &clip);
+    const auto& show = display_table();
+    for (std::size_t i = 0; i < layers_used_; ++i) {
+        Layer& l = layers_[i];
+        const SDL_FRect at{dst.x + l.dst.x, dst.y + l.dst.y, l.dst.w, l.dst.h};
+        if (l.puff) {
+            auto mod = [&](float v) { return Uint8(float(show[std::size_t(clamp01(v) * 1024)]) * fade_); };
+            SDL_SetTextureColorMod(puff_, mod(l.tint.x), mod(l.tint.y), mod(l.tint.z));
+            SDL_SetTextureAlphaModFloat(puff_, l.alpha);
+            SDL_RenderTextureRotated(r, puff_, &l.src, &at, double(l.angle), nullptr, SDL_FLIP_NONE);
+        } else {
+            SDL_SetTextureColorModFloat(l.tex, fade_, fade_, fade_);
+            SDL_RenderTexture(r, l.tex, &l.src, &at);
+        }
+    }
+    SDL_SetRenderClipRect(r, clipped ? &old : nullptr);
     if (has_text_ && text_) {
         const SDL_FRect src{0, 0, float(text_at_.w * 4), float(text_at_.h * 4)};
         const SDL_FRect at{dst.x + float(text_at_.x) * k, dst.y + float(text_at_.y) * k, float(text_at_.w) * k, float(text_at_.h) * k};

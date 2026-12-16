@@ -219,7 +219,6 @@ static void test_settings_roundtrip() {
     a.control_hints = false;
     a.frame_limit = FrameLimit::Game;
     a.enhanced.blur_border = true;
-    a.enhanced.tilt_shift = 2;
     a.sound = SoundCharacter::Cabinet;
     a.stereo_wide = true;
     a.audio_latency = 2;
@@ -248,7 +247,6 @@ static void test_settings_roundtrip() {
     CHECK(b.enhanced.brightness == -15 && b.enhanced.contrast == 120 && b.enhanced.saturation == 0);
     CHECK(b.ui_scale == 150 && !b.pause_unfocused && !b.control_hints && b.game_version == "offroad3");
     CHECK(b.frame_limit == FrameLimit::Game && b.enhanced.blur_border);
-    CHECK(b.enhanced.tilt_shift == 2);
     CHECK(b.sound == SoundCharacter::Cabinet && b.stereo_wide && b.audio_latency == 2);
     CHECK(b.music_volume == 30 && b.effects_volume == 0);
     CHECK(b.audio_device == "Speakers (USB Audio)" && b.enhanced.gamma == 130 && b.colour_filter == ColourFilter::Deutan);
@@ -2694,37 +2692,6 @@ static void test_hd_scenes() {
         CHECK(body[0] > 60 && body[0] > body[1] * 2 && body[0] > body[2] * 2);
         CHECK(word[2] > 200 && word[0] < 40);
         CHECK(bag[2] > 200 && bag[0] < 40);
-        // Tilt-shift: a player's truck stays sharp, one far from it doesn't, and text does.
-        FrameSprite far = truck;
-        far.pose.y = 12 * 32;
-        far.x = std::int16_t(200 + 0.33203 * 12 - 71);
-        far.y = std::int16_t(241 - 0.6640625 * 12);
-        far.flags = 0x10;
-        truck.human = true;
-        sprites.push_back(far);
-        auto sharpest = [&](const FrameSprite& s) {  // the hardest step in colour along a row through it
-            int most = 0;
-            for (int x = s.x - 22; x < s.x + 22; ++x) {
-                const auto a = at(x, s.y - 3), b = at(x + 1, s.y - 3);
-                most = std::max(most, std::abs(a[0] - b[0]));
-            }
-            return most;
-        };
-        std::array<int, 2> near_by{}, far_off{};
-        for (int strength : {0, 2}) {
-            f.serial += 100;
-            f.tilt_shift = strength;
-            CHECK(scenes.draw(renderer, f, all, nullptr, 0));
-            CHECK(SDL_GetRenderTarget(renderer) == nullptr);
-            SDL_RenderPresent(renderer);
-            near_by[std::size_t(strength / 2)] = sharpest(sprites[0]);
-            far_off[std::size_t(strength / 2)] = sharpest(sprites[2]);
-            const auto letter = at(30, 25), grass = at(300, 120);
-            CHECK(letter[2] > 200 && letter[0] < 40);
-            CHECK(std::abs(grass[0] - 0x20) < 6 && std::abs(grass[1] - 0xa0) < 6 && std::abs(grass[2] - 0x40) < 6);
-        }
-        CHECK(near_by[0] > 40 && std::abs(near_by[1] - near_by[0]) < 6);
-        CHECK(far_off[0] > 40 && far_off[1] * 4 < far_off[0] * 3);  // less soft here than on a GPU, which draws between pixels
         // Screens without a scene, or with one that can't be read, are left to the game.
         f.view = 0xee;
         CHECK(!scenes.draw(renderer, f, all, nullptr, 0));

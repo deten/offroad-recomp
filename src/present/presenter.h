@@ -78,7 +78,7 @@ private:
     };
     SDL_FRect compute_rect(ScaleMode mode, int out_w, int out_h, const Slot& slot) const;
     void build(Slot& slot, const PresentSettings& s);
-    bool draw_scene(const Slot& slot, const PresentSettings& settings, const SDL_FRect& dst);
+    bool draw_scene(const Slot& slot, const PresentSettings& s, const SDL_FRect& dst);
     void make_hd_lut(const PresentSettings& s);
     // Draws `src` into dst with the filter: for Sharp, scaled up whole into a target first.
     void blit(SDL_Texture* src, int src_w, int src_h, const SDL_FRect& dst, FilterMode f, float alpha);

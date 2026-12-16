@@ -83,7 +83,6 @@ struct FrameSprite {
     std::int16_t x = 0, y = 0;   // where the game places it
     std::int16_t left = 0, top = 0, width = 0, height = 0;  // its picture's box on the screen
     bool posed = false, has_next = false;
-    bool human = false;  // a truck with a player at its wheel
     bool gone = false;  // of the picture before this one, which is still being painted over
     TruckPose pose, next;
 };
