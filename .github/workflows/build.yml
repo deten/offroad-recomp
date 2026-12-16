@@ -138,28 +138,24 @@ jobs:
           flags=""
           case "$TAG" in *-*) flags="--prerelease" ;; esac
           cat > notes.md <<'NOTES'
-          Unofficial native runtime for Ironman Ivan Stewart's Super Off-Road. Bring your own files:
-          you need the MAME `offroad` (rev 4) romset as `offroad.zip`. No game data is included.
+          ![The same race in 1989 and in HD](https://deten.github.io/offroad-recomp/screens/hd.png)
 
-          For the SNES version as well, add your own dump of Super Off Road (USA) with
-          `--snes path/to/dump.sfc`, and for the NES version your own dump of Ivan "Ironman"
-          Stewart's Super Off Road (USA) with `--nes path/to/dump.nes`, or drop either onto the
-          window; switch versions from the main menu or the pause menu.
+          Super Off-Road on Windows, Linux and SteamOS, from your own copy of the game. Any one version
+          gets you racing: arcade (revision 4, revision 3 or a Track-Pak), SNES (USA, Europe or Japan)
+          or NES (USA or Europe). [Will my copy work?](https://deten.github.io/offroad-recomp/#games)
 
-          Slang shaders, HD tile packs, mods and RetroAchievements are optional; the docs folder
-          has a page on each.
+          Install it through [RecompLauncher](https://recomplauncher.com), or download it below, start it
+          and drop your game, or a folder with several, onto the window. No game data is included.
 
-          Run `offroad-recomp --game path/to/offroad.zip`, or install through RecompLauncher.
-
-          Pre-release builds are for testing. The changes below say what is new and what has not
-          been tried yet.
+          Shaders, HD packs, mods and RetroAchievements are optional; the
+          [docs folder](https://github.com/deten/offroad-recomp/tree/main/docs) has a page on each.
 
           ## Changes
           NOTES
           # This version's section of CHANGELOG.md (the tag without its "v").
           awk -v ver="${TAG#v}" '
             /^## \[/ { on = index($0, "[" ver "]") > 0; next }
-            on' CHANGELOG.md >> notes.md
+            on' CHANGELOG.md | sed 's#](docs/#](https://github.com/deten/offroad-recomp/blob/main/docs/#g' >> notes.md
           gh release create "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag $flags
       - name: Update the project page
         # A release made with this job's token starts no other workflow by itself, so start pages here.
