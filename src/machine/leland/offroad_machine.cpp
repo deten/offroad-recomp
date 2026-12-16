@@ -579,10 +579,12 @@ void OffroadMachine::sprite_list_w(std::uint16_t addr, std::uint8_t v) {
     s.depth = b[3];
     s.x = std::int16_t(b[4] | b[5] << 8);
     s.y = std::int16_t(b[6] | b[7] << 8);
-    // Truck bodies, in the bank and range their pictures are in: while the game draws one,
-    // the physics workspace holds its position and angles.
+    // Truck bodies, in the banks and range their pictures are in (the last of them, the
+    // steepest, share a bank with the shadows): while the game draws one, the physics
+    // workspace holds its position and angles.
     const int bank = s.id & 15;
-    if (version_ == GameVersion::Rev4 && bank >= 0xa && bank <= 0xc && (s.flags & 0x0f) == 1) {
+    const bool body = (bank >= 0xa && bank <= 0xc) || (bank == 0xd && s.id < kTruckShadows);
+    if (version_ == GameVersion::Rev4 && body && (s.flags & 0x0f) == 1) {
         const std::uint8_t* w = &master_ram_[ram::kPoseWork];
         auto word = [w](int i) { return std::uint16_t(w[i * 2] | w[i * 2 + 1] << 8); };
         s.pose = {std::int16_t(word(0)), std::int16_t(word(1)), std::int16_t(word(2)), word(3),

@@ -2551,7 +2551,7 @@ static bool sprite_list_check(const Romset& r) {
     std::vector<float> discard;
     std::vector<std::uint8_t> state, now;
     std::vector<FrameSprite> saved;
-    int listed = 0, trucks = 0;
+    int listed = 0, trucks = 0, steep = 0, unmatched = 0;  // unmatched: frames with more or fewer trucks than shadows
     double worst = 0;
     for (int f = 0; f < 3000; ++f) {
         m.run_frame(scripted_input(f));
@@ -2586,16 +2586,25 @@ static bool sprite_list_check(const Romset& r) {
         }
         if (!fb.has_sprites) continue;
         ++listed;
+        int bodies = 0, shadows = 0;
+        for (const FrameSprite& s : fb.sprites) {
+            if (s.gone) continue;
+            bodies += s.posed;
+            shadows += (s.flags & 0x0f) == 1 && (s.id & 15) == 0xd && s.id >= kTruckShadows && s.id < kTruckShadows + 32 * 16;
+        }
+        unmatched += bodies != shadows;
         for (const FrameSprite& s : fb.sprites) {
             if (!s.posed) continue;
             ++trucks;
+            steep += (s.id & 15) == 0xd;
             const double px = s.pose.x / 32.0, py = s.pose.y / 32.0, ph = s.pose.h / 32.0;  // track units
             const double x = px + 0.33203 * py - 71, y = 241 - 0.6640625 * py - 0.75 * ph;
             worst = std::max(worst, std::hypot(x - s.x, y - s.y));
         }
     }
-    const bool ok = listed > 500 && trucks > 1000 && worst < 3.0;
-    std::printf("Sprite list check: %d frames, %d trucks, at most %.2f pixels from their pose: %s\n", listed, trucks, worst, ok ? "OK" : "FAILED");
+    const bool ok = listed > 500 && trucks > 1000 && worst < 3.0 && unmatched == 0;
+    std::printf("Sprite list check: %d frames, %d trucks (%d at their steepest), at most %.2f pixels from their pose, %d frames where one is missing: %s\n",
+                listed, trucks, steep, worst, unmatched, ok ? "OK" : "FAILED");
     return ok;
 }
 

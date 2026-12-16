@@ -70,6 +70,9 @@ struct TruckPose {
     std::int16_t ground = 0;              // the ground's height under it
 };
 
+// The first of the arcade trucks' 32 shadows, one for each direction: a FrameSprite's id.
+inline constexpr std::uint16_t kTruckShadows = 0x434d;
+
 // One sprite of the foreground, for HD scenes: what the game drew, where, and for a truck
 // the pose it was drawn from. `next` is the pose it has `period` frames after this one was
 // first shown, known ahead because the game draws a picture before showing it.

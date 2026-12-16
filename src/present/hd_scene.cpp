@@ -494,7 +494,7 @@ enum class Kind { Keep, Hide, Truck, Flag, Money, Nitro, Dust, Smoke, Splash };
 Kind kind_of(const FrameSprite& s) {
     const int bank = s.id & 15;
     if (s.posed) return Kind::Truck;
-    if (bank == 0xd) return Kind::Hide;  // the trucks' shadows
+    if (bank == 0xd && s.id >= kTruckShadows && s.id < kTruckShadows + 32 * 16) return Kind::Hide;
     if (bank == 7 && s.id >= 0x4127 && s.id <= 0x4167) return Kind::Flag;
     if (bank == 7 && s.id >= 0x42a7 && s.id <= 0x4427) return Kind::Hide;  // the starter: he is in the scene
     if (s.id == 0x4007 && s.flags == 0x0a) return Kind::Money;
