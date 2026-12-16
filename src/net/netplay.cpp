@@ -368,7 +368,7 @@ void Session::send_inputs(Peer& peer, std::uint64_t now_ns) {
     w.u8(std::uint8_t(present_));
     w.u32(frame_);
     w.u32(peer.frame);
-    for (int s = 0; s < seats(); ++s) w.u32(known_[std::size_t(s)]);  // as many as the machine seats
+    for (int s = 0; s < wire_seats(seats()); ++s) w.u32(known_[std::size_t(s)]);
     w.u32(hash_frame_);
     w.u64(hash_);
     // Ours, and from the host the other guests': all that this side hasn't said it has. The
@@ -675,7 +675,7 @@ void Session::handle_input(Peer& peer, const std::vector<std::uint8_t>& p) {
     const std::uint32_t their_frame = r.u32();
     const std::uint32_t their_view = r.u32();  // our frame, as they last heard
     std::array<std::uint32_t, kSeats> acks{};
-    for (int s = 0; s < seats(); ++s) acks[std::size_t(s)] = r.u32();
+    for (int s = 0; s < wire_seats(seats()); ++s) acks[std::size_t(s)] = r.u32();
     const std::uint32_t hash_frame = r.u32();
     const std::uint64_t hash = r.u64();
     if (!r.ok) return;

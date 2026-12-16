@@ -724,7 +724,7 @@ What it brings. The game runs only about 9,300 instructions a frame and most of 
 How it was checked. Unit tests on made-up RAM; `offroad_tests --nes <dump>` runs the demo for 20,000 frames, which must report nothing, and a whole race with the game's own driver on player 1's truck, whose laps, place and money must agree. In the app: a race to its podium, a pause, and a rewind during a race. Not tried: the feel of the rumble on a real controller.
 
 ### 18.8 What the other versions have
-- **Four players.** The machine had four pads from 11b; the app, the settings, the Players page and online play went from three seats to four. A session is sized by its machine's players, so arcade and SNES sessions send what they did before and still connect to 0.6.0 and 0.7.0. An NES session has another name than before (`nes4`), so it won't connect to a three-seat one.
+- **Four players.** The machine had four pads from 11b; the app, the settings, the Players page and online play went from three seats to four. A session is sized by its machine's players, but its packets name at least three seats, as 0.7.0's do, so arcade and SNES sessions still connect to 0.7.0: tried with the two releases on one computer, each as host and as guest. An NES session has another name than before (`nes4`), so it won't connect to a three-seat one.
 - **Mods** patch the `.nes` file, header included, before it's loaded, and the patched game is recompiled like the plain one.
 - **Music and effects** are told apart by the sound program's own slots ([nes-ram-map.md](nes-ram-map.md), Sound program).
 - **HD packs.** The picture chip records the tile, row and column of each pixel it draws, in the same form as the SNES's. The tiles are in RAM, so they are named as they are at that dot.

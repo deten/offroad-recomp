@@ -3179,6 +3179,8 @@ static void test_netplay_seats() {
 }
 
 static void test_netplay() {
+    // The packets 0.6.0 and 0.7.0 send name three seats, on the two-seat SNES as well.
+    static_assert(net::Session::wire_seats(2) == 3 && net::Session::wire_seats(3) == 3 && net::Session::wire_seats(4) == 4);
     for (const int players : {2, 3, 4})
         for (int net_case = 0; net_case < 3; ++net_case) test_netplay_run(players, net_case);
     test_netplay_seats();

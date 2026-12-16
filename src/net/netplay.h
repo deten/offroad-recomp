@@ -84,6 +84,9 @@ public:
     static constexpr int kSeats = kMaxPlayers;
     static constexpr int kMaxRollback = 10;     // frames a side may run ahead of the others' controls
     static constexpr std::uint32_t kProtocol = 2;
+    // Seats whose frames every input packet names. Protocol 2 began with three, for every
+    // machine, the two-seat SNES too: fewer would not be understood by those releases.
+    static constexpr int wire_seats(int seats) { return seats > 3 ? seats : 3; }
 
     // game_id: what all sides must be playing (the romset or cartridge, and the version).
     // The host takes as many guests as the machine has seats for, at any time.
