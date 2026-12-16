@@ -58,6 +58,9 @@ public:
     // The title and the demo, until Start brings up the choice of players.
     bool attract_mode() const { return map_known_ ? nes_->ram()[ram::kPlaying] == 0 && !choosing_ : !started_; }
 
+    // The choice of one to four players is up, for a player: it takes Start, and no other button.
+    bool choosing_players() const { return nes_->ram()[ram::kPlaying] == 0 && choosing_; }
+
     // A player's controls as pad bits (see Nes::set_pad). Gas is A and nitro is B; nitro
     // presses A too, since A is also the game's confirm button and nitro is the arcade's
     // pick button. Coin presses Start.

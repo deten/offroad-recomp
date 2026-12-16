@@ -8,6 +8,7 @@
 #include "core/config.h"
 #include "machine/machine.h"
 #include "present/hd_pack.h"
+#include "present/hd_scene.h"
 #include "present/shader_chain.h"
 
 namespace offroad {
@@ -28,6 +29,9 @@ public:
     // The HD tile pack to draw with when PresentSettings::hd_tiles is on (nullptr: none).
     // The pack must outlive its use here.
     void set_hd_pack(const HdPack* pack);
+    // The pack's HD scenes, for the same setting (nullptr: none). Drawn in place of the whole
+    // picture on the screens they cover, except under the CRT look or a shader.
+    void set_hd_scenes(HdScenes* scenes) { hd_scenes_ = scenes; }
     // The slang shader to draw with when PresentSettings::shader is on (nullptr: none).
     void set_shader(ShaderChain* chain) { shader_ = chain; }
 
@@ -57,6 +61,11 @@ private:
         std::array<std::uint32_t, FrameBuffer::kHeight + 1> span_line{};
         bool has_spans = false;
         std::shared_ptr<const PixelTiles> pixel_tiles;  // a direct-colour frame's tiles
+        // The foreground's sprites, for HD scenes (when the machine recorded them).
+        std::vector<FrameSprite> sprites;
+        std::vector<std::uint8_t> sprite_at;
+        int sprite_age = 0, sprite_period = 1;
+        bool has_sprites = false;
         SDL_Texture* hd = nullptr;  // w*N x h*N, made when an HD pack draws this frame
         int hd_w = 0, hd_h = 0;
         bool hd_shown = false;
@@ -69,11 +78,14 @@ private:
     };
     SDL_FRect compute_rect(ScaleMode mode, int out_w, int out_h, const Slot& slot) const;
     void build(Slot& slot, const PresentSettings& s);
+    bool draw_scene(const Slot& slot, const PresentSettings& s, const SDL_FRect& dst);
+    void make_hd_lut(const PresentSettings& s);
     // Draws `src` into dst with the filter: for Sharp, scaled up whole into a target first.
     void blit(SDL_Texture* src, int src_w, int src_h, const SDL_FRect& dst, FilterMode f, float alpha);
 
     SDL_Renderer* r_;
     const HdPack* hd_pack_ = nullptr;
+    HdScenes* hd_scenes_ = nullptr;
     ShaderChain* shader_ = nullptr;
     std::vector<std::uint32_t> hd_pixels_;
     // Colour adjustment of HD pictures: a table of 262,144 colours (6 bits a channel).

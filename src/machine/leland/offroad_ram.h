@@ -43,6 +43,9 @@ constexpr std::uint16_t kTruckSetup = 0x515f;    // ...every truck's as a race l
 constexpr std::uint16_t kTruckRoutine = 0x521d;  // ...then, for the race
 constexpr std::uint16_t kReturn = 0x0328;        // a RET in the fixed ROM: a truck pointed here stands still
 constexpr int kX = 0x14, kY = 0x16, kHeight = 0x18;  // 16-bit position, in 1/32 pixel
+// The physics' workspace while it works on one truck: x, y, height, facing, pitch, roll and
+// the ground's height below, 16 bits each.
+constexpr int kPoseWork = 0x688;
 } // namespace ram
 
 // The race clock counts 33 ticks a second, as the game shows times: "1:31.76".

@@ -270,6 +270,12 @@ private:
     // seat: only that seat, steered by the first player's controls (online play); -1 all.
     // presses: false only goes on with walks already under way, reading no controls.
     void menu_vertical(MachineInputs& in, int seat = -1, bool presses = true);
+    // The NES version's choice of players takes only Start: gas, nitro and Enter, which pick
+    // everywhere else, press it there. One held since before the choice came up doesn't, and
+    // the press that chose doesn't go on to type a letter on the next screen.
+    void pick_players(MachineInputs& in);
+    std::array<bool, kMaxPlayers> pick_ready_{};  // let go since the choice came up
+    std::array<bool, kMaxPlayers> pick_spent_{};  // held since the choice: the game doesn't see it
 
     // Online play (rollback netplay, src/net). While a session is up the game can't pause,
     // rewind, run ahead, load states or change speed or version.
@@ -325,6 +331,7 @@ private:
     std::unique_ptr<Presenter> presenter_;
     // HD tile packs: the one loaded (settings_.hd_pack names it) and the tile dump.
     HdPack hd_pack_;
+    HdScenes hd_scenes_;     // ...and its HD scenes, if it has any
     std::string hd_loaded_;   // the folder hd_pack_ holds ("" none)
     std::string hd_error_;    // why settings_.hd_pack didn't load
     std::unique_ptr<TileDumper> dumper_;

@@ -430,6 +430,11 @@ bool Input::coin_held() {
     return false;
 }
 
+bool Input::enter_held() {
+    const bool* k = keyboard();
+    return k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER];
+}
+
 bool Input::rewind_held() {
     const bool* k = keyboard();
     if (key_held(k, Bind::Rewind)) return true;

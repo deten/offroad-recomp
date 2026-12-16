@@ -21,6 +21,10 @@ constexpr int kVblankStart = kVisibleLines;
 // Z80 cycles per line = 848 xtal ticks * 6 MHz / 14.318181 MHz  (~355.36)
 constexpr std::uint64_t kLineNumerator = std::uint64_t(timing::kHTotal * timing::kPixelClockDivider) * timing::kZ80ClockHz;
 constexpr std::uint64_t kLineDenominator = std::uint64_t(timing::kVideoXtalHz);
+// The two lists of sprites the master leaves the slave in video RAM, in turn, at F000 and
+// F200: 8 bytes a sprite, then a 3 that hands the list over. How many there are depends on
+// the trucks in the race.
+constexpr std::uint16_t kSpriteListAt = 0xf000, kSpriteListEnd = 0xf400;
 
 // MAME leland_state::rotate_memory: in each 32 KB bank above 0x10000, the first
 // 8 KB moves to the end.
@@ -491,6 +495,7 @@ void OffroadMachine::vram_port_w(int offset, std::uint8_t data, int num) {
         addr = std::uint16_t(addr + inc);
         break;
     case 3:
+        if (num == 0 && addr >= kSpriteListAt && addr < kSpriteListEnd) sprite_list_w(addr, data);
         vram_[addr] = merge(data, vram_[addr]);
         addr = std::uint16_t(addr + (inc & (addr << 1)));
         addr ^= 1;
@@ -502,6 +507,7 @@ void OffroadMachine::vram_port_w(int offset, std::uint8_t data, int num) {
         break;
     case 6:
         s.latch[0] = data;
+        if (num == 0 && data == 3 && addr == sprite_list_.after) sprite_list_end();
         vram_[addr & ~1] = merge(data, vram_[addr & ~1]);
         addr = std::uint16_t(addr + inc);
         break;
@@ -538,6 +544,7 @@ void OffroadMachine::run_frame(const MachineInputs& in) {
         dial_pos_[p] = std::uint8_t(dial_pos_[p] + whole);
     }
 
+    sprite_list_tick();
     for (int line = 0; line < kTotalLines; ++line) {
         begin_line(line);
         cycle_frac_ += kLineNumerator;
@@ -550,7 +557,144 @@ void OffroadMachine::run_frame(const MachineInputs& in) {
     sound_->run_until(line_start_cycle_);
     mixer_.advance_to(line_start_cycle_ * 4);
     ++frame_;
-    if (record_tiles_) build_spans();
+    sprite_list_remember();
+    if (record_tiles_) {
+        build_spans();
+        build_sprites();
+    }
+}
+
+// --- sprite list ---------------------------------------------------------------------------
+
+void OffroadMachine::sprite_list_w(std::uint16_t addr, std::uint8_t v) {
+    if ((addr & 0x1ff) == 0) sprite_list_.building.clear();  // a new list
+    sprite_list_.bytes[addr & 7] = v;
+    if ((addr & 7) != 7) return;
+    sprite_list_.after = std::uint16_t(addr + 1);
+    const auto& b = sprite_list_.bytes;
+    if (b[0] & 4) return;  // a filler
+    FrameSprite s;
+    s.flags = b[0];
+    s.id = std::uint16_t(b[1] | b[2] << 8);
+    s.depth = b[3];
+    s.x = std::int16_t(b[4] | b[5] << 8);
+    s.y = std::int16_t(b[6] | b[7] << 8);
+    // Truck bodies, in the banks and range their pictures are in (the last of them, the
+    // steepest, share a bank with the shadows): while the game draws one, the physics
+    // workspace holds its position and angles.
+    const int bank = s.id & 15;
+    const bool body = (bank >= 0xa && bank <= 0xc) || (bank == 0xd && s.id < kTruckShadows);
+    if (version_ == GameVersion::Rev4 && body && (s.flags & 0x0f) == 1) {
+        const std::uint8_t* w = &master_ram_[ram::kPoseWork];
+        auto word = [w](int i) { return std::uint16_t(w[i * 2] | w[i * 2 + 1] << 8); };
+        s.pose = {std::int16_t(word(0)), std::int16_t(word(1)), std::int16_t(word(2)), word(3),
+                  std::int16_t(word(4)), std::int16_t(word(5)), std::int16_t(word(6))};
+        s.posed = true;
+    }
+    if (sprite_list_.building.size() < 254) sprite_list_.building.push_back(s);
+}
+
+void OffroadMachine::sprite_list_end() {
+    if (sprite_list_.waiting.size() >= 4) sprite_list_.waiting.erase(sprite_list_.waiting.begin());
+    sprite_list_.waiting.emplace_back(2, std::make_shared<const std::vector<FrameSprite>>(std::move(sprite_list_.building)));
+    sprite_list_.building.clear();
+    sprite_list_.after = 0;
+}
+
+void OffroadMachine::sprite_list_tick() {
+    ++sprite_list_.age;
+    for (auto& w : sprite_list_.waiting)
+        if (--w.first == 0) {
+            sprite_list_.before = std::move(sprite_list_.shown);
+            sprite_list_.shown = w.second;
+            sprite_list_.age = 0;
+        }
+    std::erase_if(sprite_list_.waiting, [](const auto& w) { return w.first <= 0; });
+}
+
+namespace {
+std::uint64_t ram_hash(const std::array<std::uint8_t, 0x1000>& ram) {
+    std::uint64_t h = 1469598103934665603ull;
+    for (std::size_t i = 0; i < ram.size(); i += 8) {
+        std::uint64_t v;
+        std::memcpy(&v, &ram[i], 8);
+        h = (h ^ v) * 1099511628211ull;
+        h ^= h >> 29;
+    }
+    return h;
+}
+}
+
+void OffroadMachine::sprite_list_remember() {
+    if (sprite_history_.empty()) sprite_history_.resize(kSpriteHistory);
+    SpriteHistory& h = sprite_history_[std::size_t(frame_ % kSpriteHistory)];
+    h.frame = frame_;
+    h.hash = ram_hash(master_ram_);
+    h.list = sprite_list_;
+}
+
+void OffroadMachine::sprite_list_recall() {
+    const SpriteHistory* h = sprite_history_.empty() ? nullptr : &sprite_history_[std::size_t(frame_ % kSpriteHistory)];
+    if (h && h->frame == frame_ && h->hash == ram_hash(master_ram_)) sprite_list_ = h->list;
+    else sprite_list_ = {};
+}
+
+// The sprites on screen, and which of them each pixel belongs to, from their pictures in the
+// slave's ROM: a 16-byte header (type, x offset, the picture for even x and its width in
+// bytes, the same for odd x, y offset, height) in the bank the id's low 4 bits name, and
+// two pixels a byte, 0 transparent.
+void OffroadMachine::build_sprites() {
+    fb_.sprites.clear();
+    fb_.sprite_at.assign(std::size_t(FrameBuffer::kWidth) * FrameBuffer::kHeight, 0);
+    fb_.has_sprites = sprite_list_.shown != nullptr;
+    if (!fb_.has_sprites) return;
+    // The slave can still be painting as a new picture's first frame goes out, so that some of
+    // the one before shows: its sprites come first, under the new ones.
+    if (sprite_list_.age == 0 && sprite_list_.before) {
+        fb_.sprites = *sprite_list_.before;
+        for (FrameSprite& s : fb_.sprites) s.gone = true;
+    }
+    fb_.sprites.insert(fb_.sprites.end(), sprite_list_.shown->begin(), sprite_list_.shown->end());
+    if (fb_.sprites.size() > 255) fb_.sprites.resize(255);
+    const std::vector<FrameSprite>* next = sprite_list_.waiting.empty() ? nullptr : sprite_list_.waiting.front().second.get();
+    fb_.sprite_age = sprite_list_.age;
+    fb_.sprite_period = next ? sprite_list_.age + sprite_list_.waiting.front().first : 1;
+    for (std::size_t i = 0; i < fb_.sprites.size(); ++i) {
+        FrameSprite& s = fb_.sprites[i];
+        if (s.posed && !s.gone && next)
+            for (const FrameSprite& n : *next)
+                if (n.posed && n.flags == s.flags) {
+                    s.next = n.pose;
+                    s.has_next = true;
+                }
+        const std::size_t base = 0x10000 + 0x8000 * std::size_t(s.id & 15);
+        const std::size_t limit = std::min(base + 0x8000, slave_rom_.size());
+        auto rom = [&](int a) -> std::uint8_t {  // the bank shows at 4000
+            const std::size_t at = base + std::size_t(a & 0xffff) - 0x4000;
+            return (a & 0xffff) >= 0x4000 && at < limit ? slave_rom_[at] : std::uint8_t(0);
+        };
+        const int h = s.id & 0xfff0;
+        const int x = s.x - std::int8_t(rom(h + 1));
+        const bool odd = x & 1;
+        const int data = odd ? rom(h + 5) | rom(h + 6) << 8 : rom(h + 2) | rom(h + 3) << 8;
+        const int bytes = rom(h + (odd ? 7 : 4));
+        s.left = std::int16_t((x >> 1) * 2);
+        s.top = std::int16_t(s.y - std::int8_t(rom(h + 8)));
+        s.width = std::int16_t(bytes * 2);
+        s.height = rom(h + 9);
+        for (int r = 0; r < s.height; ++r) {
+            const int y = s.top + r;
+            if (y < 0 || y >= FrameBuffer::kHeight) continue;
+            for (int c = 0; c < bytes; ++c) {
+                const std::uint8_t v = rom(data + r * bytes + c);
+                for (int k = 0; k < 2; ++k) {
+                    const int px = s.left + c * 2 + k;
+                    if ((k ? v & 0x0f : v & 0xf0) && px >= 0 && px < FrameBuffer::kWidth)
+                        fb_.sprite_at[std::size_t(y) * FrameBuffer::kWidth + std::size_t(px)] = std::uint8_t(i + 1);
+                }
+            }
+        }
+    }
 }
 
 void OffroadMachine::begin_line(int line) {
@@ -741,7 +885,11 @@ void OffroadMachine::record_tiles(bool on) {
     record_tiles_ = on;
     fb_.has_spans = false;
     fb_.spans.clear();
-    if (on && frame_ > 0) build_spans();
+    fb_.has_sprites = false;
+    if (on && frame_ > 0) {
+        build_spans();
+        build_sprites();
+    }
 }
 
 // The background tile layout of the frame just drawn, from each line's scroll and bank:
@@ -876,11 +1024,15 @@ bool OffroadMachine::load_state(const std::uint8_t* data, std::size_t size) {
         back.io(magic, version, rom_size);
         serialize(back);
         rebuild_maps();
-        if (record_tiles_) build_spans();
+        if (record_tiles_) build_spans();  // the sprite list never changed
         return false;
     }
     rebuild_maps();
-    if (record_tiles_) build_spans();
+    sprite_list_recall();
+    if (record_tiles_) {
+        build_spans();
+        build_sprites();
+    }
     return true;
 }
 

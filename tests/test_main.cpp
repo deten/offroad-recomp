@@ -61,6 +61,7 @@
 #include "core/mods.h"
 #include "net/netplay.h"
 #include "present/hd_pack.h"
+#include "present/hd_scene.h"
 #include "present/image_ops.h"
 #include "input/step_repeat.h"
 
@@ -2611,6 +2612,294 @@ static bool hd_pack_check(const Romset& r) {
     return ok && replaced > 0;
 }
 
+// The list of sprites the HD scenes draw from: every truck's pose falls where the game drew
+// its sprite, the picture is the same without it, and a loaded state finds its list again.
+static bool sprite_list_check(const Romset& r) {
+    leland::OffroadMachine m(r), plain(r);
+    m.record_tiles(true);
+    std::vector<float> discard;
+    std::vector<std::uint8_t> state, now;
+    std::vector<FrameSprite> saved;
+    int listed = 0, trucks = 0, steep = 0, unmatched = 0;  // unmatched: frames with more or fewer trucks than shadows
+    double worst = 0;
+    for (int f = 0; f < 3000; ++f) {
+        m.run_frame(scripted_input(f));
+        plain.run_frame(scripted_input(f));
+        m.drain_audio(discard);
+        plain.drain_audio(discard);
+        const FrameBuffer& fb = m.frame();
+        if (fb.pens != plain.frame().pens || fb.palette != plain.frame().palette) {
+            std::printf("Sprite list check: the picture differs at frame %d\n", f);
+            return false;
+        }
+        if (f == 2600) {
+            m.save_state(state);
+            plain.save_state(now);
+            saved = fb.sprites;
+            if (state != now || !fb.has_sprites) {
+                std::printf("Sprite list check: %s\n", state != now ? "the state differs" : "no list in the race");
+                return false;
+            }
+        }
+        if (f == 2660) {
+            m.save_state(now);
+            if (!m.load_state(state.data(), state.size())) return false;
+            const std::vector<FrameSprite>& got = m.frame().sprites;
+            const bool same = m.frame().has_sprites && std::equal(saved.begin(), saved.end(), got.begin(), got.end(), [](const FrameSprite& a, const FrameSprite& b) {
+                                  return a.id == b.id && a.x == b.x && a.y == b.y && a.pose.facing == b.pose.facing;
+                              });
+            if (!same || !m.load_state(now.data(), now.size())) {
+                std::printf("Sprite list check: a loaded state has another list\n");
+                return false;
+            }
+        }
+        if (!fb.has_sprites) continue;
+        ++listed;
+        int bodies = 0, shadows = 0;
+        for (const FrameSprite& s : fb.sprites) {
+            if (s.gone) continue;
+            bodies += s.posed;
+            shadows += (s.flags & 0x0f) == 1 && (s.id & 15) == 0xd && s.id >= kTruckShadows && s.id < kTruckShadows + 32 * 16;
+        }
+        unmatched += bodies != shadows;
+        for (const FrameSprite& s : fb.sprites) {
+            if (!s.posed) continue;
+            ++trucks;
+            steep += (s.id & 15) == 0xd;
+            const double px = s.pose.x / 32.0, py = s.pose.y / 32.0, ph = s.pose.h / 32.0;  // track units
+            const double x = px + 0.33203 * py - 71, y = 241 - 0.6640625 * py - 0.75 * ph;
+            worst = std::max(worst, std::hypot(x - s.x, y - s.y));
+        }
+    }
+    const bool ok = listed > 500 && trucks > 1000 && worst < 3.0 && unmatched == 0;
+    std::printf("Sprite list check: %d frames, %d trucks (%d at their steepest), at most %.2f pixels from their pose, %d frames where one is missing: %s\n",
+                listed, trucks, steep, worst, unmatched, ok ? "OK" : "FAILED");
+    return ok;
+}
+
+// HD screens: known by their colours, parts and text by condition, and held while the game draws.
+static void test_hd_screens() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "offroad-screen-test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const fs::path shop = dir / "scenes" / "shop";
+    fs::create_directories(shop, ec);
+    auto flat = [&](const char* name, int w, int h, std::uint32_t colour) {
+        SDL_Surface* s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ARGB8888);
+        SDL_FillSurfaceRect(s, nullptr, colour);
+        CHECK(SDL_SavePNG(s, path_to_utf8(shop / name).c_str()));
+        SDL_DestroySurface(s);
+    };
+    flat("background.png", 1280, 960, 0xff204060u);
+    flat("lamp.png", 64, 64, 0xff00ff00u);
+    std::ofstream(shop / "scene.txt", std::ios::binary)
+        << "# a test\nview = 00000000000000ab\nview = 00000000000000ac\nscreen = 0 0 20 20 3 300 0 220 10 10 4 -5\n"
+           "background = background.png\npart = lamp.png 100 100 20 20 if 50 50 4 4 9 10\npart = none.png 1 1 5 5\n"
+           "part = lamp.png 1 1 5 5 if 1 2 3\ntext = 200 100 40 40 -9 if 50 50 4 4 9 10\nlight = 60\n";
+
+    SDL_Surface* screen = SDL_CreateSurface(640, 480, SDL_PIXELFORMAT_XRGB8888);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(screen);
+    CHECK(renderer != nullptr);
+    if (renderer) {
+        HdScenes scenes;
+        CHECK(scenes.load(dir) >= 1);
+        CHECK(!scenes.empty());
+        scenes.wait_screens();
+        std::vector<std::uint16_t> pens(320 * 240, 0);
+        std::vector<std::uint8_t> owner(pens.size(), 0);
+        std::vector<FrameSprite> sprites;
+        std::array<std::uint32_t, 1024> palette{};
+        palette.fill(0x3c3c3c);
+        palette[5 << 6] = 0xff00ff;
+        auto fill = [&](int x, int y, int w, int h, int colour) {
+            for (int j = y; j < y + h; ++j)
+                for (int i = x; i < x + w; ++i) pens[std::size_t(j * 320 + i)] = std::uint16_t(colour << 6 | 7);
+        };
+        palette[5 << 6 | 7] = 0xff00ff;
+        std::uint64_t serial = 0;
+        auto draw = [&](std::uint64_t view) {
+            HdScenes::Frame f;
+            f.pens = pens.data();
+            f.palette = palette.data();
+            f.sprites = &sprites;
+            f.sprite_at = owner.data();
+            f.view = view;
+            f.serial = ++serial;
+            SDL_SetRenderDrawColor(renderer, 1, 2, 3, 255);
+            SDL_RenderClear(renderer);
+            const bool drawn = scenes.draw(renderer, f, SDL_FRect{0, 0, 640, 480}, nullptr, 0);
+            SDL_FlushRenderer(renderer);
+            return drawn;
+        };
+        auto at = [&](int x, int y) {
+            Uint8 r = 0, g = 0, b = 0, a = 0;
+            SDL_ReadSurfacePixel(screen, x * 2, y * 2, &r, &g, &b, &a);
+            return unsigned(r) << 16 | unsigned(g) << 8 | b;
+        };
+        CHECK(!draw(0xff));  // another background
+        CHECK(draw(0xab));   // not drawn yet: black
+        CHECK(at(160, 120) == 0);
+        fill(0, 0, 20, 20, 3);
+        CHECK(draw(0xab));
+        CHECK(at(160, 120) == 0x204060);
+        CHECK(at(110, 110) == 0x204060);  // the lamp is out
+        fill(50, 50, 4, 4, 9);
+        fill(210, 110, 8, 8, 5);  // text
+        fill(230, 110, 8, 8, 9);  // ...but not this colour
+        CHECK(draw(0xac));
+        CHECK(at(110, 110) == 0x00ff00);
+        CHECK(at(214, 114) == 0xff00ff);
+        CHECK(at(234, 114) == 0x204060);
+        palette.fill(0xd0d0d0);  // a camera's flash
+        CHECK(draw(0xab));
+        CHECK((at(160, 120) & 255) > 0xa0);
+        palette.fill(0x3c3c3c);
+        fill(0, 220, 10, 10, 4);  // the second condition fails: the screen is held, then given up
+        CHECK(draw(0xab));
+        CHECK(at(160, 120) == 0x204060);
+        int held = 1;
+        while (held < 200 && draw(0xab)) ++held;
+        CHECK(held >= 30 && held < 200);
+        fill(0, 220, 10, 10, 0);
+        CHECK(draw(0xab));
+        SDL_DestroyRenderer(renderer);
+    }
+    SDL_DestroySurface(screen);
+    fs::remove_all(dir, ec);
+}
+
+// A scene made here: a green screen, a box for a truck, and no pickups.
+static void test_hd_scenes() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "offroad-scene-test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "scenes" / "one", ec);
+    fs::create_directories(dir / "scenes" / "broken", ec);
+    auto flat = [&](const char* name, std::uint32_t colour) {
+        SDL_Surface* s = SDL_CreateSurface(320, 240, SDL_PIXELFORMAT_XRGB8888);
+        SDL_FillSurfaceRect(s, nullptr, colour);
+        CHECK(SDL_SavePNG(s, path_to_utf8(dir / "scenes" / "one" / name).c_str()));
+        SDL_DestroySurface(s);
+    };
+    flat("background.png", 0xff20a040u);
+    flat("depth.png", 0xff8000ffu);  // level ground at height 0, all of it in the sun
+    const auto text = [](const fs::path& p, const char* s) { std::ofstream(p, std::ios::binary) << s; };
+    text(dir / "scenes" / "one" / "box.mtl", "newmtl team\nKd 1 1 1\n");
+    text(dir / "scenes" / "one" / "box.obj",
+         "mtllib box.mtl\nusemtl team\n"
+         "v -12 -6 0\nv 12 -6 0\nv 12 6 0\nv -12 6 0\nv -12 -6 8\nv 12 -6 8\nv 12 6 8\nv -12 6 8\n"
+         "f 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\nf 4 3 2 1\n");
+    text(dir / "scenes" / "one" / "scene.txt",
+         "# a test\nview = 00000000000000ab\nbackground = background.png\ndepth = depth.png\ntruck = box.obj\nteam_red = 0.8 0.01 0.01\n");
+    text(dir / "scenes" / "broken" / "scene.txt", "view = 00000000000000cd\nbackground = missing.png\n");
+
+    SDL_Surface* screen = SDL_CreateSurface(640, 480, SDL_PIXELFORMAT_XRGB8888);
+    SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(screen);
+    CHECK(renderer != nullptr);
+    if (renderer) {
+        HdScenes scenes;
+        CHECK(scenes.load(dir) >= 1);
+        CHECK(scenes.wait(0xab));
+        CHECK(!scenes.wait(0xcd));
+        std::vector<std::uint16_t> pens(320 * 240, 0);
+        std::vector<std::uint8_t> owner(pens.size(), 0);
+        std::array<std::uint32_t, 1024> palette{};
+        palette.fill(0xffffff);
+        palette[0x40] = 0x0000ff;
+        std::vector<FrameSprite> sprites(2);
+        FrameSprite& truck = sprites[0];
+        truck.id = 0x400b;
+        truck.posed = true;
+        truck.pose.x = 200 * 32;
+        truck.pose.y = 180 * 32;
+        truck.x = std::int16_t(200 + 0.33203 * 180 - 71);
+        truck.y = std::int16_t(241 - 0.6640625 * 180);
+        truck.left = std::int16_t(truck.x - 10);
+        truck.top = std::int16_t(truck.y - 10);
+        truck.width = truck.height = 20;
+        FrameSprite& money = sprites[1];  // a pickup, which this pack has no model for
+        money.id = 0x4007;
+        money.flags = 0x0a;
+        money.x = money.left = 40;
+        money.y = money.top = 200;
+        money.width = money.height = 8;
+        for (int y = 0; y < 240; ++y)
+            for (int x = 0; x < 320; ++x) {
+                const std::size_t i = std::size_t(y * 320 + x);
+                auto in = [&](const FrameSprite& s) { return x >= s.left && x < s.left + s.width && y >= s.top && y < s.top + s.height; };
+                if (in(truck)) pens[i] = 0x40, owner[i] = 1;   // blue: must not show
+                if (in(money)) pens[i] = 0x40, owner[i] = 2;   // stays
+                if (x >= 20 && x < 40 && y >= 20 && y < 30) pens[i] = 0x40;  // text: stays
+            }
+        HdScenes::Frame f;
+        f.pens = pens.data();
+        f.palette = palette.data();
+        f.sprites = &sprites;
+        f.sprite_at = owner.data();
+        f.view = 0xab;
+        f.serial = 1;
+        const SDL_FRect all{0, 0, 640, 480};
+        auto at = [&](int x, int y) {
+            Uint8 r = 0, g = 0, b = 0;
+            SDL_ReadSurfacePixel(screen, x * 2, y * 2, &r, &g, &b, nullptr);
+            return std::array<int, 3>{r, g, b};
+        };
+        CHECK(scenes.draw(renderer, f, all, nullptr, 0));
+        SDL_RenderPresent(renderer);
+        const auto ground = at(300, 20), body = at(truck.x, truck.y - 3), word = at(30, 25), bag = at(44, 204);
+        CHECK(std::abs(ground[0] - 0x20) < 4 && std::abs(ground[1] - 0xa0) < 4 && std::abs(ground[2] - 0x40) < 4);
+        CHECK(body[0] > 60 && body[0] > body[1] * 2 && body[0] > body[2] * 2);
+        CHECK(word[2] > 200 && word[0] < 40);
+        CHECK(bag[2] > 200 && bag[0] < 40);
+        // A flag the game leaves on the screen after dropping it from its list is still a flag.
+        auto red_at_flag = [&] {
+            const auto c = at(250, 108);
+            return c[0] > 200 && c[1] < 40 && c[2] < 40;
+        };
+        palette[0x80] = 0xff0000;
+        FrameSprite flag;
+        flag.id = 0x4147;
+        flag.flags = 0x09;
+        flag.x = flag.left = 248;
+        flag.y = 124;
+        flag.top = 100;
+        flag.width = 4;
+        flag.height = 24;
+        for (int y = 100; y < 124; ++y)
+            for (int x = 248; x < 252; ++x) pens[std::size_t(y * 320 + x)] = 0x80, owner[std::size_t(y * 320 + x)] = 3;
+        sprites.push_back(flag);
+        for (f.serial = 2; f.serial < 6; ++f.serial) {
+            if (f.serial == 3) {
+                sprites.pop_back();
+                for (std::uint8_t& o : owner)
+                    if (o == 3) o = 0;
+            }
+            CHECK(scenes.draw(renderer, f, all, nullptr, 0));
+            SDL_RenderPresent(renderer);
+            CHECK(!red_at_flag());
+        }
+        // ...but what was no sprite's is not.
+        for (int y = 100; y < 124; ++y)
+            for (int x = 248; x < 252; ++x) pens[std::size_t(y * 320 + x)] = 0x81;
+        palette[0x81] = 0xff0000;
+        CHECK(scenes.draw(renderer, f, all, nullptr, 0));
+        SDL_RenderPresent(renderer);
+        CHECK(red_at_flag());
+        // Screens without a scene, or with one that can't be read, are left to the game.
+        f.view = 0xee;
+        CHECK(!scenes.draw(renderer, f, all, nullptr, 0));
+        f.view = 0xcd;
+        CHECK(!scenes.draw(renderer, f, all, nullptr, 0));
+        scenes.clear();
+        CHECK(scenes.empty());
+    }
+    if (renderer) SDL_DestroyRenderer(renderer);
+    SDL_DestroySurface(screen);
+    fs::remove_all(dir, ec);
+}
+
 // --- Mods: IPS and BPS patches ------------------------------------------------------------
 
 // A BPS writer for the tests, with every kind of action.
@@ -4681,7 +4970,7 @@ int main(int argc, char** argv) {
         const bool rc_ok = recomp_check(r, 7200);
         const bool ev_ok = game_events_check(r) && time_trial_check(r) && ghost_check(r);
         const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
-        const bool hd_ok = hd_pack_check(r);
+        const bool hd_ok = hd_pack_check(r) && sprite_list_check(r);
         const bool net_ok = netplay_romset_check(r);
         const bool split_ok = arcade_sound_split_check(r);
         return ok && rc_ok && ev_ok && lookup_ok && hd_ok && net_ok && split_ok ? 0 : 1;
@@ -4736,6 +5025,8 @@ int main(int argc, char** argv) {
     test_mod_sources();
     test_best_times();
     test_game_watcher();
+    test_hd_scenes();
+    test_hd_screens();
     test_snes_watcher();
     test_leland_recompiled_blank();
     g_failures += nes_unit_tests();

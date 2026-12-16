@@ -75,6 +75,13 @@ void Presenter::submit(const FrameBuffer& fb) {
         s.spans = fb.spans;
         s.span_line = fb.span_line;
     }
+    s.has_sprites = s.has_spans && fb.has_sprites;
+    if (s.has_sprites) {
+        s.sprites = fb.sprites;
+        s.sprite_at = fb.sprite_at;
+        s.sprite_age = fb.sprite_age;
+        s.sprite_period = fb.sprite_period;
+    }
     s.serial = ++serial_;
 }
 
@@ -121,15 +128,7 @@ void Presenter::build(Slot& slot, const PresentSettings& s) {
             hd_pack_->compose(slot.pens.data(), w, h, slot.palette.data(), *slot.tiles, slot.spans,
                               slot.span_line.data(), hd_pixels_);
         if (!s.neutral_colour()) {
-            if (hd_lut_key_ != key) {
-                hd_lut_.resize(std::size_t(1) << 18);
-                for (std::uint32_t q = 0; q < (1u << 18); ++q) {
-                    auto expand = [](std::uint32_t v) { return (v << 2) | (v >> 4); };
-                    const std::uint32_t c = expand(q >> 12) << 16 | expand((q >> 6) & 63) << 8 | expand(q & 63);
-                    hd_lut_[q] = adjust_colour(c, s);
-                }
-                hd_lut_key_ = key;
-            }
+            make_hd_lut(s);
             for (auto& c : hd_pixels_) c = hd_lut_[(c >> 6 & 0x3f000) | (c >> 4 & 0xfc0) | (c >> 2 & 0x3f)];
         }
         ensure_texture(r_, slot.hd, slot.hd_w, slot.hd_h, w * k, h * k);
@@ -143,6 +142,36 @@ void Presenter::build(Slot& slot, const PresentSettings& s) {
         crt_expand(pixels_.data(), w, h, s.scanlines, crt_pixels_.data());
         if (slot.crt) SDL_UpdateTexture(slot.crt, nullptr, crt_pixels_.data(), w * kCrtScale * int(sizeof(std::uint32_t)));
     }
+}
+
+// The colour settings as a table, for pictures with more colours than a palette.
+void Presenter::make_hd_lut(const PresentSettings& s) {
+    const std::uint64_t key = settings_key(s);
+    if (hd_lut_key_ == key) return;
+    hd_lut_.resize(std::size_t(1) << 18);
+    for (std::uint32_t q = 0; q < (1u << 18); ++q) {
+        auto expand = [](std::uint32_t v) { return (v << 2) | (v >> 4); };
+        const std::uint32_t c = expand(q >> 12) << 16 | expand((q >> 6) & 63) << 8 | expand(q & 63);
+        hd_lut_[q] = adjust_colour(c, s);
+    }
+    hd_lut_key_ = key;
+}
+
+// The frame as an HD scene, when the pack has one for it.
+bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL_FRect& dst) {
+    if (!s.hd_tiles || s.crt || s.shader || !hd_scenes_ || hd_scenes_->empty() || !slot.has_sprites) return false;
+    const bool neutral = s.neutral_colour();
+    if (!neutral) make_hd_lut(s);
+    HdScenes::Frame f;
+    f.pens = slot.pens.data();
+    f.palette = slot.palette.data();
+    f.sprites = &slot.sprites;
+    f.sprite_at = slot.sprite_at.data();
+    f.age = slot.sprite_age;
+    f.period = slot.sprite_period;
+    f.view = view_hash(*slot.tiles, slot.spans);
+    f.serial = slot.serial;
+    return hd_scenes_->draw(r_, f, dst, neutral ? nullptr : hd_lut_.data(), settings_key(s) | 1);
 }
 
 SDL_FRect Presenter::compute_rect(ScaleMode mode, int out_w, int out_h, const Slot& slot) const {
@@ -264,14 +293,17 @@ void Presenter::draw(const PresentSettings& s, double blend_t, const SDL_FRect* 
             return;
         }
     }
-    if (blend) build(prev, s);
+    const bool scene = draw_scene(cur, s, dst);
+    if (blend && !scene) build(prev, s);
     // The CRT image is already 3x with its own pixel structure: always smooth it the rest of the way.
     auto image = [&](Slot& sl, float alpha) {
         if (s.crt && sl.crt) blit(sl.crt, sl.w * kCrtScale, sl.h * kCrtScale, dst, FilterMode::Smooth, alpha);
         else if (sl.hd_shown) blit(sl.hd, sl.hd_w, sl.hd_h, dst, s.filter, alpha);
         else if (sl.tex) blit(sl.tex, sl.w, sl.h, dst, s.filter, alpha);
     };
-    if (blend) {
+    if (scene) {
+        // Already there.
+    } else if (blend) {
         // Show prev -> cur as time advances toward the next emulated frame.
         // Smooths motion on displays that aren't a multiple of the game's frame rate,
         // at the cost of up to one emulated frame of latency.
@@ -281,7 +313,7 @@ void Presenter::draw(const PresentSettings& s, double blend_t, const SDL_FRect* 
         image(cur, 1.0f);
     }
 
-    if (s.scanlines > 0 && !s.crt) {
+    if (s.scanlines > 0 && !s.crt && !scene) {  // an HD scene has no lines to darken
         // Plain scanlines: darken the lower part of each source line.
         const float line_h = dst.h / float(h);
         for (int y = 0; y < h; ++y)
