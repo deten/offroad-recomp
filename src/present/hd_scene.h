@@ -57,6 +57,8 @@ public:
     bool empty() const { return entries_.empty() && screens_.empty(); }
     // Waits for the scene of this view to load, for tests and screenshots.
     bool wait(std::uint64_t view);
+    std::size_t tracks() const { return entries_.size(); }
+    std::size_t screens() const { return screens_.size(); }
     void wait_screens() { screens_.wait(); }
 
     struct Frame {

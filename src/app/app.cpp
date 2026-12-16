@@ -2185,7 +2185,10 @@ void App::apply_hd_pack() {
     presenter_->set_hd_scenes(&hd_scenes_);
     if (scenes > 0) {
         SDL_Log("HD pack %s: %d scenes, %zu tiles", hd_loaded_.c_str(), scenes, hd_pack_.count());
-        show_toast("HD pack: " + std::to_string(scenes) + (scenes == 1 ? " track" : " tracks"));
+        const std::size_t t = hd_scenes_.tracks(), n = hd_scenes_.screens();
+        std::string what = t ? std::to_string(t) + (t == 1 ? " track" : " tracks") : "";
+        if (n) what += (t ? ", " : "") + std::to_string(n) + (n == 1 ? " screen" : " screens");
+        show_toast("HD pack: " + what);
         return;
     }
     SDL_Log("HD tile pack %s: %zu tiles at %dx%s", hd_loaded_.c_str(), hd_pack_.count(), hd_pack_.scale(),
