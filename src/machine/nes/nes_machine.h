@@ -48,6 +48,7 @@ public:
     // This dump has been played through the port's tests. Others may run the game at another
     // pace, so their times and winnings stay off the leaderboards.
     bool checked() const { return checked_; }
+    bool ranked() const { return ranked_; }
     // The code in this cartridge uses the addresses of nes_ram.h (nes_marks.h). Without it the
     // game plays, but nothing can be read from its RAM: no rumble, achievements or Time Trial.
     bool map_known() const { return map_known_; }
@@ -99,7 +100,7 @@ private:
     std::unique_ptr<Nes> nes_;
     std::string title_;
     std::string sha1_, folder_;
-    bool checked_ = false, map_known_ = false;
+    bool checked_ = false, ranked_ = false, map_known_ = false;
     ram::Screens screens_;
     std::size_t race_table_ = 0;  // the list of races, in the ROM
     bool started_ = false;  // Start has been pressed (for attract_mode without the map)

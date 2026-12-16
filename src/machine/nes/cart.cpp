@@ -19,11 +19,11 @@ struct KnownDump {
     const char* sha1;
     bool pal, checked;
 };
-// The cartridge's releases, by the SHA-1 No-Intro lists for each without its header.
-// `checked`: a dump has been through offroad_tests --nes; the other is known by name only.
+// The cartridge's releases, by the SHA-1 No-Intro lists for each without its header,
+// the USA one first. `checked`: a dump has been through offroad_tests --nes.
 constexpr KnownDump kKnown[] = {
     {"Ivan \"Ironman\" Stewart's Super Off Road (USA)", "nes-usa", "61df677041a4899a8cd6eeeb1f789a2c70adb482", false, true},
-    {"Ivan \"Ironman\" Stewart's Super Off Road (Europe)", "nes-europe", "e83443c990d36dd3c851a317fafc87f2abf4a944", true, false},
+    {"Ivan \"Ironman\" Stewart's Super Off Road (Europe)", "nes-europe", "e83443c990d36dd3c851a317fafc87f2abf4a944", true, true},
 };
 
 constexpr std::size_t kMaxFile = 4u << 20;
@@ -101,6 +101,7 @@ bool parse_cart(const std::vector<std::uint8_t>& bytes, Cartridge* out, std::str
             c.name = k.name;
             c.folder = k.folder;
             c.checked = k.checked;
+            c.ranked = &k == &kKnown[0];
             c.pal = k.pal;
         }
     *out = std::move(c);

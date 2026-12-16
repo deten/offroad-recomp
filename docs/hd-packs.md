@@ -8,7 +8,7 @@ Packs work with every arcade romset (rev 4, rev 3 and the Track-Pak) and with th
 
 ## The HD art
 
-The arcade version (revision 4) offers its HD art before the first game, and has it under Options, **HD Art**: all eight tracks and the trucks. The other screens stay as the game draws them.
+The arcade version (revisions 4 and 3) offers its HD art before the first game, and has it under Options, **HD Art**: all eight tracks and the trucks. The other screens stay as the game draws them.
 
 - It comes from this project's GitHub releases, in 9 parts, about 210 MB in all, and only when you ask for it. Nothing is asked of GitHub otherwise: each version of the port knows which art it goes with.
 - It downloads while you play, can be stopped and carries on where it was, also after the port was closed. Every part is checked against its fingerprint (SHA-256) before it is used. It switches on by itself when it is complete.
@@ -105,7 +105,7 @@ hd-packs/My Pack/trucks/truck.obj
 | Sidewinder | `e702dbf5a97be3c6` | 241 |
 | Wipeout | `951c0f8381eb1f8b` | 241 |
 
-Trucks are drawn from the positions and angles in the game's memory, so they turn, pitch and roll freely where the original picks from a set of pictures. That memory is known for revision 4; other arcade revisions don't show scenes' trucks.
+Trucks are drawn from the positions and angles in the game's memory, so they turn, pitch and roll freely where the original picks from a set of pictures. That is known for revisions 4 and 3, whose tracks are the same but for the shading of the ground in Big Dukes and Wipeout: a scene made for revision 4's view shows in both. The Track-Pak doesn't show scenes' trucks.
 
 ### The other screens
 

@@ -744,15 +744,15 @@ How it was checked. `offroad_tests --nes <dump>`: music alone and effects alone 
 ## 19. Phase 12: every version
 
 ### 19.1 The releases
-No-Intro's public lists name these releases; the SHA-1s are of the ROM without a copier or iNES header. Only the USA dumps were at hand.
+No-Intro's public lists name these releases; the SHA-1s are of the ROM without a copier or iNES header. Every one has been through `offroad_tests` with a real dump.
 
 | Release | Size | SHA-1 | Checked with a dump |
 |---|---|---|---|
 | SNES, USA | 524,288 | `1784c53c1b60047337109a5a9bf6a638d77b4219` | yes |
-| SNES, Europe | 524,288 | `51066be2f620798efdc96f937aa3407c51118904` | no |
-| SNES, Japan | 524,288 | `ce9c7bbba7a7259c063ce921ee5f149d507f510b` | no |
+| SNES, Europe | 524,288 | `51066be2f620798efdc96f937aa3407c51118904` | yes |
+| SNES, Japan | 524,288 | `ce9c7bbba7a7259c063ce921ee5f149d507f510b` | yes |
 | NES, USA | 131,072 | `61df677041a4899a8cd6eeeb1f789a2c70adb482` | yes |
-| NES, Europe | 131,072 | `e83443c990d36dd3c851a317fafc87f2abf4a944` | no |
+| NES, Europe | 131,072 | `e83443c990d36dd3c851a317fafc87f2abf4a944` | yes |
 
 A dump that isn't listed still loads when it says it is the game: the SNES header's title and checksum, or the NES credit text.
 
@@ -768,7 +768,76 @@ A dump that isn't listed still loads when it says it is the game: the SNES heade
 Which console a cartridge is for: the known dump, else the SNES header's region byte (2 to 12, or 17), else the NES 2.0 header's timing or the old header's TV bit.
 
 ### 19.3 Finding the game's variables
-`snes_marks.h` and `nes_marks.h` hold short runs of instructions that use each address the port reads, as hashes with the addresses left out. At load every place in the ROM is compared (`machine/code_marks.h`), and each match gives the address that ROM uses. The map is known when every variable is found where `snes_ram.h` or `nes_ram.h` says. The lists of races and the NES's table of screens may be anywhere: they are used where they are found. Otherwise everything that reads the game's memory is off. Leaderboards take times only from dumps checked with the port: the game's clock counts frames, so a 50 Hz race reads the same time while taking a fifth longer.
+`snes_marks.h` and `nes_marks.h` hold short runs of instructions that use each address the port reads, as hashes with the addresses left out. At load every place in the ROM is compared (`machine/code_marks.h`), and each match gives the address that ROM uses. The map is known when every variable is found where `snes_ram.h` or `nes_ram.h` says. The lists of races and the NES's table of screens may be anywhere: they are used where they are found. Otherwise everything that reads the game's memory is off. In the real European and Japanese dumps every variable was found where the USA one keeps it. Leaderboards take times only from the USA cartridges and arcade revision 4: the game's clock counts frames, so a 50 Hz race reads the same time while taking a fifth longer, and the Japanese cartridge and revision 3 drive at another pace (on Wipeout the same computer truck takes 1:01.04 in the Japanese cartridge and 1:02.03 in the USA one; Ironman 1:11.42 in revision 3 and 1:17.06 in revision 4).
 
 ### 19.4 Tests without the cartridges
-The USA games stand in for the others: marked as European, run at 50 Hz, and on the SNES with the list of races moved elsewhere and the old one spoiled. Time trials, ghosts, online play and the recompiled code must all work as at 60 Hz, and a ROM with a variable moved must be noticed.
+Before the dumps were at hand, the USA games stood in, and these tests remain. They stand in for the others: marked as European, run at 50 Hz, and on the SNES with the list of races moved elsewhere and the old one spoiled. Time trials, ghosts, online play and the recompiled code must all work as at 60 Hz, and a ROM with a variable moved must be noticed.
+
+## 20. Phase 13: a track builder (research)
+
+Findings from the arcade game, revision 4. Nothing in the port uses them yet.
+
+### 20.1 What a track is
+All of a track is data: the race code looks it up by layout number (E045) and holds nothing about a track except the screen offset of layouts 0 and 3 and some special handling of layout 0. A track put in the place of layouts 1, 2 or 4 to 7, in the port's copy of the ROM, needs no change to the code. The tables are in [ram-map.md](ram-map.md), "What a track is made of".
+
+| Part | Size | Can be worked out from a drawn road? |
+|---|---|---|
+| Ground: 44 by 44 cells, each flat, or split into four triangles | 5 to 13 KB | yes |
+| Walls: cells that rise 64 units in one step | in the ground | yes |
+| Lap zones, with the distance round the lap | 7 bytes each, 14 to 25 of them | yes |
+| The line the computer trucks drive | 100 to 200 bytes | yes |
+| Starting grid, money and nitro places | under 100 bytes | yes |
+| Lap board, track name, starter | 2 to 4 bytes each | yes |
+| Flags, pennants, scenery drawn over trucks | 8 bytes each | optional; may be empty |
+| Picture | the port draws it | yes |
+
+The ground needs a 32 KB bank of the ROM copy while the track is in use (bank 7, which holds the ground of layouts 5 to 7), and it must be put back afterwards. The smaller lists fit in unused ROM at D1B9 and 8FF0.
+
+### 20.2 What was tried
+A road drawn as a loop of points was turned into every part above by a script and raced by the game's own code.
+
+- **1,000 random tracks** of 85 to 135 cells a lap, with jumps, ridges, dips, bumps and water, driven by four computer trucks: all 1,000 races finished. An earlier 440 had two that hung (20.3).
+- **A player's truck**, steered by a script, finished a race and a Time Trial on a new track. The game timed both, and after the race went on to the winners' page, the Speed Shop and the next race.
+- **The picture** was drawn from the heights and put behind the game's own trucks, lap board and a newly made name sprite.
+
+| Tried | Result |
+|---|---|
+| Road 4 cells wide or less | no truck gets round |
+| Road 5 cells wide | finishes, but slowly and against the walls; 6 or more is right, 7 to 8 is typical |
+| Jumps and ridges 10 to 45 high | all finish |
+| Dips to 40 deep | all finish |
+| Bumps all the way round | finishes |
+| Figure of eight, crossing on the level | finishes; trucks sometimes take the wrong arm and come back |
+
+### 20.3 Rules a builder must keep
+- **No notch or spur in a wall narrower than two cells.** The wall code pushes a truck out and looks again until it is clear, so a truck in such a notch is pushed from side to side for ever and the game hangs. Smoothing the walls by a 3 by 3 block removes them.
+- **No steep cell without a direction.** A wall whose normal is nearly upright but below the wall limit hangs it too.
+- **One height to a place**, so no bridges or tunnels.
+- **One screen** in the game's own picture: there is no scrolling. The world itself can be larger (20.4).
+- **The start on a level straight along X.** The four trucks need about five cells of it.
+- **Four laps and four trucks**, as in the game.
+
+Water only splashes. It does not slow a truck: laps were the same to the frame with and without it.
+
+### 20.4 Wider and larger tracks
+The original world is 44 by 44 cells, the size of the 4:3 screen. Nothing in the race code holds it there but four limits in the code (B565, B56B, B5A7, B5AD) and the table of rows at A400, which is data. With those changed in the port's copy of the ROM, random tracks were raced by four computer trucks, on the game's own code:
+
+| World | For | Finished | Lap |
+|---|---|---|---|
+| 44 by 44 | 4:3, as now | 1,000 of 1,000 | 85 to 135 cells |
+| 62 by 44 | a whole 16:9 screen | 100 of 100 | 106 to 160 cells in the first six |
+| 64 by 64 | larger than a screen, about twice the ground | 100 of 100 | 184 to 249 cells in the first twelve |
+
+64 by 64 is the limit: the computer trucks' line keeps its places in six bits, and the distance round a lap is one byte, so at most 255 cells. The ground took up to 20 KB of the 30 KB there is.
+
+What the port has to do for it:
+- **Draw the whole picture**: ground, trucks, dust and lap board, from the game's positions, as it does for the HD tracks. The game's own picture stays 320 by 240.
+- **Follow the truck** on a 64 by 64 track, or show it all smaller. 62 by 44 needs neither.
+- **Keep money and nitro in the old area**: their places are screen bytes.
+
+### 20.5 Stages
+1. **Proof in the port.** A track file is loaded into a spare layout, with a picture drawn by the port in the arcade's colours, for Time Trial and a race. Still to be checked there: recompiled code, save states, rewind, and that the original tracks come back untouched.
+2. **The editor**, from the main menu: draw the road, set its width, place jumps, bumps, dips and water, and drive it at once. The lap zones, the computer trucks' line and the walls are made by the port, and the rules above are kept for the user.
+3. **Sharing**: a small track file, with best times and ghosts for each track. Online play needs the same track on every computer.
+
+Open questions: an HD picture for a new track, and whether the SNES and NES versions could take one; their formats have not been looked at.

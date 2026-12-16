@@ -99,8 +99,17 @@ private:
     // The playing cartridge's release, as the corner of the menu shows it: "Super Off Road (Europe)".
     std::string cartridge_label() const;
     // The playing game's times and winnings count on the leaderboards: the arcade's, and those
-    // of the cartridges the port has been checked on.
+    // of the USA cartridges.
     bool ranked() const;
+    // Where the arcade version loaded keeps what the port reads; nullptr when not known.
+    const leland::RamMap* arcade_map() const;
+    // The cartridges Options > Gameplay can change to, the one playing first.
+    struct Release {
+        std::filesystem::path file;
+        std::string region;  // "Europe"
+    };
+    std::vector<Release> releases_;
+    void find_releases();
     // The SNES version's folder for saves and its code map: its own with mods on.
     std::filesystem::path snes_dir() const {
         return snes_mods_hash_ ? data_dir_ / "modded" / mod_folder_name(snes_folder().c_str(), snes_mods_hash_)

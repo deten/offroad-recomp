@@ -43,6 +43,42 @@ Time Trial uses the list's first entry instead: it is data, read through the ban
 
 Pointing E6E3 at another entry between races picks the next race's track: set to 54DD (07) on the continue screen, the next race ran on Wipeout, named on screen. The first race of a game can't be picked that way: the routines at 0317 and 5510 put 54CA back in E6E3 in the same frame the list is read. A Time Trial would change those two `LD HL,54CA` instructions to point at a few bytes of RAM holding the chosen track, then FF and 54CA. E9E9–EF47 stayed 0 throughout a game and 45,000 frames of attract mode, so it is a candidate for those bytes.
 
+### What a track is made of
+
+Found in the code and checked by racing tracks made from nothing ([phase0-research.md](phase0-research.md), section 20). Tables of 8 are by layout; tables of 16 hold the reversed layouts after the first eight. Addresses from 2000 to 9FFF are in bank 0 unless said otherwise. A cell is 8 units, 1/44 of the world each way; X runs right and Y away.
+
+| Table | Entries | Holds |
+|---|---|---|
+| 54C2 | 8 bytes | Bank of the ground data |
+| 531E | 8 words | The ground: 44 by 44 words, row by row from Y 0, each the address of a surface. With bit 0 set it is the address of four words instead, a surface for each quarter of the cell (near, right, left, far) |
+| 548E, 549E, 54AE | 8 words, 8 words, 8 bytes | The picture's scroll across and down, and its bank |
+| 0399 | 8 words | Palette |
+| 54BA | 8 bytes | Music |
+| 5356, 53F6, 544E | 16 words | Lists of the four trucks' starting X, Y and height |
+| 532E | 16 words | List of their starting directions (bytes; 0 is +X, 80 is −X) |
+| A8F4 | 16 words | Lap zones, 7 bytes each: first and last X cell, first and last Y cell, distance at its start, length (corners), kind. Kinds 0 to 3 run straight along +X, +Y, −X, −Y; 4 to 11 are corners. Bit 7 of the kind marks the last |
+| 7B02 | 16 words | The computer trucks' line (below) |
+| 3F06 | 16 words | Money and nitro places, 3 bytes each: half the screen X, screen Y, depth. FF ends the list |
+| B1DF, B30D | 16 words | Pennants and flags, 8 bytes each: the cells that strike it, depth, screen X and Y. A first byte with bit 7 ends the list |
+| 4087 | 16 words | Scenery drawn over the trucks, 8 bytes each: X, Y, flags, depth, sprite. A second byte of 80 ends the list |
+| 41A4, 41C4, 41E4 | 16 words, 16 words, 16 bytes | The starter's X, Y and kind |
+| 4D24, 4D34 | 8 words | The lap board's X and Y |
+| 4D44, 4D54, 4D6C | 8 words, 8 bytes, 8 words | The track name's X and Y, and its sprite |
+
+A surface is 4 bytes: the normal's X, Y and Z (its length about 127), then the height at the cell's near left corner. Bit 7 of Z is water, which splashes but does not slow a truck. A surface whose Z is below 26 (hex) is a wall.
+
+The computer trucks' line is a list of cells to steer for, 2 bytes each (X, Y), with these commands among them:
+
+| Bytes | Meaning |
+|---|---|
+| 80 a b | The cells that follow are for lap zones a to b |
+| 81 address | Go on from there |
+| 82 x x | Speed the grey truck up or down by how far the leading player is ahead |
+| 83 n, 84 n | Set two values for the truck, usually 28 and 7F (hex); what each does is not pinned down |
+| 85 a b | Use a nitro in zones a to b when behind |
+| 87 | End |
+| 40 a b address, 41 n address, 42 a b address | Go there by zone, by chance, or by the truck's skill |
+
 ## Menu cursor
 
 The initials, birthdate, country and Speed Shop screens all move one cursor with the steering spinner.
@@ -157,15 +193,42 @@ The sound board mixes six 8-bit DACs and a 10-bit DAC, and music and effects tak
 - **Sounds.** The table at FABE:39B9 describes each sound by number. The music player starts only 20–26 (instruments) and 27–2E (drums), and no command starts one of those, so **a note is music when its sound's number is 20–2F**.
 - **Splitting the 10-bit DAC.** The music's share of a written value is the sum, over the listed music notes, of the sample each has just played less its bias; the rest is effects. A note that has just ended is already off the list while its last sample is still in the sum, so a sum with no effects in it counts as music.
 
-The port knows the program by a hash of its code and leaves any other alone (no separate volumes). `offroad_tests --romset` plays every command's sound alone with the music off and with the effects off: 26 songs and 23 effects, each silent on the other side. In the headless runner, `OFFROAD_SOUNDMIX=<music>,<effects>` sets the two volumes, `OFFROAD_MIXLOG` logs each DAC's activity for each, and `OFFROAD_SOLO` keeps one.
+The port knows the program by a hash of its code and leaves any other alone (no separate volumes). `offroad_tests --romset` plays every command's sound alone with the music off and with the effects off: 26 songs (20 in rev 3) and 23 effects, each silent on the other side. In the headless runner, `OFFROAD_SOUNDMIX=<music>,<effects>` sets the two volumes, `OFFROAD_MIXLOG` logs each DAC's activity for each, and `OFFROAD_SOLO` keeps one.
 
 ## Other versions
 
-Rev 3 and the Track-Pak load and run with the machine differences MAME lists, but nobody has compared their RAM with this map yet. Until then the port reads events only on rev 4.
+Found by matching each version's code with rev 4's, its addresses left out, then watched in its own races and menus. Whatever isn't listed is where rev 4 keeps it, the trucks' records included. The port has these in `offroad_ram.cpp` (`RamMap`). Nobody has compared the two-player Track-Pak yet, so the port reads nothing there.
+
+| | Rev 4 | Rev 3 | Track-Pak |
+|---|---|---|---|
+| Race routine (E004) | 7889 | 77FF | 7B39 |
+| Outside races | 77C9 | 773D | 7A39 |
+| Truck's routine: setting up, then racing | 515F, 521D | 50E3, 51A1 | 5355, 5413 |
+| A RET in the fixed ROM | 0328 | 0310 | 032B |
+| The order of races (ROM) | 54CA | 544E | 5710 |
+| Pairs of trucks touching | E676 | E676 | E679 |
+| Winner's time | E684 | E684 | E687 |
+| The physics' workspace | E688 | E688 | E68B |
+| Lap board's clock | E7E5 | E7E5 | E7F0 |
+| A player's truck (+76) in a race | 1 | 3 | 1 |
+| Nitros at the start | 20 | 25 | 20 |
+| Screens: choice of truck | | | 5366 |
+| Initials | 4653 | 45ED | 320D |
+| Month, day, year | 4D8A, 4EF1, 508D | 4D01, 4E68, 5004 | 3D7F, 3EE6, 4082 |
+| Year list scrolling | 4FFB | 4F72 | 3FF0 |
+| Country | 5690 | 560B | 4685 |
+| Speed Shop | 4019 | 3FAF | 2BC9 |
+| Sound program (80186 ROM) | FABE0 | FACC0 | FAF70 |
+| Its effects start at sound | 30 | 30 | 2B |
+
+- The Track-Pak opens with a choice of truck or dune buggy: E1x6E is 0 for the upper picture and 16 for the lower, and the cursor moves on 20-odd spinner counts instead of 11.
+- Its layouts 0 to 7 are Cutoff Pass, Boulder Hill, Redoubt-about, Rio Trio, Leapin' Lizards, Shortcut, Pig Bog and Volcano Valley, the SNES version's other eight in the same order.
+- Rev 3's tracks are rev 4's. Only the shading of the ground in Big Dukes and Wipeout differs. Its sprites have rev 4's numbers, but for the tracks' names, which are two earlier (4084 to 4154).
+- The sound program is the same code in all three, with other sounds and songs: rev 3 has 20 songs, the others 26.
 
 ## Still to find
 
 - Upgrade levels bought in the Speed Shop (tyres, shocks, acceleration, top speed).
 - Each truck's own finishing time: the race ends when the winner finishes, so the others may not have one. Lap times can be read off the race clock (E515) as each truck's laps (+86) step.
 - The track records and players' best and average times the results screen shows ("Record (XXX): 99.99", "Avg", "Best"). E984–E994 held BCD 99 99 … through a race, the default record for each track.
-- The Track-Pak and rev 3 sets, once those romsets are supported.
+- The two-player Track-Pak, once someone has that romset.

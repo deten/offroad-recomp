@@ -76,6 +76,8 @@ The game's program for the sound unit starts at $0400 of its RAM and plays eight
 - An effect takes over track 6, or 7 when 6 is busy, by priority ($04CE; pointers at $1060 and $1070, priorities at $1080). There are eight effects.
 - Each track's place in its data is at $30 + 2·n. The effects' data starts at $434A, past the songs' tracks 6 and 7, so **voices 6 and 7 play an effect while their track's pointer is at or past effect 1's** and everything else is music.
 
+The European and Japanese cartridges have a newer build of the program, the same in both: an effect takes over track 5, 6 or 7 (the routine is at $04BC; pointers at $1460 and $1470, priorities at $1480), so there voices 5 to 7 are the ones to look at.
+
 The port uses this for the Music and Effects volumes, which change only what is heard: the registers, the echo and the RAM stay as they were. `offroad_tests --snes` runs the console whole, with music only and with effects only: the game runs the same, and the two parts add up to the whole within 1 of 32,767 wherever the console's own mix doesn't clip.
 
 ## Not mapped

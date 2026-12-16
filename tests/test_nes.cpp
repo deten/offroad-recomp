@@ -390,7 +390,7 @@ void test_cart() {
     auto fits = [](const fs::path& p) {
         Cartridge x;
         std::string e;
-        return load_cart(p, &x, &e) && x.id != CartId::Other && e.empty() && (x.source == "game.nes");
+        return load_cart(p, &x, &e) && x.id != CartId::Other && e.empty() ? x.source == "better.nes" ? 2 : 1 : 0;
     };
     auto found = find_dump_in(dir, {".nes"}, fits);
     CHECK(found && found->filename() == "B Super Off Road (USA).zip");
@@ -399,6 +399,9 @@ void test_cart() {
         .write(reinterpret_cast<const char*>(other.data()), std::streamsize(other.size()));
     found = find_dump_in(dir, {".nes"}, fits);
     CHECK(found && found->filename() == "B Super Off Road (USA).zip");
+    CHECK(zip("C Super Off Road (Europe).zip", "better.nes", ines(bank, 4)));  // a better find
+    found = find_dump_in(dir, {".nes"}, fits);
+    CHECK(found && found->filename() == "C Super Off Road (Europe).zip");
     CHECK(!find_dump_in(dir / "missing", {".nes"}, fits));
     fs::remove_all(dir);
 }

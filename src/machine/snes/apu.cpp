@@ -12,12 +12,31 @@ constexpr int kTimerPeriod[3] = {128, 128, 16};                      // 8 kHz, 8
 constexpr int kClearCycles = 2400;
 
 // The game's sound program: eight tracks, one per voice. A song loads all eight; an effect
-// takes over track 6 or 7. The start of its routine that starts an effect identifies it.
-constexpr std::uint16_t kEffectStart = 0x04ce;
-constexpr std::uint8_t kEffectCode[] = {0xfd, 0xe5, 0xfd, 0x02, 0xf0, 0x13, 0xe5, 0xff, 0x02, 0xf0, 0x1a, 0xf6,
-                                        0x80, 0x10, 0x65, 0x00, 0x03, 0xb0, 0x06, 0x65, 0x01, 0x03, 0xb0, 0x0d};
+// takes over one of the last two, or three in the European and Japanese cartridges' newer
+// program. The start of its routine that starts an effect tells which program it is.
+struct SoundProgram {
+    std::uint16_t effect_start;
+    std::uint8_t effect_code[24];
+    std::uint16_t effect_low, effect_high;  // where each effect's track is
+    int first_voice;                        // the first an effect can take over
+};
+constexpr SoundProgram kPrograms[] = {
+    {0x04ce,
+      {0xfd, 0xe5, 0xfd, 0x02, 0xf0, 0x13, 0xe5, 0xff, 0x02, 0xf0, 0x1a, 0xf6,
+      0x80, 0x10, 0x65, 0x00, 0x03, 0xb0, 0x06, 0x65, 0x01, 0x03, 0xb0, 0x0d},
+     0x1060, 0x1070, 6},
+    {0x04bc,
+     {0xfd, 0xe5, 0xfd, 0x02, 0xf0, 0x1f, 0xe5, 0xff, 0x02, 0xf0, 0x26, 0xf6,
+      0x80, 0x14, 0x65, 0xc3, 0x02, 0xb0, 0x12, 0x65, 0xc5, 0x02, 0xb0, 0x19},
+     0x1460, 0x1470, 5},
+};
 constexpr std::uint16_t kTrackPointer = 0x30;                        // two bytes per track
-constexpr std::uint16_t kEffectLow = 0x1060, kEffectHigh = 0x1070;  // where each effect's track is
+
+const SoundProgram* program_in(const std::uint8_t* ram) {
+    for (const SoundProgram& p : kPrograms)
+        if (std::equal(std::begin(p.effect_code), std::end(p.effect_code), ram + p.effect_start)) return &p;
+    return nullptr;
+}
 } // namespace
 
 Apu::Apu() : dsp_(ram_.data()) {
@@ -115,7 +134,7 @@ void Apu::tick(int cycles) {
 }
 
 bool Apu::splits_sound() const {
-    return loader_ != Loader::Off || std::equal(std::begin(kEffectCode), std::end(kEffectCode), ram_.begin() + kEffectStart);
+    return loader_ != Loader::Off || program_in(ram_.data()) != nullptr;
 }
 
 void Apu::set_sound_mix(float music, float effects) {
@@ -125,12 +144,14 @@ void Apu::set_sound_mix(float music, float effects) {
     if (music_gain_ == 256 && effects_gain_ == 256) dsp_.set_gains(0, 256, 256);
 }
 
-// The voices playing an effect: those of tracks 6 and 7 while they read the effects' data,
+// The voices playing an effect: those of the last tracks while they read the effects' data,
 // which lies past every song's.
 std::uint8_t Apu::effect_voices() const {
-    const int first = ram_[kEffectLow + 1] | ram_[kEffectHigh + 1] << 8;  // effect 1 is the lowest
+    const SoundProgram* program = program_in(ram_.data());
+    if (!program) return 0;
+    const int first = ram_[program->effect_low + 1u] | ram_[program->effect_high + 1u] << 8;  // effect 1 is the lowest
     std::uint8_t mask = 0;
-    for (int v = 6; v < 8; ++v) {
+    for (int v = program->first_voice; v < 8; ++v) {
         const int at = ram_[std::size_t(kTrackPointer + v * 2)] | ram_[std::size_t(kTrackPointer + v * 2 + 1)] << 8;
         if (at >= first) mask |= std::uint8_t(1 << v);
     }

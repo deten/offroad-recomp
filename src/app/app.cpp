@@ -69,51 +69,73 @@ constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 App::App() = default;
 
 namespace {
-// Whether a file holds a console version of the game, going by its contents.
-bool is_snes_dump(const std::filesystem::path& p) {
+// How good a dump of the game a file holds, going by its contents: 0 when it isn't one, then
+// an unlisted one, a listed one, one the port was checked on, and best the USA release.
+int dump_rank(bool ranked, bool checked, bool listed) { return ranked ? 4 : checked ? 3 : listed ? 2 : 1; }
+int snes_dump_rank(const std::filesystem::path& p) {
     snes::Cartridge cart;
     std::string err;
-    return snes::load_cart(p, &cart, &err) && cart.id != snes::CartId::Other;
+    if (!snes::load_cart(p, &cart, &err) || cart.id == snes::CartId::Other) return 0;
+    return dump_rank(cart.ranked, cart.checked, cart.id == snes::CartId::Known);
 }
-bool is_nes_dump(const std::filesystem::path& p) {
+int nes_dump_rank(const std::filesystem::path& p) {
     nes::Cartridge cart;
     std::string err;
-    return nes::load_cart(p, &cart, &err) && cart.id != nes::CartId::Other;
+    if (!nes::load_cart(p, &cart, &err) || cart.id == nes::CartId::Other) return 0;
+    return dump_rank(cart.ranked, cart.checked, cart.id == nes::CartId::Known);
+}
+bool is_snes_dump(const std::filesystem::path& p) { return snes_dump_rank(p) > 0; }
+bool is_nes_dump(const std::filesystem::path& p) { return nes_dump_rank(p) > 0; }
+
+// The part of a release's title in brackets: "Europe" of "Super Off Road (Europe)".
+std::string region_of(const std::string& title) {
+    const std::size_t at = title.rfind('('), end = title.find(')', at == std::string::npos ? 0 : at);
+    return at == std::string::npos || end == std::string::npos ? std::string() : title.substr(at + 1, end - at - 1);
 }
 
-// What --game names: an arcade romset, a cartridge dump, or a folder of either. Returns the
-// cartridge dumps (at most one for each console: one the port was checked on, else a listed
-// one, else any), and leaves anything else to the romset loader, in `arcade`.
-std::vector<std::filesystem::path> console_dumps_in(const std::filesystem::path& p, std::optional<std::filesystem::path>* arcade) {
+// The game files in a folder that could be a cartridge dump, in name order.
+std::vector<std::filesystem::path> dump_files_in(const std::filesystem::path& dir) {
     std::error_code ec;
-    if (!std::filesystem::is_directory(p, ec)) {
-        if (is_snes_dump(p) || is_nes_dump(p)) return {p};
-        *arcade = p;
-        return {};
-    }
-    std::vector<std::filesystem::path> files, zips, out;
-    for (std::filesystem::directory_iterator it(p, ec), end; !ec && it != end; it.increment(ec)) {
+    std::vector<std::filesystem::path> files;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         const auto& e = *it;
         std::error_code fec;
         if (!e.is_regular_file(fec) || e.file_size(fec) > (8u << 20) || files.size() >= 500) continue;
         std::string ext = path_to_utf8(e.path().extension());
         for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
         if (ext == ".zip" || ext == ".sfc" || ext == ".smc" || ext == ".nes") files.push_back(e.path());
-        if (ext == ".zip") zips.push_back(e.path());
     }
     std::sort(files.begin(), files.end());
-    std::sort(zips.begin(), zips.end());
+    return files;
+}
+
+// What --game names: an arcade romset, a cartridge dump, or a folder of either. Returns the
+// cartridge dumps (at most one for each console: one of `played`, the files played last, else
+// the USA release, else the best there is), and leaves anything else to the romset loader, in
+// `arcade`.
+std::vector<std::filesystem::path> console_dumps_in(const std::filesystem::path& p, std::optional<std::filesystem::path>* arcade,
+                                                    std::initializer_list<std::string> played) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(p, ec)) {
+        if (is_snes_dump(p) || is_nes_dump(p)) return {p};
+        *arcade = p;
+        return {};
+    }
+    const std::vector<std::filesystem::path> files = dump_files_in(p);
+    std::vector<std::filesystem::path> zips, out;
+    for (const auto& f : files) {
+        std::string ext = path_to_utf8(f.extension());
+        for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (ext == ".zip") zips.push_back(f);
+    }
     std::filesystem::path best[2];
     int rank[2] = {0, 0};
     for (const auto& f : files) {
-        snes::Cartridge s;
-        nes::Cartridge n;
-        std::string err;
-        const bool is_snes = snes::load_cart(f, &s, &err) && s.id != snes::CartId::Other;
-        if (!is_snes && !(nes::load_cart(f, &n, &err) && n.id != nes::CartId::Other)) continue;
-        const bool checked = is_snes ? s.checked : n.checked;
-        const bool listed = is_snes ? s.id == snes::CartId::Known : n.id == nes::CartId::Known;
-        const int r = checked ? 3 : listed ? 2 : 1, i = is_snes ? 0 : 1;
+        int r = snes_dump_rank(f), i = 0;
+        if (r == 0) r = nes_dump_rank(f), i = 1;
+        if (r == 0) continue;
+        for (const std::string& last : played)
+            if (std::error_code sec; !last.empty() && std::filesystem::equivalent(f, path_from_utf8(last), sec)) r = 5;
         if (r > rank[i]) rank[i] = r, best[i] = f;
         zips.erase(std::remove(zips.begin(), zips.end(), f), zips.end());
     }
@@ -219,7 +241,7 @@ int App::run(int argc, char** argv) {
     // Romset: --romset, then the remembered one, then next to the executable.
     std::optional<std::filesystem::path> rom_path;
     std::vector<std::filesystem::path> picked;  // what --game named, when it isn't just an arcade romset
-    if (args_.romset) picked = console_dumps_in(path_from_utf8(*args_.romset), &rom_path);
+    if (args_.romset) picked = console_dumps_in(path_from_utf8(*args_.romset), &rom_path, {settings_.snes_file, settings_.nes_file});
     if (args_.arcade && !args_.arcade->empty()) rom_path = path_from_utf8(*args_.arcade);
     if (rom_path || (args_.verify_only && !picked.empty())) {}  // only what was named is checked
     else if (!settings_.romset.empty()) rom_path = path_from_utf8(settings_.romset);
@@ -263,13 +285,13 @@ int App::run(int argc, char** argv) {
     if (args_.snes && !args_.snes->empty()) snes_path = path_from_utf8(*args_.snes);
     else if (snes_path) {}
     else if (!settings_.snes_file.empty()) snes_path = path_from_utf8(settings_.snes_file);
-    else snes_path = find_dump_nearby({".sfc", ".smc"}, is_snes_dump);
+    else snes_path = find_dump_nearby({".sfc", ".smc"}, snes_dump_rank);
     if (snes_path) load_snes_from(*snes_path);
     // The NES version: the same, with --nes.
     if (args_.nes && !args_.nes->empty()) nes_path = path_from_utf8(*args_.nes);
     else if (nes_path) {}
     else if (!settings_.nes_file.empty()) nes_path = path_from_utf8(settings_.nes_file);
-    else nes_path = find_dump_nearby({".nes"}, is_nes_dump);
+    else nes_path = find_dump_nearby({".nes"}, nes_dump_rank);
     if (nes_path) load_nes_from(*nes_path);
     // The arcade version starts unless --edition asks for another, --game named a cartridge,
     // or it isn't there.
@@ -442,6 +464,7 @@ bool App::load_romset_from(const std::filesystem::path& p) {
     auto m = std::make_unique<leland::OffroadMachine>(romset_);
     offroad_ = m.get();
     arcade_ = std::move(m);
+    if (arcade_map()) watcher_.set_map(*arcade_map());
     runtime_[0].reset();
     runtime_[1].reset();
     recomp_status_ = "interpreter";
@@ -524,6 +547,7 @@ bool App::load_nes_from(const std::filesystem::path& p) {
             patched.name = cart.name;
             patched.folder = cart.folder;
             patched.checked = cart.checked;
+            patched.ranked = cart.ranked;
             patched.pal = cart.pal;
             patched.source = cart.source;
             cart = std::move(patched);
@@ -562,7 +586,7 @@ void App::open_file(const std::filesystem::path& p) {
     std::error_code ec;
     if (std::filesystem::is_directory(p, ec)) {  // a folder of the player's games: every version in it
         std::optional<std::filesystem::path> arcade;
-        const auto dumps = console_dumps_in(p, &arcade);
+        const auto dumps = console_dumps_in(p, &arcade, {settings_.snes_file, settings_.nes_file});
         if (dumps.empty()) {  // an arcade romset's loose files, or nothing
             if (load_romset_from(p)) set_edition(Edition::Arcade);
             else if (machine_) show_toast("No version of this game in that folder");
@@ -701,13 +725,40 @@ std::string App::missing_editions() const {
 std::string App::snes_folder() const { return snes_ && !snes_->folder().empty() ? snes_->folder() : "snes-usa"; }
 std::string App::nes_folder() const { return nes_ && !nes_->folder().empty() ? nes_->folder() : "nes-usa"; }
 
-bool App::ranked() const { return snes_playing() ? snes_->checked() : !nes_playing() || nes_->checked(); }
+bool App::ranked() const {
+    return snes_playing() ? snes_->ranked() : nes_playing() ? nes_->ranked() : romset_.version == GameVersion::Rev4;
+}
+
+const leland::RamMap* App::arcade_map() const { return offroad_ ? offroad_->map() : nullptr; }
 
 std::string App::cartridge_label() const {
-    const std::string& title = snes_playing() ? snes_->title() : nes_->title();
-    const std::size_t at = title.rfind('('), end = title.find(')', at == std::string::npos ? 0 : at);
-    if (at == std::string::npos || end == std::string::npos) return "Super Off Road (unlisted dump)";
-    return "Super Off Road " + title.substr(at, end + 1 - at);
+    const std::string region = region_of(snes_playing() ? snes_->title() : nes_->title());
+    return "Super Off Road (" + (region.empty() ? "unlisted dump" : region) + ")";
+}
+
+// The releases of the playing cartridge's game in its folder, the same one only once.
+void App::find_releases() {
+    releases_.clear();
+    if (!console_playing()) return;
+    const std::filesystem::path playing = path_from_utf8(snes_playing() ? settings_.snes_file : settings_.nes_file);
+    std::vector<std::filesystem::path> files = dump_files_in(playing.parent_path());
+    files.insert(files.begin(), playing);
+    std::vector<std::string> seen;
+    for (const auto& f : files) {
+        std::string err, sha1, title;
+        if (snes_playing()) {
+            snes::Cartridge c;
+            if (!snes::load_cart(f, &c, &err) || c.id != snes::CartId::Known) continue;
+            sha1 = c.sha1, title = c.name;
+        } else {
+            nes::Cartridge c;
+            if (!nes::load_cart(f, &c, &err) || c.id != nes::CartId::Known) continue;
+            sha1 = c.sha1, title = c.name;
+        }
+        if (std::find(seen.begin(), seen.end(), sha1) != seen.end()) continue;
+        seen.push_back(sha1);
+        releases_.push_back({f, region_of(title)});
+    }
 }
 
 std::string App::edition_label() const {
@@ -1247,6 +1298,8 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Hints, {"Control Hints", on_off(settings_.control_hints), true}});
         if (!console_playing() && report_ && report_->available.size() > 1)
             v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
+        if (console_playing() && releases_.size() > 1)
+            v.push_back({Item::GameVersion, {"Cartridge (restarts)", releases_[0].region, true}});
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Ra) {
@@ -1656,7 +1709,7 @@ void App::menu_activate(int dir) {
         case Item::ToSound: if (dir == 0) { page_ = Page::Sound; menu_sel_ = 0; } return;
         case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
         case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
-        case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; } return;
+        case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; find_releases(); } return;
         case Item::ToRa:
             if (dir == 0) {
                 page_ = Page::Ra;
@@ -1950,6 +2003,19 @@ void App::menu_activate(int dir) {
         case Item::Recompile: set_recompile(!settings_.recompile); break;
         case Item::GameVersion: {
             if (online()) { show_toast("Leave online play to change revision"); return; }
+            if (console_playing()) {
+                if (releases_.size() < 2) break;
+                // Round them in the order they are named, from the one playing.
+                auto order = releases_;
+                std::sort(order.begin(), order.end(), [](const Release& a, const Release& b) { return a.region < b.region; });
+                int at = 0;
+                while (order[std::size_t(at)].region != releases_[0].region) ++at;
+                const std::filesystem::path next = order[std::size_t(cycle(at, int(order.size())))].file;
+                drop_trial();
+                if (snes_playing() ? load_snes_from(next) : load_nes_from(next)) show_toast("Playing " + cartridge_label());
+                close_menu();
+                return;
+            }
             if (!report_) break;
             const auto& av = report_->available;
             if (av.size() < 2) break;
@@ -2010,9 +2076,9 @@ void App::watch_game() {
     }
     leland::OffroadMachine* arcade = arcade_playing();
     if (!arcade) return;
-    // The RAM map was worked out on rev 4. Other versions get presence by name only until
-    // their own maps are checked: no rumble or achievement events read from the wrong place.
-    if (romset_.version != GameVersion::Rev4) {
+    // A version nobody has mapped gets presence by name only: no rumble or achievement events
+    // read from the wrong place.
+    if (!arcade_map()) {
         ach_.presence(std::string("Playing ") + game_set(romset_.version).title);
         return;
     }
@@ -2052,20 +2118,23 @@ void App::pick_players(MachineInputs& in) {
 // counts sent while it is about to arrive would carry it a place too far.
 void App::menu_vertical(MachineInputs& in, int seat, bool presses) {
     leland::OffroadMachine* arcade = arcade_playing();
+    const leland::RamMap* map = arcade_map();
     for (int p = 0; p < 3; ++p) {
         MenuSeek& s = menu_seek_[p];
         if (seat >= 0 && p != seat) {
             s.active = false;
             continue;
         }
-        if (!arcade || !input_.menu_steering()) {
+        if (!arcade || !map || !input_.menu_steering()) {
             s.active = false;
             continue;
         }
         const std::uint8_t* ram = arcade->master_ram();
+        // The Track-Pak's choice of truck takes more steering to a step than the other screens.
+        if (map->vehicle != 0 && leland::menu_task(ram, p) == map->vehicle) in.player[p].dial_counts *= leland::kVehiclePushes;
         if (const int v = presses ? input_.menu_vertical(seat >= 0 ? 0 : p) : 0) {
             // A press while walking goes on from where the walk is headed.
-            if (auto j = leland::menu_jump(ram, p, v, s.active ? s.jump.target : -1)) {
+            if (auto j = leland::menu_jump(ram, p, v, s.active ? s.jump.target : -1, *map)) {
                 const int sent_at = s.active ? s.sent_at : -1, frames = s.frames;
                 s = {true, *j, sent_at, frames};
             }
@@ -2075,7 +2144,7 @@ void App::menu_vertical(MachineInputs& in, int seat, bool presses) {
         const std::uint16_t task = leland::menu_task(ram, p);
         // Past 30 or 69 the year list scrolls: the screen is redrawn by another task for
         // about 30 frames. Wait for it, then go on to the place the walk was headed.
-        if (s.jump.task == leland::kYearTask && task == leland::kYearRedrawTask) continue;
+        if (s.jump.task == map->year && task == map->year_redraw) continue;
         if (task != s.jump.task || at == s.jump.target) {
             s.active = false;
             continue;
@@ -2084,7 +2153,7 @@ void App::menu_vertical(MachineInputs& in, int seat, bool presses) {
             if (++s.frames > 20) s.active = false;  // the step was not taken: give up
             continue;
         }
-        in.player[p].dial_counts = float(s.jump.dir) * StepRepeat::kCountsPerStep;
+        in.player[p].dial_counts = float(s.jump.dir * s.jump.pushes) * StepRepeat::kCountsPerStep;
         s.sent_at = at;
         s.frames = 0;
     }
@@ -2465,9 +2534,10 @@ void App::apply_hd_pack() {
 // --- the HD art ---------------------------------------------------------------------------
 
 // Before the first arcade game, or when there is newer art than what is installed: asks, and
-// then goes on with `then`. Once for each, whatever the answer. The trucks need rev 4.
+// then goes on with `then`. Once for each, whatever the answer. It is for revisions 4 and 3,
+// which share their tracks and pictures.
 bool App::offer_hd_art(Launch then) {
-    if (!arcade_playing() || romset_.version != GameVersion::Rev4 || net_ || hd_art_fetching()) return false;
+    if (!arcade_playing() || (romset_.version != GameVersion::Rev4 && romset_.version != GameVersion::Rev3) || net_ || hd_art_fetching()) return false;
     const std::string& id = hd_art_set().id;
     if (settings_.hd_art_offered == id) return false;
     look_up_hd_art();
@@ -2548,7 +2618,7 @@ void App::on_game_event(const GameEvent& e) {
     const int pad = net ? 0 : e.truck;
     switch (e.kind) {
         case K::RaceStart: {
-            const char* name = snes ? snes::track_name(e.value) : nes ? nes::track_name(e.value) : leland::track_name(e.value);
+            const char* name = snes ? snes::track_name(e.value) : nes ? nes::track_name(e.value) : watcher_.view().track_name;
             race_track_ = name ? name : "";
             race_reverse_ = snes ? snes_watcher_.view().reverse : nes && nes_watcher_.view().reverse;
             race_start_ns_ = SDL_GetTicksNS();
@@ -2818,7 +2888,7 @@ void App::launch_press(int i) {
             if (!trial_available()) {
                 show_toast(net_              ? "Time Trial isn't available online"
                            : console_playing() ? "Time Trial isn't available for this cartridge or its mods"
-                                           : "Time Trial needs the rev 4 romset (offroad.zip) for now");
+                                           : "Time Trial isn't available for this version of the game");
                 break;
             }
             if (offer_hd_art(Launch::TimeTrial)) break;
@@ -2902,7 +2972,7 @@ std::vector<MenuLine> App::launch_lines() const {
 
 bool App::trial_available() const {
     if (net_) return false;
-    return (snes_playing() && snes_->map_known()) || (nes_playing() && nes_->trial_known()) || (arcade_playing() && romset_.version == GameVersion::Rev4);
+    return (snes_playing() && snes_->map_known()) || (nes_playing() && nes_->trial_known()) || (arcade_playing() && arcade_map());
 }
 
 int App::trial_layouts() const {
@@ -2916,7 +2986,7 @@ bool App::trial_has_reverse() const {
 std::string App::trial_layout_name(int layout) const {
     const char* name = edition_ == Edition::Snes ? snes::track_name(layout)
                      : edition_ == Edition::Nes  ? nes::track_name(layout)
-                                                 : leland::layout_name(layout);
+                                                 : leland::layout_name(layout, arcade_map() ? *arcade_map() : leland::rev4_map());
     return name ? name : "?";
 }
 
@@ -2969,8 +3039,8 @@ void App::trial_loading() {
             offroad_->run_frame(in);
             on_line = offroad_->park_computer_trucks(env_set("OFFROAD_TRIAL_RIVAL"));
             if (on_line) {
-                offroad_->poke_master(0xe000 + leland::ram::kWinnerTime, 0);  // a demo race's winner may be there
-                offroad_->poke_master(0xe000 + leland::ram::kWinnerTime + 1, 0);
+                offroad_->poke_master(std::uint16_t(0xe000 + arcade_map()->winner_time), 0);  // a demo race's winner may be there
+                offroad_->poke_master(std::uint16_t(0xe001 + arcade_map()->winner_time), 0);
             }
         }
         if (on_line) {
@@ -3021,7 +3091,8 @@ void App::trial_check_finish() {
         // The game writes the winner's time as the winner crosses the line for the last
         // time (cleared on the start line): alone on the track, the winner is the player.
         const std::uint8_t* r = offroad_->master_ram();
-        ticks = r[leland::ram::kWinnerTime] | (r[leland::ram::kWinnerTime + 1] << 8);
+        const int at = arcade_map()->winner_time;
+        ticks = r[at] | (r[at + 1] << 8);
     }
     if (ticks <= 0) return;
     trial_ticks_ = ticks;
@@ -3030,7 +3101,7 @@ void App::trial_check_finish() {
     // Every finished run goes to the track's leaderboard, in milliseconds; not one the
     // computer drove for a test.
     const int board = trial_board(trial_track()), ms = console_playing() ? ticks : leland::race_time_ms(ticks);
-    if (!ranked()) SDL_Log("Time Trial: not posted: this cartridge's pace hasn't been compared with the USA one's");
+    if (!ranked()) SDL_Log("Time Trial: not posted: the leaderboards are for arcade revision 4 and the USA cartridges");
     else if (!env_set("OFFROAD_TRIAL_RIVAL")) ach_.lboard(board, ms);
     else SDL_Log("Time Trial: not posted to leaderboard %d (%d ms): the computer drove", board, ms);
     if (trial_place_ >= 0 && !best_times_.save(best_times_path())) show_toast("Couldn't save the best times");
@@ -3240,7 +3311,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::RunAhead: return "Cuts the delay between a press and the picture";
         case Item::PauseUnfocused: return "Pause when the window is in the background";
         case Item::Hints: return "The bar of controls along the edge of the screen";
-        case Item::GameVersion: return "Which version of the arcade game; it restarts";
+        case Item::GameVersion: return "Which release of this game; it restarts";
         case Item::Recompile: return "Run the recompiled game code";
         case Item::Edition: return "The arcade game, the SNES version or the NES version";
         case Item::RaEnable: return "Earn achievements on the SNES version";
@@ -3386,13 +3457,13 @@ std::string App::control_hint() const {
         return steer + "  Steer   " + gas + "  Gas / Pick   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
                b.menu + "  Menu";
     }
-    const bool rev4 = romset_.version == GameVersion::Rev4;
-    if (rev4 && !watcher_.view().racing) {  // initials, birthdate, Speed Shop, results
+    const leland::RamMap* map = arcade_map();
+    if (map && !watcher_.view().racing) {  // initials, birthdate, Speed Shop, results
         std::string h = b.arrows + "  Move   " + nitro + "  Pick   ";
         // The year list opens on 30-99; 00-29 are above it, out of sight until the cursor
         // goes up past 30. Two digits: 05 does for 1905 or 2005 (the game only matches it).
         for (int p = 0; p < 3; ++p)
-            if (leland::menu_task(offroad_->master_ram(), p) == leland::kYearTask) {
+            if (leland::menu_task(offroad_->master_ram(), p) == map->year) {
                 h += "Born 2000 or later: Up past 30 for 00-29   ";
                 break;
             }
@@ -3532,8 +3603,8 @@ void App::tick() {
     }
     for (int i = 0; i < steps && !rewinding; ++i) {
         // The game's own menus (initials, birthdate, country, Speed Shop, results) take
-        // steering as one cursor step per tap. Known from RAM on rev 4 only.
-        input_.set_menu_steering(arcade_playing() && romset_.version == GameVersion::Rev4 &&
+        // steering as one cursor step per tap.
+        input_.set_menu_steering(arcade_playing() && arcade_map() &&
                                  !offroad_->attract_mode() && !watcher_.view().racing);
         MachineInputs in = input_.sample_frame();
         // The main menu: the game plays its attract mode in the TV, untouched by the menu's
@@ -3769,7 +3840,7 @@ void App::render() {
         const bool racing = nes_playing()    ? nes_watcher_.view().racing
                             : snes_playing() ? snes_watcher_.view().racing
                                            : arcade_playing() && !offroad_->attract_mode() &&
-                                                 romset_.version == GameVersion::Rev4 && watcher_.view().racing;
+                                                 arcade_map() && watcher_.view().racing;
         // In a race the hints show for its first 12 seconds, then fade.
         const float alpha = racing ? float(std::clamp(13.0 - race_s, 0.0, 1.0)) : 1.0f;
         // On the launch screen the bar sits at the bottom, under its menu; elsewhere at the

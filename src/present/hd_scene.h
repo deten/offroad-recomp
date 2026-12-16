@@ -139,6 +139,9 @@ private:
 
 // Which screen a frame shows: a hash of its background tiles, whatever ROM they come from.
 std::uint64_t view_hash(const TileSet& tiles, const std::vector<TileSpan>& spans);
+// The view whose scene shows this one: itself, but for the tracks of the arcade's revision 3
+// whose ground is shaded a little differently from revision 4's.
+std::uint64_t scene_view(std::uint64_t view);
 // How bright the background is in this palette, 0-255.
 float palette_light(const std::uint16_t* pens, const std::uint32_t* palette);
 

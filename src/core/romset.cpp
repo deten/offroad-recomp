@@ -59,7 +59,8 @@ const std::vector<RomEntry> kOffroadRev4 = {
 };
 
 // The other versions, generated from MAME leland.cpp's ROM_STARTs (the same generator
-// reproduces the rev 4 table above exactly). Not yet checked against real files.
+// reproduces the rev 4 table above exactly). Rev 3 and the Track-Pak have been
+// checked against real files.
 const std::vector<RomEntry> kOffroadRev3 = {
     {"03-22121-03.u58t", Region::Master, 0x00000, 0x10000, 0x8e3d0da1, "777f0c35f46d0c341ea535b36077e198da82d3c2", LoadKind::Plain},
     {"03-22122-02.u59t", Region::Master, 0x10000, 0x10000, 0x37b8a0bd, "676cee4d9feb217ca6fd9eb500478802a7ea0343", LoadKind::Plain},

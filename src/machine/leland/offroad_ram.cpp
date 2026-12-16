@@ -6,11 +6,26 @@
 namespace offroad::leland {
 
 namespace {
-struct TrackKey { std::uint8_t a, b; const char* name; };
-// (E00E, E010) while racing, read off each track's name on screen.
-constexpr TrackKey kTracks[kTrackCount] = {
-    {38, 128, "Fandango"},  {104, 178, "Huevos Grande"}, {248, 35, "Sidewinder"}, {26, 198, "Big Dukes"},
-    {30, 212, "Blaster"},   {144, 34, "Hurricane Gulch"}, {26, 140, "Cliffhanger"},
+constexpr const char* kTracks[kLayoutCount] = {"Blaster",  "Big Dukes",       "Sidewinder",    "Cliffhanger",
+                                               "Fandango", "Hurricane Gulch", "Huevos Grande", "Wipeout"};
+// Read off each track's name on screen; spelled as the SNES version's list has them.
+constexpr const char* kPakTracks[kLayoutCount] = {"Cutoff Pass",     "Boulder Hill", "Redoubt-about", "Rio Trio",
+                                                  "Leapin' Lizards", "Shortcut",     "Pig Bog",       "Volcano Valley"};
+
+constexpr RamMap kRev4 = {
+    ram::kRaceRoutine, ram::kTruckSetup, ram::kTruckRoutine, ram::kReturn, 0x54ca,
+    ram::kBumpPairs, ram::kBoardClock, ram::kWinnerTime, ram::kPoseWork,
+    0, 0x4653, 0x4d8a, 0x4ef1, 0x508d, 0x4ffb, 0x5690, 0x4019, kTracks,
+};
+constexpr RamMap kRev3 = {
+    0x77ff, 0x50e3, 0x51a1, 0x0310, 0x544e,
+    ram::kBumpPairs, ram::kBoardClock, ram::kWinnerTime, ram::kPoseWork,
+    0, 0x45ed, 0x4d01, 0x4e68, 0x5004, 0x4f72, 0x560b, 0x3faf, kTracks,
+};
+constexpr RamMap kTrackPak = {
+    0x7b39, 0x5355, 0x5413, 0x032b, 0x5710,
+    0x679, 0x7f0, 0x687, 0x68b,
+    0x5366, 0x320d, 0x3d7f, 0x3ee6, 0x4082, 0x3ff0, 0x4685, 0x2bc9, kPakTracks,
 };
 
 const char* ordinal(int n) {
@@ -19,10 +34,19 @@ const char* ordinal(int n) {
 }
 } // namespace
 
-const char* layout_name(int layout) {
-    static const char* names[kLayoutCount] = {"Blaster",  "Big Dukes",       "Sidewinder",    "Cliffhanger",
-                                              "Fandango", "Hurricane Gulch", "Huevos Grande", "Wipeout"};
-    return layout >= 0 && layout < kLayoutCount ? names[layout] : nullptr;
+const RamMap& rev4_map() { return kRev4; }
+
+const RamMap* ram_map(GameVersion v) {
+    switch (v) {
+        case GameVersion::Rev4: return &kRev4;
+        case GameVersion::Rev3: return &kRev3;
+        case GameVersion::TrackPak: return &kTrackPak;
+        default: return nullptr;
+    }
+}
+
+const char* layout_name(int layout, const RamMap& map) {
+    return layout >= 0 && layout < kLayoutCount ? map.layouts[layout] : nullptr;
 }
 
 std::string race_time_text(int ticks) {
@@ -33,25 +57,24 @@ std::string race_time_text(int ticks) {
     return b;
 }
 
-const char* track_name(int track) { return track >= 0 && track < kTrackCount ? kTracks[track].name : nullptr; }
-
 int GameView::humans() const {
     int n = 0;
     for (const auto& t : truck) n += t.human ? 1 : 0;
     return n;
 }
 
-GameView GameView::read(const std::uint8_t* m) {
+GameView GameView::read(const std::uint8_t* m, const RamMap& map) {
     GameView v;
     v.attract = m[ram::kAttract] == 1;
-    v.racing = (m[ram::kStateRoutine] | (m[ram::kStateRoutine + 1] << 8)) == ram::kRaceRoutine;
-    if (v.racing)
-        for (int i = 0; i < kTrackCount; ++i)
-            if (m[ram::kTrackA] == kTracks[i].a && m[ram::kTrackB] == kTracks[i].b) v.track = i;
+    v.racing = (m[ram::kStateRoutine] | (m[ram::kStateRoutine + 1] << 8)) == map.race_routine;
+    if (v.racing) {
+        v.track = m[ram::kLayout] & 7;
+        v.track_name = layout_name(v.track, map);
+    }
     for (int t = 0; t < ram::kTrucks; ++t) {
         const std::uint8_t* r = m + ram::truck(t);
         auto& tv = v.truck[t];
-        tv.human = r[ram::kHuman] == 1;
+        tv.human = r[ram::kHuman] != 0;
         tv.laps = r[ram::kLaps];
         tv.position = r[ram::kPosition];
         tv.place = r[ram::kPlace];
@@ -60,13 +83,13 @@ GameView GameView::read(const std::uint8_t* m) {
         tv.vertical_speed = std::int16_t(r[ram::kVerticalSpeed] | (r[ram::kVerticalSpeed + 1] << 8));
         tv.wall_contact = r[ram::kWallContact];
     }
-    for (int p = 0; p < ram::kPairCount; ++p) v.touching[p] = m[ram::kBumpPairs + p] == 1;
+    for (int p = 0; p < ram::kPairCount; ++p) v.touching[p] = m[map.bump_pairs + p] == 1;
     return v;
 }
 
 void GameWatcher::update(const std::uint8_t* master_ram, std::vector<GameEvent>& out) {
     prev_ = now_;
-    now_ = GameView::read(master_ram);
+    now_ = GameView::read(master_ram, *map_);
     if (!have_prev_) {
         have_prev_ = true;
         return;
@@ -103,7 +126,7 @@ void GameWatcher::update(const std::uint8_t* master_ram, std::vector<GameEvent>&
 std::string presence_text(const GameView& v) {
     if (v.attract) return "On the title screen";
     if (!v.racing) return "In the Speed Shop";
-    std::string s = track_name(v.track) ? track_name(v.track) : "Racing";
+    std::string s = v.track_name ? v.track_name : "Racing";
     int player = -1;
     for (int t = 0; t < ram::kTrucks; ++t)
         if (v.truck[t].human) { player = t; break; }
@@ -122,7 +145,7 @@ std::uint16_t menu_task(const std::uint8_t* master_ram, int player) {
     return std::uint16_t(p[0x05] | p[0x06] << 8);
 }
 
-std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, int vertical, int from) {
+std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, int vertical, int from, const RamMap& map) {
     // Each player's panel keeps its task at E1x5 (x the player, 1-3), the grid cursor at
     // E1x6E and the country list's at E1x77.
     const std::uint16_t task = menu_task(master_ram, player);
@@ -132,15 +155,15 @@ std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, in
         int first, last;  // cursor values, in reading order
         int columns;
     };
-    static constexpr Grid kGrids[] = {
-        {0x4653, 0, 28, 5},   // initials: A-Z, space, back, SKIP
-        {0x4d8a, 0, 13, 3},   // birth month: JAN-DEC, back, SKIP
-        {0x4ef1, 0, 32, 5},   // birth day: 1-31, back, SKIP
-        {kYearTask, 0, 99, 5},  // birth year, the year itself: 00-99, the list scrolling to 00-29 above 30
+    const Grid grids[] = {
+        {map.initials, 0, 28, 5},   // initials: A-Z, space, back, SKIP
+        {map.month, 0, 13, 3},   // birth month: JAN-DEC, back, SKIP
+        {map.day, 0, 32, 5},   // birth day: 1-31, back, SKIP
+        {map.year, 0, 99, 5},  // birth year, the year itself: 00-99, the list scrolling to 00-29 above 30
     };
     MenuJump j;
     j.task = task;
-    for (const Grid& g : kGrids) {
+    for (const Grid& g : grids) {
         if (g.task != task) continue;
         j.addr = std::uint16_t(base + 0x6e);
         const int at = from >= 0 ? from : master_ram[j.addr];
@@ -152,7 +175,7 @@ std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, in
         j.dir = vertical;
         return j;
     }
-    if (task == 0x5690) {  // country: a list of 8, top to bottom
+    if (task == map.country) {  // country: a list of 8, top to bottom
         j.addr = std::uint16_t(base + 0x77);
         const int at = from >= 0 ? from : master_ram[j.addr];
         if (at + vertical < 0 || at + vertical > 7) return std::nullopt;
@@ -160,7 +183,16 @@ std::optional<MenuJump> menu_jump(const std::uint8_t* master_ram, int player, in
         j.dir = vertical;
         return j;
     }
-    if (task == 0x4019) {  // Speed Shop: two columns of three, the cursor going clockwise
+    if (task == map.vehicle && task != 0) {  // two pictures, one above the other
+        j.addr = std::uint16_t(base + 0x6e);
+        const int at = from >= 0 ? from : master_ram[j.addr];
+        if ((at != 0) == (vertical > 0)) return std::nullopt;
+        j.target = at ? 0 : 16;
+        j.dir = vertical;
+        j.pushes = kVehiclePushes;
+        return j;
+    }
+    if (task == map.shop) {  // Speed Shop: two columns of three, the cursor going clockwise
         // Left column top to bottom: 0 1 2. Right column: 4 3 5. Clockwise: 0 4 3 5 2 1.
         j.addr = std::uint16_t(base + 0x6e);
         const int at = from >= 0 ? from : master_ram[j.addr];

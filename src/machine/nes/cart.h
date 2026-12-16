@@ -32,6 +32,7 @@ struct Cartridge {
     CartId id = CartId::Other;
     std::string name;    // "Super Off Road (USA)" when known
     std::string folder;  // "nes-usa": its saves' folder
+    bool ranked = false;   // the USA release: the one whose pace the leaderboards keep
     bool checked = false;  // this very dump has been played through the port's tests
     bool pal = false;    // made for a 50 Hz console: by the dump when known, else by its header
     std::string source;  // file name (inside the zip when zipped)

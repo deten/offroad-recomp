@@ -19,12 +19,12 @@ struct KnownDump {
     const char* sha1;
     bool checked;
 };
-// The cartridge's releases, by the SHA-1 No-Intro lists for each. `checked`: a dump has been
-// through offroad_tests --snes; the others are known by name only.
+// The cartridge's releases, by the SHA-1 No-Intro lists for each, the USA one first. `checked`:
+// a dump has been through offroad_tests --snes.
 constexpr KnownDump kKnown[] = {
     {"Super Off Road (USA)", "snes-usa", "1784c53c1b60047337109a5a9bf6a638d77b4219", true},
-    {"Super Off Road (Europe)", "snes-europe", "51066be2f620798efdc96f937aa3407c51118904", false},
-    {"Super Off Road (Japan)", "snes-japan", "ce9c7bbba7a7259c063ce921ee5f149d507f510b", false},
+    {"Super Off Road (Europe)", "snes-europe", "51066be2f620798efdc96f937aa3407c51118904", true},
+    {"Super Off Road (Japan)", "snes-japan", "ce9c7bbba7a7259c063ce921ee5f149d507f510b", true},
 };
 
 constexpr std::size_t kMaxRom = 8u << 20;  // the largest SNES carts are 6 MB
@@ -135,6 +135,7 @@ bool parse_cart(std::vector<std::uint8_t> bytes, Cartridge* out, std::string* er
             c.name = k.name;
             c.folder = k.folder;
             c.checked = k.checked;
+            c.ranked = &k == &kKnown[0];
         }
     if (c.id != CartId::Known && h.title == "SUPER OFFROAD" && h.checksum_matches) {
         c.id = CartId::TitleOnly;

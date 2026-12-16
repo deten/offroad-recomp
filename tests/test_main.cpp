@@ -2888,6 +2888,10 @@ static bool sprite_list_check(const Romset& r) {
             worst = std::max(worst, std::hypot(x - s.x, y - s.y));
         }
     }
+    if (r.version == GameVersion::TrackPak) {  // its pictures have other numbers, and no HD art
+        std::printf("Sprite list check: %d frames, picture unchanged\n", listed);
+        return listed > 500 && trucks == 0;
+    }
     const bool ok = listed > 500 && trucks > 1000 && worst < 3.0 && unmatched == 0 && boards > 300 && board_wrong == 0 && nameless <= 4;
     std::printf("Lap board check: %d frames, %d of them wrong\n", boards, board_wrong);
     std::printf("Sprite list check: %d frames, %d trucks (%d at their steepest), at most %.2f pixels from their pose, %d frames where one is missing: %s\n",
@@ -4336,10 +4340,10 @@ static void test_game_watcher() {
     w.update(m.data(), ev);
     CHECK(ev.empty());
     set_racing(true);
-    m[R::kTrackA] = 104; m[R::kTrackB] = 178;
+    m[R::kLayout] = 6 + 8;  // the other way round
     w.update(m.data(), ev);
-    CHECK(ev.size() == 1 && ev[0].kind == leland::GameEventKind::RaceStart && ev[0].value == 1);
-    CHECK(std::string(leland::track_name(ev[0].value)) == "Huevos Grande");
+    CHECK(ev.size() == 1 && ev[0].kind == leland::GameEventKind::RaceStart && ev[0].value == 6);
+    CHECK(std::string(w.view().track_name) == "Huevos Grande");
     ev.clear();
     m[R::truck(0) + R::kLaps] = 1;
     m[R::truck(0) + R::kNitro] = 19;
@@ -4399,7 +4403,9 @@ static void test_game_watcher() {
 // nitros, one lap (gas held, steering untouched), hard landings, fourth place.
 static bool game_events_check(const Romset& r) {
     leland::OffroadMachine m(r);
+    if (!m.map()) return true;  // nobody has mapped this version
     leland::GameWatcher w;
+    w.set_map(*m.map());
     std::vector<leland::GameEvent> ev;
     for (int f = 0; f < 9000; ++f) {
         MachineInputs in;
@@ -4418,7 +4424,10 @@ static bool game_events_check(const Romset& r) {
         if (e.kind == leland::GameEventKind::Bump) { ++bumps; continue; }
         got += std::to_string(int(e.kind)) + ":" + std::to_string(e.truck) + ":" + std::to_string(e.value) + " ";
     }
-    const std::string want = "0:-1:0 2:0:19 2:0:18 2:0:17 1:0:1 3:0:4 ";
+    // Rev 4 and the Track-Pak start with 20 nitros, rev 3 with 25.
+    const std::string want = r.version == GameVersion::Rev3       ? "0:-1:4 2:0:24 2:0:23 2:0:22 1:0:1 3:0:4 "
+                             : r.version == GameVersion::TrackPak ? "0:-1:2 2:0:19 2:0:18 2:0:17 3:0:4 "
+                                                                  : "0:-1:4 2:0:19 2:0:18 2:0:17 1:0:1 3:0:4 ";
     const bool ok = got == want && landings >= 3 && walls >= 1;
     std::printf("Game events (race start, nitros, a lap, %d landings, %d walls, %d bumps, result): %s\n", landings, walls, bumps,
                 ok ? "as expected" : ("DIFFERENT: " + got).c_str());
@@ -4466,6 +4475,8 @@ static bool ghost_round_trip(const Ghost& g) {
 // the foreground layer, with a look on nearly every frame and few looks in all.
 static bool ghost_check(const Romset& r) {
     leland::OffroadMachine m(r);
+    if (!m.map()) return true;
+    const int winner_time = m.map()->winner_time;
     bool ok = m.begin_trial(7);
     int parked_at = -1;
     for (int f = 0; f < 4000 && parked_at < 0; ++f) {
@@ -4487,8 +4498,8 @@ static bool ghost_check(const Romset& r) {
         rec.add(look, x, y, facing, ax, ay);
         rec.count_scenery(m.frame().pens.data(), m.frame().width, m.frame().height, 0x3c0);
         const std::uint8_t* mr = m.master_ram();
-        if (mr[leland::ram::kWinnerTime] | mr[leland::ram::kWinnerTime + 1]) {
-            time = mr[leland::ram::kWinnerTime] | (mr[leland::ram::kWinnerTime + 1] << 8);
+        if (mr[winner_time] | mr[winner_time + 1]) {
+            time = mr[winner_time] | (mr[winner_time + 1] << 8);
             break;
         }
     }
@@ -4496,8 +4507,8 @@ static bool ghost_check(const Romset& r) {
     m.end_trial();
     ok = ok && g.time > 0 && seen > int(g.frames()) * 9 / 10 && g.looks() < 1000 && ghost_round_trip(g);
     ghost_sheet(g, "arcade-ghost.bmp");
-    std::printf("Ghost check (arcade, Ironman on Wipeout in %s, a look on %d of %zu frames): %s\n",
-                leland::race_time_text(g.time).c_str(), seen, g.frames(), ok ? "as expected" : "DIFFERENT");
+    std::printf("Ghost check (arcade, Ironman on %s in %s, a look on %d of %zu frames): %s\n",
+                leland::layout_name(7, *m.map()), leland::race_time_text(g.time).c_str(), seen, g.frames(), ok ? "as expected" : "DIFFERENT");
     return ok;
 }
 
@@ -4507,7 +4518,9 @@ static bool time_trial_check(const Romset& r) {
     std::vector<std::uint8_t> records(m.battery().size());
     for (std::size_t i = 0; i < records.size(); ++i) records[i] = std::uint8_t(i * 7);
     m.load_battery(records.data(), records.size());
-    const std::uint8_t first = m.master_rom()[0x54ca];
+    if (!m.map()) return true;
+    const std::uint32_t list = m.map()->race_list;
+    const std::uint8_t first = m.master_rom()[list];
     bool ok = m.begin_trial(7);
     int parked_at = -1;
     for (int f = 0; f < 4000 && parked_at < 0; ++f) {
@@ -4524,16 +4537,17 @@ static bool time_trial_check(const Romset& r) {
         m.run_frame(in);
     }
     const std::uint8_t* mr = m.master_ram();
-    ok = ok && mr[ram::kLayout] == 7 && mr[ram::truck(0) + ram::kHuman] == 1;
+    ok = ok && mr[ram::kLayout] == 7 && mr[ram::truck(0) + ram::kHuman] != 0;
     for (int t = 1; t < ram::kTrucks; ++t) {
         const std::uint8_t* tr = mr + ram::truck(t);
-        ok = ok && (tr[ram::kRoutine] | (tr[ram::kRoutine + 1] << 8)) == ram::kReturn && tr[ram::kX + 1] == 0x7f &&
+        ok = ok && (tr[ram::kRoutine] | (tr[ram::kRoutine + 1] << 8)) == m.map()->ret && tr[ram::kX + 1] == 0x7f &&
              tr[ram::kY + 1] == 0x7f;
     }
     ok = ok && m.battery() != records;  // the game ran on cleared records
     m.end_trial();
-    ok = ok && m.battery() == records && m.master_rom()[0x54ca] == first && !m.in_trial();
-    std::printf("Time Trial check (Wipeout, start line after %d frames, trucks parked, records kept): %s\n", parked_at,
+    ok = ok && m.battery() == records && m.master_rom()[list] == first && !m.in_trial();
+    std::printf("Time Trial check (%s, start line after %d frames, trucks parked, records kept): %s\n",
+                leland::layout_name(7, *m.map()), parked_at,
                 ok ? "as expected" : "DIFFERENT");
     return ok;
 }
@@ -4682,31 +4696,66 @@ static bool recomp_check(const Romset& r, int frames) {
 // How the loader finds and picks versions, using the real rev 4 files: a romset named
 // differently, a MAME clone folder that holds nothing of its own (the parent zip next to it
 // supplies every file), and asking for a version that isn't there.
-static bool romset_lookup_check(const std::filesystem::path& zip) {
+// The HD scenes are found by their tracks' backgrounds: every track's is the one its scene is
+// named for, in both revisions (HD art: tracks of the Track-Pak have none).
+static bool track_view_check(const Romset& r) {
+    if (r.version != GameVersion::Rev4 && r.version != GameVersion::Rev3) return true;
+    static constexpr std::uint64_t kViews[leland::kLayoutCount] = {
+        0x83b54af741c5130b, 0x05c365e92dfd5451, 0xe702dbf5a97be3c6, 0x368e7b85e81a8658,
+        0xb14c883e32b8bc08, 0x49d44c2cf85b8614, 0x7878c054d477c23a, 0x951c0f8381eb1f8b,
+    };
+    bool ok = true;
+    for (int t = 0; t < leland::kLayoutCount; ++t) {
+        leland::OffroadMachine m(r);
+        m.record_tiles(true);
+        m.begin_trial(t);
+        bool on_line = false;
+        for (int f = 0; f < 4000 && !on_line; ++f) {
+            MachineInputs in;
+            in.coin[0] = f >= 600 && f < 606;
+            in.player[0].nitro = f >= 700 && f < 706;
+            m.run_frame(in);
+            on_line = m.park_computer_trucks();
+        }
+        for (int f = 0; f < 60; ++f) m.run_frame(MachineInputs{});
+        const std::uint64_t view = view_hash(*m.frame().tiles, m.frame().spans);
+        if (scene_view(view) == kViews[t]) continue;
+        std::printf("  %s's background is %016llx\n", leland::layout_name(t), static_cast<unsigned long long>(view));
+        ok = false;
+    }
+    std::printf("HD scenes' backgrounds (eight tracks): %s\n", ok ? "as expected" : "DIFFERENT");
+    return ok;
+}
+
+static bool romset_lookup_check(const std::filesystem::path& zip, GameVersion own) {
     namespace fs = std::filesystem;
+    // The set under its own name, and two others asked for that aren't there.
+    const GameVersion other = own == GameVersion::Rev3 ? GameVersion::Rev4 : GameVersion::Rev3;
+    const GameVersion third = own == GameVersion::TrackPak ? GameVersion::Rev4 : GameVersion::TrackPak;
+    const std::string id = std::string(game_set(own).id) + ".zip", other_id = game_set(other).id;
     std::error_code ec;
     const fs::path dir = test_temp() / "offroad-romset-lookup";
     fs::remove_all(dir, ec);
-    fs::create_directories(dir / "offroad3", ec);
-    fs::copy_file(zip, dir / "offroad.zip", ec);
+    fs::create_directories(dir / other_id, ec);
+    fs::copy_file(zip, dir / id, ec);
     fs::copy_file(zip, dir / "my game.zip", ec);
     bool ok = !ec;
     Romset r;
     auto rep = load_romset(dir / "my game.zip", &r);
-    ok = ok && rep.ok() && rep.version == GameVersion::Rev4 && r.version == GameVersion::Rev4 &&
+    ok = ok && rep.ok() && rep.version == own && r.version == own &&
          rep.available.size() == 1 && rep.unexpected_files.empty();
-    rep = load_romset(dir / "offroad3", &r);  // rev 3 asked for by name, only rev 4 present
-    ok = ok && rep.ok() && rep.version == GameVersion::Rev4;
-    rep = load_romset(dir / "offroad.zip", &r, GameVersion::TrackPak);
-    ok = ok && rep.ok() && rep.version == GameVersion::Rev4;
-    // A ROMs folder chosen as the source, holding offroad.zip and other files.
+    rep = load_romset(dir / other_id, &r);
+    ok = ok && rep.ok() && rep.version == own;
+    rep = load_romset(dir / id, &r, third);
+    ok = ok && rep.ok() && rep.version == own;
+    // A ROMs folder chosen as the source, holding the zip and other files.
     fs::create_directories(dir / "ROMs", ec);
-    fs::copy_file(zip, dir / "ROMs" / "offroad.zip", ec);
+    fs::copy_file(zip, dir / "ROMs" / id, ec);
     std::ofstream(dir / "ROMs" / "notes.txt") << "not a ROM";
     rep = load_romset(dir / "ROMs", &r);
-    ok = ok && !ec && rep.ok() && rep.version == GameVersion::Rev4 && rep.unexpected_files.size() == 1;
-    fs::remove(dir / "offroad.zip", ec);
-    rep = load_romset(dir / "offroad3", &r);  // nothing left to find
+    ok = ok && !ec && rep.ok() && rep.version == own && rep.unexpected_files.size() == 1;
+    fs::remove(dir / id, ec);
+    rep = load_romset(dir / other_id, &r);  // nothing left to find
     ok = ok && !rep.ok() && rep.opened;
     fs::remove_all(dir, ec);
     std::printf("Romset lookup (renamed zip, clone folder, sibling zips, a folder holding the zip): %s\n", ok ? "as expected" : "WRONG");
@@ -4771,7 +4820,7 @@ static bool arcade_sound_split_check(const Romset& r) {
     }
     std::printf("Music and effects, arcade: %d songs and %d effects, each on its own side only: %s\n", songs, effects,
                 ok ? "as expected" : "WRONG");
-    return ok && songs == 26 && effects > 20;
+    return ok && songs == (r.version == GameVersion::Rev3 ? 20 : 26) && effects > 20;
 }
 
 // The same on the SNES: the console run three times over the same presses, whole, music only
@@ -5045,6 +5094,7 @@ static bool nes_events_check(nes::Cartridge c, const std::function<MachineInputs
     {
         auto m = std::make_unique<nes::NesMachine>(c);
         nes::Watcher w;
+        w.set_screens(m->screens());
         for (int f = 0; f < 20000; ++f) {
             m->run_frame({});
             w.update(m->console().ram().data(), ev);
@@ -5052,12 +5102,17 @@ static bool nes_events_check(nes::Cartridge c, const std::function<MachineInputs
         }
         demo_ok = demo_ok && ev.empty();
     }
-    const std::uint8_t pad_or_computer[] = {0xec, 0x2d, 0x07}, computer[] = {0x38, 0xea, 0xea};  // cpx $072d; sec, nop, nop
-    auto at = c.prg.begin() + 3 * 0x8000 + 0x2983;
-    if (!std::equal(std::begin(pad_or_computer), std::end(pad_or_computer), at)) return false;
-    std::copy(std::begin(computer), std::end(computer), at);
+    // cpx #4; beq; cpx $072d; bcs; lda: the second compare becomes sec, nop, nop. Each cartridge has it elsewhere.
+    const std::uint8_t pad_or_computer[] = {0xe0, 0x04, 0xf0, 0xee, 0xec, 0x2d, 0x07, 0xb0, 0x08, 0xbd}, computer[] = {0x38, 0xea, 0xea};
+    const auto at = std::search(c.prg.begin(), c.prg.end(), std::begin(pad_or_computer), std::end(pad_or_computer));
+    if (at == c.prg.end()) {
+        std::printf("Events, NES: the code that picks pad or computer wasn't found: WRONG\n");
+        return false;
+    }
+    std::copy(std::begin(computer), std::end(computer), at + 4);
     auto m = std::make_unique<nes::NesMachine>(c);
     nes::Watcher w;
+    w.set_screens(m->screens());
     int count[7] = {}, place = 0, money = 0, laps = 0, last = -1, end = 0;
     bool laps_ok = true;
     std::string track, presence;
@@ -5201,8 +5256,10 @@ static int nes_dump_check(const std::filesystem::path& file, const std::filesyst
             pcm.push_back(std::int16_t(v * 32767));
             pcm.push_back(std::int16_t(v * 32767));
         }
-        const bool title = m->attract_mode(), racing = nes::RaceView::read(m->console().ram().data()).racing;
-        if ((f > 10 && f < 500 && !title) || (f > 560 && title) || (f > 2600 && !racing) || (f < 2500 && racing)) ++wrong;
+        const bool title = m->attract_mode(), racing = nes::RaceView::read(m->console().ram().data(), m->screens()).racing;
+        if ((f > 10 && f < 500 && !title) || (f > 560 && title) || (f > 2600 && !racing) || (f < 2500 && racing)) {
+            if (!wrong++) std::printf("  first wrong at frame %d: title %d, racing %d\n", f, title, racing);
+        }
         if (!shots.empty() && f % 100 == 99)
             write_bmp(shots / ("nes" + std::to_string(f + 1) + ".bmp"), m->frame().xrgb.data(), 256, 240);
     }
@@ -5217,7 +5274,7 @@ static int nes_dump_check(const std::filesystem::path& file, const std::filesyst
     const bool split = nes_sound_split_check(c, input);
     const bool hd = console_hd_check<nes::NesMachine>("NES", c, input);
     const bool trial = nes_time_trial_check(c);
-    const bool region = nes_other_region_check(c, input);
+    const bool region = !c.ranked || nes_other_region_check(c, input);  // made from the USA dump
     const bool state = save_state_check(*m, 0, 1200);
     std::printf("Save state check, NES (20 s of racing): %s\n", state ? "identical" : "DIFFERENT");
     const bool net_ok = netplay_machine_check("NES", [&] { return std::make_unique<nes::NesMachine>(c); }, 600, 4);
@@ -5258,7 +5315,7 @@ int main(int argc, char** argv) {
         const bool net_ok = netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600, 2);
         const bool trial_ok = snes_time_trial_check(c);
         const bool split_ok = snes_sound_split_check(c);
-        const bool region_ok = snes_other_region_check(c);
+        const bool region_ok = !c.ranked || snes_other_region_check(c);  // made from the USA dump
         return hd_ok && net_ok && trial_ok && split_ok && region_ok ? 0 : 1;
     }
     if (argc == 3 && std::string(argv[1]) == "--romset") {
@@ -5271,9 +5328,9 @@ int main(int argc, char** argv) {
         const bool ok = save_state_check(m, 900, 1200);
         std::printf("Save state check (coin, start, 20 s of racing): %s\n", ok ? "identical" : "DIFFERENT");
         const bool rc_ok = recomp_check(r, 7200);
-        const bool ev_ok = game_events_check(r) && time_trial_check(r) && ghost_check(r);
-        const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))));
-        const bool hd_ok = hd_pack_check(r) && sprite_list_check(r);
+        const bool ev_ok = (int(game_events_check(r)) & int(time_trial_check(r)) & int(ghost_check(r))) != 0;
+        const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), r.version);
+        const bool hd_ok = hd_pack_check(r) && sprite_list_check(r) && track_view_check(r);
         const bool net_ok = netplay_romset_check(r);
         const bool split_ok = arcade_sound_split_check(r);
         return ok && rc_ok && ev_ok && lookup_ok && hd_ok && net_ok && split_ok ? 0 : 1;

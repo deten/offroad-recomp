@@ -13,6 +13,7 @@
 namespace offroad::recomp { class Runtime; }
 #include "machine/leland/ay8910.h"
 #include "machine/leland/eeprom_93c46.h"
+#include "machine/leland/offroad_ram.h"
 #include "machine/leland/sound_board.h"
 #include "machine/machine.h"
 
@@ -85,7 +86,7 @@ public:
     const std::vector<std::uint8_t>& master_rom() const { return master_rom_; }  // for research tools
     // Time Trial: the first race of the next game runs on this track (layout 0-7, plus 8 for
     // the reverse direction, as RAM E045 numbers them); -1 puts the game's own order back.
-    // It changes the first entry of the race order list (rev 4: 54CA), which is data the
+    // It changes the first entry of the race order list (RamMap::race_list), which is data the
     // race loader reads, so recompiled code is unaffected. False if this version's list
     // isn't known.
     bool set_first_race(int track);
@@ -109,6 +110,8 @@ public:
     bool truck_picture(int t, GhostLook& look, int& x, int& y, double& anchor_x, double& anchor_y, int& facing) const;
     audio::Mixer& mixer() { return mixer_; }
     GameVersion version() const { return version_; }
+    // Where this version keeps what the port reads; nullptr when that isn't known.
+    const RamMap* map() const { return map_; }
     const std::vector<std::uint8_t>& slave_rom() const { return slave_rom_; }
     const std::uint8_t* palette_ram() const { return palette_ram_.data(); }
     std::uint16_t xscroll() const { return xscroll_; }
@@ -218,6 +221,7 @@ private:
     int mix_master_dac_[2] = {};
     std::unique_ptr<SoundBoard> sound_;
     GameVersion version_ = GameVersion::Rev4;
+    const RamMap* map_ = nullptr;
     bool track_pak_ = false;
     bool two_player_ = false;
     // Which game a save state belongs to: the ROM size, with the version in the top bits

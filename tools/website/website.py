@@ -140,6 +140,52 @@ def read_versions(root, problems):
     return rows
 
 
+CHART_MARKS = {"✅": ("yes", "Works"), "🧪": ("try", "Not tested yet"), "🚧": ("soon", "In the works"),
+               "–": ("no", "Not in this version"), "❓": ("what", "?")}
+
+
+def read_chart(root, problems):
+    """(column heads, rows) of the README's feature chart; a row is (name, cells)."""
+    m = re.search(r"^## Feature chart$(.*?)^## ", (root / README).read_text(encoding="utf-8"), re.S | re.M)
+    lines = [[c.strip() for c in ln.strip()[1:-1].split("|")] for ln in (m.group(1) if m else "").splitlines() if ln.startswith("|")]
+    if len(lines) < 3 or any(len(ln) != len(lines[0]) for ln in lines):
+        problems.append(f"{README}: no feature chart, or a row of it has the wrong number of cells")
+        return [], []
+    return [h.split("<br>") for h in lines[0][1:]], [(ln[0], ln[1:]) for ln in lines[2:]]
+
+
+def chart(root, problems):
+    heads, rows = read_chart(root, problems)
+    groups = []
+    for console, _ in heads:
+        if groups and groups[-1][0] == console:
+            groups[-1][1] += 1
+        else:
+            groups.append([console, 1])
+    first = {sum(n for _, n in groups[:i]) for i in range(len(groups))}  # where each console's columns start
+    edge = [' class="ed"' if i in first else "" for i in range(len(heads))]
+    w = ['<p class="key">'
+         + "".join(f'<span><i class="m m-{c}" aria-hidden="true">{k}</i> {esc(t)}</span> ' for k, (c, t) in CHART_MARKS.items() if c != "what") + "</p>\n"
+         '<div class="tw"><table class="ch">\n<thead><tr><td rowspan="2"></td>'
+         + "".join(f'<th class="ed" colspan="{n}" scope="colgroup">{esc(c)}</th>' for c, n in groups) + "</tr>\n<tr>"
+         + "".join(f'<th scope="col"{e}>{esc(r)}</th>' for (_, r), e in zip(heads, edge)) + "</tr></thead>\n<tbody>\n"]
+    for name, cells in rows:
+        if not any(cells):
+            w.append(f'<tr class="part"><th colspan="{len(cells) + 1}" scope="colgroup">{inline(name)}</th></tr>\n')
+            continue
+        w.append(f'<tr><th scope="row">{inline(name)}</th>')
+        for c, e in zip(cells, edge):
+            if c in CHART_MARKS and c != "❓":
+                cls, text = CHART_MARKS[c]
+                w.append(f'<td{e}><i class="m m-{cls}" role="img" aria-label="{text}" title="{text}">{c}</i></td>')
+            else:
+                w.append(f'<td{e}>{"???" if c == "❓" else esc(c)}</td>')
+        w.append("</tr>\n")
+    w.append('</tbody></table></div>\n<p class="small">Leaderboards are for arcade revision 4 and the USA cartridges, because the others '
+             'race at another pace; every version keeps its own best times. RetroAchievements has a set for the SNES game.</p>\n')
+    return "".join(w)
+
+
 def number(n):
     return NUMBERS[n] if n < len(NUMBERS) else str(n)
 
@@ -277,7 +323,8 @@ def garage(versions):
 def games(versions):
     w = ['<p class="shout">Got a copy? Bring it.</p>\n<p class="what">You don\'t need a particular one, or all of them. '
          'Start with whichever you own, and add others later: every version you add turns up in the main menu.</p>\n'
-         '<h3>The versions</h3>\n<div class="tw"><table class="vt">\n<thead><tr><th>Version</th><th>Your file</th>'
+         '<p class="what">Every tested version has Time Trial with ghosts, online play, rewind, '
+         'recompiled code and achievements. The HD art is for arcade revisions 4 and 3.</p>\n<h3>The versions</h3>\n<div class="tw"><table class="vt">\n<thead><tr><th>Version</th><th>Your file</th>'
          '<th>Frames a second</th><th></th></tr></thead>\n<tbody>\n']
     for v in versions:
         cls, tag = VERSION_STATUS[v["status"]]
@@ -285,21 +332,21 @@ def games(versions):
         w.append(f'<tr><td>{esc(v["console"])} <b>{esc(v["release"])}</b></td><td>{inline(v["file"])}{note}</td>'
                  f'<td>{esc(v["rate"])}</td><td><span class="tag t-{cls}">{tag}</span></td></tr>\n')
     w.append('</tbody></table></div>\n'
-             '<p><b>Tested</b> versions have been through the port\'s own checks, start to finish line. <b>Try it</b> versions are built '
-             'in from the records of the machine and the cartridge, but nobody has brought a real copy yet. If '
+             '<p><b>Tested</b> versions have been through the port\'s own checks, start to finish line. A <b>Try it</b> version is built '
+             'in from the records of the machine, but nobody has brought a real copy yet. If '
              f'you have one, you may be the first to race it here: <a href="{REPO}/issues">say how it went</a>.</p>\n'
              '<h3>How to bring it</h3>\n<ol class="steps">\n'
              '<li>Use your own copy, dumped from a cartridge or board you own. This project doesn\'t supply games or link to them.</li>\n'
              '<li>Zipped or not, under any file name: the port looks inside to see which version it is. Arcade sets stay '
              'zipped as MAME keeps them.</li>\n'
-             '<li>Pick it in RecompLauncher, or drop it on the window. Got several? Drop the whole folder.</li>\n</ol>\n'
+             '<li>Pick it in RecompLauncher, or drop it on the window. Got several? Drop the whole folder, and change between them under Options, Gameplay.</li>\n</ol>\n'
              '<h3>One port, not nine</h3>\n<p>Releases of the same game usually share most of their code. The port knows the '
-             'pieces that matter by their fingerprints, and looks for them in your copy when it loads. When they '
-             'match, rumble, Time Trial, achievements and the rest work on a European or Japanese cartridge as they do on the '
-             'American one. When they don\'t, those switch off and the game itself still plays. '
+             'pieces that matter by their fingerprints, and looks for them in your copy when it loads. Rumble, '
+             'Time Trial, achievements and the rest work on a European or Japanese cartridge as they do on the American one, and '
+             'on revision 3 and the Track-Pak as on revision 4. In a copy it doesn\'t know, those switch off and the game itself still plays. '
              'Online, everyone needs the same version.</p>\n'
-             '<p>Cartridges that haven\'t been tested keep their own best times and ghosts, off the shared leaderboards: '
-             'a game at 50 frames a second isn\'t the same race as one at 60.</p>\n'
+             '<p>Every version keeps its own best times and ghosts. The shared leaderboards are for arcade revision 4 and the USA '
+             'cartridges: a game at 50 frames a second isn\'t the same race as one at 60.</p>\n'
              '<h3>What it doesn\'t play</h3>\n<p>The sequel, <i>Super Off Road: The Baja</i>, and the versions for other '
              'consoles and home computers.</p>\n')
     return "".join(w)
@@ -325,7 +372,7 @@ def sections(root, problems, rel_json=None):
     # Home.
     dl = f'<a class="btn alt" href="{esc(rel_url)}">Download {esc(rel["tag"])}</a>' if rel else ""
     secs.append(("top", "Home", esc(DESC),
-                 f'<p class="shout">{esc(count.capitalize())} versions of the game. Any one gets you racing.</p>\n'
+                 f'<p class="shout">{esc(count.capitalize())} versions of the game, {number(sum(v["status"] == "tested" for v in versions))} tested from real copies. Any one gets you racing.</p>\n'
                  + garage(versions)
                  + f'<p class="btns"><a class="btn" href="{LAUNCHER}">Get it on RecompLauncher</a>{dl}'
                  '<a class="btn alt" href="#games">Will my copy work?</a></p>\n'
@@ -346,6 +393,8 @@ def sections(root, problems, rel_json=None):
 
     # Your game: every version it plays, and how to bring it.
     secs.append(("games", "Your Game", f"{count.capitalize()} versions, three machines. Bring any one you own.", games(versions)))
+
+    secs.append(("chart", "Feature Chart", "Every version the port knows and what works in it. The last rows are the roadmap.", chart(root, problems)))
 
     # Screens.
     g = ['<div class="gallery">\n']
@@ -462,7 +511,7 @@ def sections(root, problems, rel_json=None):
         'is distributed: no ROMs, no game code (original or translated), no graphics and no sound. Players supply '
         'their own copy.</p>\n'
         f'<p>Third-party components and credits: <a href="{REPO}/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>\n'))
-    order = ("top", "games", "screens", "features", "install", "status", "progress", "about", "links", "legal")
+    order = ("top", "games", "chart", "screens", "features", "install", "status", "progress", "about", "links", "legal")
     secs.sort(key=lambda s: order.index(s[0]))
     return secs, phase
 

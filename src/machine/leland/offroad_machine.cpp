@@ -47,6 +47,7 @@ OffroadMachine::OffroadMachine(const Romset& roms, std::unique_ptr<SoundBoard> s
       vram_(0x10000, 0),
       sound_(std::move(sound)),
       version_(roms.version),
+      map_(ram_map(roms.version)),
       track_pak_(game_set(roms.version).track_pak),
       two_player_(game_set(roms.version).two_player) {
     // Master board DACs (ls374 + binary-weighted resistors), fed from VRAM each scanline.
@@ -584,8 +585,8 @@ void OffroadMachine::sprite_list_w(std::uint16_t addr, std::uint8_t v) {
     // workspace holds its position and angles.
     const int bank = s.id & 15;
     const bool body = (bank >= 0xa && bank <= 0xc) || (bank == 0xd && s.id < kTruckShadows);
-    if (version_ == GameVersion::Rev4 && body && (s.flags & 0x0f) == 1) {
-        const std::uint8_t* w = &master_ram_[ram::kPoseWork];
+    if ((version_ == GameVersion::Rev4 || version_ == GameVersion::Rev3) && body && (s.flags & 0x0f) == 1) {
+        const std::uint8_t* w = &master_ram_[std::size_t(map_->pose_work)];
         auto word = [w](int i) { return std::uint16_t(w[i * 2] | w[i * 2 + 1] << 8); };
         s.pose = {std::int16_t(word(0)), std::int16_t(word(1)), std::int16_t(word(2)), word(3),
                   std::int16_t(word(4)), std::int16_t(word(5)), std::int16_t(word(6))};
@@ -653,7 +654,7 @@ void OffroadMachine::build_sprites() {
         fb_.board.nitro[t] = master_ram_[std::size_t(ram::truck(t) + ram::kNitro)];
     }
     for (int i = 0; i < 3; ++i) {
-        const std::uint8_t c = master_ram_[std::size_t(ram::kBoardClock + i)];
+        const std::uint8_t c = master_ram_[std::size_t((map_ ? map_->board_clock : ram::kBoardClock) + i)];
         fb_.board.clock[i] = c >= '0' && c <= '9' ? std::uint8_t(c - '0') : std::uint8_t(10);
     }
     // The slave can still be painting as a new picture's first frame goes out, so that some of
@@ -760,11 +761,11 @@ void OffroadMachine::run_cpus(std::uint64_t target) {
 }
 
 bool OffroadMachine::set_first_race(int track) {
-    // Rev 4's race order: 32 entries from 54CA (bank list entry 0, so ROM offset 54CA).
-    constexpr std::uint32_t kList = 0x54ca;
-    if (version_ != GameVersion::Rev4 || master_rom_.size() <= kList) return false;
-    if (first_race_original_ < 0) first_race_original_ = master_rom_[kList];
-    master_rom_[kList] = std::uint8_t(track < 0 ? first_race_original_ : (track & 0x0f));
+    // The order of races, 32 entries (in bank list entry 0, so its address is its ROM offset).
+    if (!map_ || master_rom_.size() <= map_->race_list) return false;
+    const std::uint32_t list = map_->race_list;
+    if (first_race_original_ < 0) first_race_original_ = master_rom_[list];
+    master_rom_[list] = std::uint8_t(track < 0 ? first_race_original_ : (track & 0x0f));
     return true;
 }
 
@@ -852,18 +853,19 @@ bool OffroadMachine::truck_picture(int t, GhostLook& look, int& x, int& y, doubl
 
 bool OffroadMachine::park_computer_trucks(bool keep_ironman) {
     using namespace offroad::leland::ram;
+    if (!map_) return false;
     const int last = keep_ironman ? kTrucks - 1 : kTrucks;
     int parked = 0;
     for (int t = 1; t < last; ++t) {
         std::uint8_t* r = &master_ram_[std::size_t(truck(t))];
         const int routine = r[kRoutine] | (r[kRoutine + 1] << 8);
-        if (routine == kTruckSetup || routine == kTruckRoutine) {
-            r[kRoutine] = kReturn & 0xff;
-            r[kRoutine + 1] = kReturn >> 8;
+        if (routine == map_->truck_setup || routine == map_->truck_routine) {
+            r[kRoutine] = map_->ret & 0xff;
+            r[kRoutine + 1] = std::uint8_t(map_->ret >> 8);
             for (const int f : {kX, kY}) { r[f] = 0x00; r[f + 1] = 0x7f; }
             r[kHeight] = r[kHeight + 1] = 0;
         }
-        if ((r[kRoutine] | (r[kRoutine + 1] << 8)) == kReturn) ++parked;
+        if ((r[kRoutine] | (r[kRoutine + 1] << 8)) == map_->ret) ++parked;
     }
     return parked == last - 1;
 }

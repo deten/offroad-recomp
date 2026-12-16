@@ -99,9 +99,13 @@ jobs:
           objdump -T dist/OffroadRecomp/offroad-recomp dist/OffroadRecomp/*.so* | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
       - name: AppImage
         run: |
-          curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          # Fixed releases, checked: the newest runtime sets off virus scanners now and then.
+          curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL -o /tmp/appimage-runtime https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  /tmp/appimagetool" | sha256sum -c
+          echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  /tmp/appimage-runtime" | sha256sum -c
           chmod +x /tmp/appimagetool
-          packaging/linux/make-appimage.sh dist/OffroadRecomp OffroadRecomp-${{ env.PKG_VERSION }}-Linux-x64.AppImage /tmp/appimagetool
+          packaging/linux/make-appimage.sh dist/OffroadRecomp OffroadRecomp-${{ env.PKG_VERSION }}-Linux-x64.AppImage /tmp/appimagetool /tmp/appimage-runtime
           # As RecompLauncher runs it: unpacked, from another folder, without APPIMAGE.
           mkdir -p /tmp/unpack && cd /tmp/unpack
           "$GITHUB_WORKSPACE"/OffroadRecomp-${{ env.PKG_VERSION }}-Linux-x64.AppImage --appimage-extract >/dev/null
@@ -142,7 +146,8 @@ jobs:
 
           Super Off-Road on Windows, Linux and SteamOS, from your own copy of the game. Any one version
           gets you racing: arcade (revision 4, revision 3 or a Track-Pak), SNES (USA, Europe or Japan)
-          or NES (USA or Europe). [Will my copy work?](https://deten.github.io/offroad-recomp/#games)
+          or NES (USA or Europe). Eight of the nine are tested from real copies; the ninth, the
+          two-player Track-Pak, waits for one. [Will my copy work?](https://deten.github.io/offroad-recomp/#games)
 
           Install it through [RecompLauncher](https://recomplauncher.com), or download it below, start it
           and drop your game, or a folder with several, onto the window. No game data is included.

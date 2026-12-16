@@ -31,7 +31,7 @@ public:
     std::uint8_t response_r() override { return response_; }
     void run_until(std::uint64_t master_cycles) override;
     void serialize(StateIO& s) override;
-    bool splits_sound() const override { return known_program_; }
+    bool splits_sound() const override { return program_ != 0; }
     void set_sound_mix(float music, float effects) override;
 
     const i186::Cpu& cpu() const { return cpu_; }
@@ -83,7 +83,8 @@ private:
     // the two have their own volumes. The 10-bit DAC can play both at once.
     int mix_dac_[6] = {}, mix_dac_music_[6] = {};
     int mix_dac9_ = 0, mix_dac9_music_ = 0;
-    bool known_program_ = false;  // the revision 4 sound program, whose records are known
+    std::uint8_t first_effect_ = 0;
+    std::uint32_t program_ = 0;  // where the sound program is, when it is one whose records are known
 
     std::uint8_t dac_value_[6] = {};
     std::uint8_t dac_volume_[6] = {};

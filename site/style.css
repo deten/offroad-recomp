@@ -259,3 +259,20 @@ kbd { font: .75rem var(--mono); border: 1px solid var(--dim); border-bottom-widt
   .flag { width: 42px; height: 32px; }
   .sticker { display: none; }
 }
+
+/* The feature chart: a mark for each version. */
+.key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .85rem; color: var(--dim); }
+.key span { display: inline-flex; align-items: center; gap: 7px; }
+.ch { border-collapse: collapse; width: 100%; font-size: .85rem; }
+.ch th, .ch td { padding: 7px 4px; text-align: center; border-bottom: 1px solid var(--line); font-weight: 400; }
+.ch thead th { font-size: .72rem; line-height: 1.25; color: var(--dim); vertical-align: bottom; }
+.ch thead tr:first-child th { font-size: .85rem; font-weight: 700; color: var(--gold); }
+.ch tbody th { text-align: left; min-width: 9.5em; color: var(--text); position: sticky; left: 0; background: var(--panel); }
+.ch .ed { border-left: 1px solid var(--line); }
+.ch .part th { padding-top: 20px; color: var(--gold); }
+.m { display: inline-block; width: 16px; height: 16px; border-radius: 3px; vertical-align: middle; box-sizing: border-box; font-size: 0; }
+.m-yes { background: var(--ok); }
+.m-yes::after { content: ""; display: block; width: 4px; height: 8px; margin: 2px 0 0 6px; border: solid #10131f; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.m-try { border: 2px dashed var(--part); }
+.m-soon { background: repeating-linear-gradient(45deg, var(--part) 0 4px, #10131f 4px 8px); }
+.m-no { width: 10px; height: 2px; border-radius: 0; background: var(--dim); opacity: .6; }

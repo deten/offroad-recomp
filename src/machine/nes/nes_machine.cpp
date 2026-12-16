@@ -86,6 +86,7 @@ NesMachine::NesMachine(Cartridge cart) {
     sha1_ = cart.sha1;
     folder_ = cart.folder;
     checked_ = cart.checked;
+    ranked_ = cart.ranked;
     read_marks(cart.prg);
     nes_ = std::make_unique<Nes>(std::move(cart));
     // The sound program leaves a channel's registers alone while an effect has it: the byte

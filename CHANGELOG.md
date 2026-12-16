@@ -2,6 +2,18 @@
 
 Notable changes, newest first.
 
+## [0.11.0] - 2026-12-16
+
+- Arcade revision 3 and the Track-Pak now have what revision 4 has: rumble, achievements, presence, Time Trial with ghosts and best times, Up and Down on the game's own menus, control hints, and separate music and effects volumes. The Track-Pak's Time Trial has its own eight tracks
+- The HD tracks and trucks work with revision 3 as well
+- Tested with real copies: arcade revision 3 and the Track-Pak, the SNES version from Europe and Japan and the NES version from Europe. Only the two-player Track-Pak still waits for someone who has it
+- European and Japanese SNES cartridges: separate music and effects volumes. Their sound program is a newer one, which the port now knows too
+- Options, Gameplay has a Cartridge choice when the folder your dump is in holds more than one release of it, like the choice of arcade revision. The port remembers it, also when it is started with a whole folder
+- The port finds `offroad3.zip`, `offroadt.zip` and `offroadt2p.zip` next to it or in its `roms` folder by itself, as it did `offroad.zip`, and prefers the USA cartridge when there are several
+- Leaderboards take times and winnings from arcade revision 4 and the USA cartridges only: the other releases race at another pace. Every version keeps its own best times and ghosts
+- The README and the project page have a feature chart: every version of the game, what works in it, and what comes next
+- The Linux AppImage is put together with fixed, checked releases of the AppImage tools. One virus scanner of 64 took the 0.10.1 AppImage for a threat by mistake: its game files are the same as in the `.tar.gz`, which no scanner flagged, and the rest is the standard AppImage starter
+
 ## [0.10.1] - 2026-12-16
 
 - HD tracks: the lap board and the eight track names are redrawn to match. They look the same and sit where they did, but are drawn at your screen's own resolution instead of being enlarged from the 1989 pixels, and trucks driving over the board no longer rub holes in it. No new download is needed

@@ -34,6 +34,7 @@ SnesMachine::SnesMachine(Cartridge cart) {
     sha1_ = cart.sha1;
     folder_ = cart.folder;
     checked_ = cart.checked;
+    ranked_ = cart.ranked;
     read_marks(cart.rom);
     snes_ = std::make_unique<Snes>(std::move(cart));
     fb_.width = kScreenWidth;

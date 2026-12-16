@@ -7,7 +7,7 @@
     {
       "id": "game",
       "label": "Any version of Super Off-Road you own: arcade, SNES or NES. One is enough to start racing.",
-      "help": "Arcade: offroad.zip, offroad3.zip, offroadt.zip or offroadt2p.zip, as MAME keeps them (a split set needs offroad.zip beside it). SNES: the USA, Europe or Japan cartridge, .sfc, .smc or a zip of one. NES: the USA or Europe cartridge, .nes or a zip of one. Got several? Pick the folder they are in. The file's name doesn't matter: the game looks inside.",
+      "help": "Arcade: offroad.zip, offroad3.zip, offroadt.zip or offroadt2p.zip, as MAME keeps them (a split set needs offroad.zip beside it). SNES: the USA, Europe or Japan cartridge, .sfc, .smc or a zip of one. NES: the USA or Europe cartridge, .nes or a zip of one. All of these but offroadt2p.zip are tested from real copies, each with Time Trial, online play, rewind and achievements. Got several? Pick the folder they are in, and change between them in the game under Options, Gameplay. The file's name doesn't matter: the game looks inside.",
       "formats": [
         {
           "type": "file",

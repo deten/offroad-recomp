@@ -311,6 +311,12 @@ std::uint64_t view_hash(const TileSet& tiles, const std::vector<TileSpan>& spans
     return h;
 }
 
+std::uint64_t scene_view(std::uint64_t view) {
+    if (view == 0x587e8a46729b926dull) return 0x05c365e92dfd5451ull;  // Big Dukes
+    if (view == 0x9a41235fe98274c0ull) return 0x951c0f8381eb1f8bull;  // Wipeout
+    return view;
+}
+
 float palette_light(const std::uint16_t* pens, const std::uint32_t* palette) {
     std::array<int, 64> count{};
     int n = 0;
@@ -431,7 +437,8 @@ namespace {
 
 enum class Kind { Keep, Hide, Truck, Flag, Money, Nitro, Dust, Smoke, Splash, Board, Name };
 
-// What a sprite of the game is, from which picture it uses (rev 4's numbers): the low 4 bits
+// What a sprite of the game is, from which picture it uses (rev 4's numbers,
+// which are rev 3's too, but for the names: two earlier there): the low 4 bits
 // are the ROM bank, and pictures are grouped by bank.
 Kind kind_of(const FrameSprite& s) {
     const int bank = s.id & 15;
@@ -446,7 +453,7 @@ Kind kind_of(const FrameSprite& s) {
     if (bank == 7 && s.id >= 0x41e7 && s.id <= 0x4287) return Kind::Smoke;
     if (bank == 6 && s.id >= 0x41d6 && s.id <= 0x43f6) return Kind::Splash;
     if (s.id == 0x44d7 || s.id == 0x44e7) return Kind::Board;  // the lap board, painted afresh now and then
-    if (bank == 4 && s.id >= 0x40a4 && s.id <= 0x4174) return Kind::Name;  // the track's name with it
+    if (bank == 4 && s.id >= 0x4084 && s.id <= 0x4174) return Kind::Name;  // the track's name with it
     if ((s.flags & 0x0f) == 0x0a) return Kind::Hide;  // pieces of the scenery drawn over trucks
     return Kind::Keep;
 }
@@ -868,7 +875,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
         renderer_ = r;
     }
     if (screens_.draw(r, {f.pens, f.palette, f.view, f.serial, adjust, adjust ? adjust_key : 0}, dst)) return true;
-    Scene* scene = scene_for(f.view);
+    Scene* scene = scene_for(scene_view(f.view));
     if (!scene) return false;
     if (!adjust) adjust_key = 0;
     auto tune = [&](std::uint32_t c) {

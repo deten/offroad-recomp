@@ -8,21 +8,56 @@
 
 ## Bring your game
 
+**The port knows nine versions of the game, across the arcade, the SNES and the NES. Eight are tested from real copies, start to finish line**, each with Time Trial and ghosts, online play, rewind, recompiled code and achievements. The ninth is built in and waiting for a copy. (The [HD art](#then-and-now) is for arcade revisions 4 and 3, and the shared leaderboards for revision 4 and the USA cartridges.)
+
 You don't need a particular version, or all of them. Start with whichever you own and add others later: each one turns up in the main menu, keeps its own saves and shares your settings.
 
 | | Versions | Your file | Players |
 |---|---|---|---|
-| **Arcade** | Revision 4 ✅, revision 3, Track-Pak, Track-Pak 2 players | `offroad.zip`, `offroad3.zip`, `offroadt.zip` or `offroadt2p.zip`, as MAME keeps them | 3 |
-| **SNES** | USA ✅, Europe, Japan | `.sfc`, `.smc` or a zip of one | 2 |
-| **NES** | USA ✅, Europe | `.nes` or a zip of one | 4 |
+| **Arcade** | Revision 4 ✅, revision 3 ✅, Track-Pak ✅ (eight tracks of its own), Track-Pak 2 players | `offroad.zip`, `offroad3.zip`, `offroadt.zip` or `offroadt2p.zip`, as MAME keeps them | 3 |
+| **SNES** | USA ✅, Europe ✅, Japan ✅ | `.sfc`, `.smc` or a zip of one | 2 |
+| **NES** | USA ✅, Europe ✅ | `.nes` or a zip of one | 4 |
 
-✅ has been through the port's own checks from start to finish line. The others are built in, but nobody has brought a real copy yet. **Own a European or Japanese cartridge, revision 3 or a Track-Pak? You may be the first to race it here:** [say how it went](https://github.com/deten/offroad-recomp/issues).
+✅ has been through the port's own checks from start to finish line. The two-player Track-Pak is built in, but nobody has brought a real copy yet. **Own one? You may be the first to race it here:** [say how it went](https://github.com/deten/offroad-recomp/issues).
 
-- **Any name, zipped or not.** The port looks inside the file to see which version it is. Got several? Give it the whole folder.
-- **One port, not nine.** The port finds the parts of the game it needs by the fingerprints of their code. When they match, rumble, Time Trial, achievements and the rest work on a European or Japanese cartridge as they do on the American one. When they don't, those switch off and the game still plays.
+- **Any name, zipped or not.** The port looks inside the file to see which version it is. Got several? Give it the whole folder, then change between them under Options, **Gameplay**.
+- **One port, not nine.** The port finds the parts of the game it needs by the fingerprints of their code. Rumble, Time Trial, achievements and the rest work on a European or Japanese cartridge as they do on the American one, and on revision 3 and the Track-Pak as on revision 4. In a copy it doesn't know, those switch off and the game still plays.
 - **At its own speed.** European cartridges run at 50 frames a second, as on a European console, whatever your screen does.
 
 **This project contains no game code, graphics, sound or data**, and doesn't supply games or link to them. The optional HD art is newly made and [downloads separately](#then-and-now). Yours is rebuilt from your own copy, on your own computer. It is not affiliated with or endorsed by the game's rights holders. The sequel *Super Off Road: The Baja* and versions for other systems aren't supported.
+
+## Feature chart
+
+Every version the port knows, and what works in it. The last rows are the roadmap.
+
+| | Arcade<br>Rev 4 | Arcade<br>Rev 3 | Arcade<br>Track-Pak | Arcade<br>Track-Pak 2P | SNES<br>USA | SNES<br>Europe | SNES<br>Japan | NES<br>USA | NES<br>Europe |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Races from start to finish line | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Players | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 4 | 4 |
+| Tracks | 8 | 8 | 8 | 8 | 16 | 16 | 16 | 8 | 8 |
+| Recompiled code | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Save states, rewind and run-ahead | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Online play | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Time Trial, ghosts and best times | ✅ | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Rumble | ✅ | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Recomp Achievements | ✅ | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Shared leaderboards | ✅ | – | – | – | ✅ | – | – | ✅ | – |
+| RetroAchievements | – | – | – | – | ✅ | 🧪 | 🧪 | – | – |
+| Music and effects volumes | ✅ | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ |
+| CRT look, filters and shaders | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| HD tile packs and mods | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| HD tracks with 3D trucks | ✅ | ✅ | – | – | – | – | – | – | – |
+| **The road ahead** |  |  |  |  |  |  |  |  |  |
+| Track builder: draw your own track | 🚧 | – | – | – | – | – | – | – | – |
+| Widescreen and much bigger custom tracks | 🚧 | – | – | – | – | – | – | – | – |
+| A test with a real two-player Track-Pak | – | – | – | 🚧 | – | – | – | – | – |
+| **???** | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ |
+
+✅ works, tested with a real copy · 🧪 built in, not tested yet · 🚧 in the works · – not in this version
+
+- **Leaderboards** are for arcade revision 4 and the USA cartridges, because the others race at another pace. Every version keeps its own best times.
+- **RetroAchievements** has a set for the SNES game.
+- **Rumble** on the SNES is for laps, nitros and wins; the arcade and the NES add walls and bumps, and the arcade jumps.
 
 ## What the port adds
 
@@ -48,7 +83,7 @@ The same race in the same game, one button apart. A pack can replace an arcade t
 
 **Getting it.** The arcade version offers the HD art the first time you press Play; later it is under Options, **HD Art**. It is a separate download of about 210 MB from this project's GitHub releases, and you can play while it comes. Stop it whenever you like and it carries on from there. It stays through updates of the port, and when a new version of the port has newer art, only the changed parts download. **Remove** deletes it again.
 
-The HD art is newly made: no graphics are copied from the game, but it follows the shapes of the original's tracks. The title, the Speed Shop, the winners and the scores stay as they were. The 3D trucks need the revision 4 set. The format is open: [docs/hd-packs.md](docs/hd-packs.md) says how to make your own.
+The HD art is newly made: no graphics are copied from the game, but it follows the shapes of the original's tracks. The title, the Speed Shop, the winners and the scores stay as they were. It is for revisions 4 and 3, whose tracks are the same; the Track-Pak has tracks of its own. The format is open: [docs/hd-packs.md](docs/hd-packs.md) says how to make your own.
 
 ## How to play
 
@@ -60,7 +95,7 @@ Arcade sets that are split need `offroad.zip` beside them.
 
 ## Status
 
-**Status: Phase 12 in progress: every version of the game. European and Japanese cartridges are built in and wait for someone to try a real one (release 0.9.0).** The game runs from your own copy: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and a main menu plays the game's title and demo in a TV beside its choices. Rewind and run-ahead work; phase 3 waits only on a hands-on playtest. Phase 4 reads the game's RAM for events: rumble on nitro, jump landings, wall hits, bumps, laps and wins, rich presence, and Recomp Achievements through RecompLauncher's library, with the list drafted in [docs/achievements.md](docs/achievements.md) for review. Rev 3 and the Track-Pak sets are recognised, with a Game Version choice in Options; they still need a test with those romsets. Phase 5 added a CRT look, colour controls with gamma and colour-blind filters, a sharp pixel filter, a frame limit, sound options with music and effects volumes, a player assignment page and pausing in the background; [docs/steam-deck.md](docs/steam-deck.md) covers the Steam Deck and Steam Machine. Phase 6 packages it for RecompLauncher: Linux builds come from the Steam Runtime SDK, run on glibc 2.31 and later, and ship as an AppImage and a tarball; the achievement list waits on RecompLauncher's review. Phase 7 added the SNES version as a second base game: its cartridge loads, the game runs on a new 65816 core, its picture is drawn from title to race, its music and effects come from new SPC700 and sound-chip cores, and it plays in the window beside the arcade version with save states, rewind and run-ahead. Its 65816 code is recompiled like the Z80s', matching the interpreter cycle for cycle, and its RAM map gives it rumble, rich presence and its own draft achievements ([docs/snes-ram-map.md](docs/snes-ram-map.md)). Phase 8 added HD tile packs, online play, mods, slang shaders and RetroAchievements, each optional. Phase 9 let birth years run from 2000 and added a Time Trial to both versions. Phase 10 took the arcade version's online play to three. Phase 11 added the NES version: it plays in the window with sound, save states, rewind and online play, for up to four players, on new 6502, picture and sound cores, with its 6502 code recompiled like the others' and a RAM map for rumble, rich presence, Time Trial and its own draft achievements ([docs/nes-ram-map.md](docs/nes-ram-map.md)). Phase 12 takes in the cartridges of other regions, with 50 Hz models of both consoles, and starts from any one version. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
+**Status: Phase 12 done: every version of the game. Revision 3, the Track-Pak and the European and Japanese cartridges have been through the same checks as the rest.** The game runs from your own copy: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and a main menu plays the game's title and demo in a TV beside its choices. Rewind and run-ahead work; phase 3 waits only on a hands-on playtest. Phase 4 reads the game's RAM for events: rumble on nitro, jump landings, wall hits, bumps, laps and wins, rich presence, and Recomp Achievements through RecompLauncher's library, with the list drafted in [docs/achievements.md](docs/achievements.md) for review. Rev 3 and the Track-Pak have their own RAM maps, with an Arcade Revision choice in Options. Phase 5 added a CRT look, colour controls with gamma and colour-blind filters, a sharp pixel filter, a frame limit, sound options with music and effects volumes, a player assignment page and pausing in the background; [docs/steam-deck.md](docs/steam-deck.md) covers the Steam Deck and Steam Machine. Phase 6 packages it for RecompLauncher: Linux builds come from the Steam Runtime SDK, run on glibc 2.31 and later, and ship as an AppImage and a tarball; the achievement list waits on RecompLauncher's review. Phase 7 added the SNES version as a second base game: its cartridge loads, the game runs on a new 65816 core, its picture is drawn from title to race, its music and effects come from new SPC700 and sound-chip cores, and it plays in the window beside the arcade version with save states, rewind and run-ahead. Its 65816 code is recompiled like the Z80s', matching the interpreter cycle for cycle, and its RAM map gives it rumble, rich presence and its own draft achievements ([docs/snes-ram-map.md](docs/snes-ram-map.md)). Phase 8 added HD tile packs, online play, mods, slang shaders and RetroAchievements, each optional. Phase 9 let birth years run from 2000 and added a Time Trial to both versions. Phase 10 took the arcade version's online play to three. Phase 11 added the NES version: it plays in the window with sound, save states, rewind and online play, for up to four players, on new 6502, picture and sound cores, with its 6502 code recompiled like the others' and a RAM map for rumble, rich presence, Time Trial and its own draft achievements ([docs/nes-ram-map.md](docs/nes-ram-map.md)). Phase 12 takes in the cartridges of other regions, with 50 Hz models of both consoles, and starts from any one version. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
 
 ## Running
 

@@ -21,12 +21,13 @@ std::filesystem::path resolve_data_dir(const std::optional<std::string>& cli_dat
 // Places to look for a romset when none is given or remembered.
 std::optional<std::filesystem::path> find_romset_nearby();
 // A console's cartridge dump next to the executable or in the current folder (or their roms
-// folders): the first file with one of the extensions (".sfc"), else the first zip with
-// "super off road" in its name, that `fits` says holds the game.
+// folders): a file with one of the extensions (".sfc") or a zip with "super off road" in its
+// name. `rank` says how good a find each is, 0 for another game's; the best is taken, a bare
+// file before a zip, then by name.
 std::optional<std::filesystem::path> find_dump_nearby(std::initializer_list<const char*> extensions,
-                                                      bool (*fits)(const std::filesystem::path&));
+                                                      int (*rank)(const std::filesystem::path&));
 std::optional<std::filesystem::path> find_dump_in(const std::filesystem::path& dir,
                                                   std::initializer_list<const char*> extensions,
-                                                  bool (*fits)(const std::filesystem::path&));
+                                                  int (*rank)(const std::filesystem::path&));
 
 } // namespace offroad
