@@ -25,6 +25,7 @@ enum class Action {
     CycleSpeed,          // F9
     CycleVolume,         // F10
     ToggleFullscreen,    // F11 / Alt+Enter
+    CycleTiltShift,      // F12
     Confirm,             // Enter / south button
     Menu,                // Esc / Start: open or close the pause menu
     Back,                // Backspace / east button

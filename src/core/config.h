@@ -48,6 +48,7 @@ struct PresentSettings {
     ColourFilter colour_filter = ColourFilter::None;  // set from Settings in both views, never by a profile
     bool blur_border = false;   // fill the bars beside the picture with a dim blur of it, not black
     bool hd_tiles = false;      // draw the background with the HD tile pack, when one is loaded
+    int tilt_shift = 0;         // HD scenes: blur what is nearer and farther than the action, like a photo of a model (0 off, 1 soft, 2 strong)
     bool shader = false;        // draw the picture through the slang shader, when one is loaded
     bool neutral_colour() const {
         return brightness == 0 && contrast == 100 && saturation == 100 && gamma == 100 &&

@@ -62,6 +62,7 @@ void open_log(const std::filesystem::path& data_dir) {
     g_log.open(name(0), std::ios::trunc);
 }
 
+constexpr const char* kTiltShift[] = {"Off", "Soft", "Strong"};
 constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 
 } // namespace
@@ -789,6 +790,12 @@ void App::handle(Action a) {
         return;
     }
     switch (a) {
+        case Action::CycleTiltShift:
+            if (hd_scenes_.empty()) break;
+            settings_.enhanced.tilt_shift = (settings_.enhanced.tilt_shift + 1) % 3;
+            show_toast(std::string("Tilt-shift: ") + kTiltShift[settings_.enhanced.tilt_shift]);
+            save();
+            break;
         case Action::ToggleView:
             settings_.original_view = !settings_.original_view;
             view_toggled_ns_ = SDL_GetTicksNS();
@@ -1010,6 +1017,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             std::string pack = settings_.hd_pack.empty() ? "Off" : settings_.hd_pack;
             if (!settings_.hd_pack.empty() && !hd_error_.empty()) pack += " (not loaded)";
             v.push_back({Item::HdPack, {"HD Tile Pack (Enhanced)", pack, true}});
+            if (!hd_scenes_.empty()) v.push_back({Item::TiltShift, {"Tilt-Shift (Enhanced)", kTiltShift[std::clamp(e.tilt_shift, 0, 2)], true}});
             v.push_back({Item::DumpTiles, {"Dump Tiles for Packs", on_off(dumper_ != nullptr), true}});
         }
         {
@@ -1603,6 +1611,7 @@ void App::menu_activate(int dir) {
             input_.configure(settings_);
             break;
         case Item::Hud: settings_.show_hud = !settings_.show_hud; break;
+        case Item::TiltShift: settings_.enhanced.tilt_shift = cycle(settings_.enhanced.tilt_shift, 3); break;
         case Item::HdPack: {
             // Off, then each folder in {data}/hd-packs.
             std::vector<std::string> names = hd_pack_names();
@@ -2837,6 +2846,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::Blend: return "Mixes frames to soften flicker";
         case Item::Border: return "What fills the sides of a wide screen";
         case Item::HdPack: return "Replacement tiles in more detail";
+        case Item::TiltShift: return "Blurs all but your truck's part of an HD track, like a photo of a model (F12)";
         case Item::DumpTiles: return "Saves the game's tiles, for making packs";
         case Item::ShaderFolder: return "A slang shader for the picture";
         case Item::ShaderPreset: return "Which of the shader's presets";

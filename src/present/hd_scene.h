@@ -63,6 +63,7 @@ public:
         int age = 0, period = 1;
         std::uint64_t view = 0;     // view_hash()
         std::uint64_t serial = 0;   // changes with every frame
+        int tilt_shift = 0;         // PresentSettings::tilt_shift
     };
     // Draws the frame into dst. False when there is no scene for it (yet): nothing is drawn.
     // adjust: the colour settings as a table of 262,144 colours (6 bits a channel), or null;
@@ -83,6 +84,11 @@ private:
         bool known = false;
     };
     Scene* scene_for(std::uint64_t view);
+    // Draws the background, trucks and effects with the top left corner at (x, y).
+    void paint(SDL_Renderer* r, float x, float y, float w, float h);
+    void follow(const Frame& f, bool jump);
+    bool make_soft(SDL_Renderer* r, int w, int h);
+    bool paint_tilted(SDL_Renderer* r, const SDL_FRect& dst, int strength);
     void release_textures();
 
     std::vector<Entry> entries_;
@@ -106,6 +112,12 @@ private:
     std::array<Spin, 8> spin_;
     std::map<int, float> lean_;  // how far each flag bends now, by where it stands
     float fade_ = 1.0f;
+    // Tilt-shift: the picture whole, then ever softer copies of it, and the part in focus, in
+    // the game's lines: its middle and how far it reaches either way.
+    static constexpr int kSofter = 3;
+    std::array<SDL_Texture*, 1 + kSofter> soft_{};
+    int soft_w_ = 0, soft_h_ = 0;
+    float focus_ = 120, focus_reach_ = 0;
 };
 
 // Which screen a frame shows: a hash of its background tiles, whatever ROM they come from.

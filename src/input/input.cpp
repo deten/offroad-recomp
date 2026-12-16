@@ -256,6 +256,7 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
                 case SDLK_F9: actions->push_back(Action::CycleSpeed); break;
                 case SDLK_F10: actions->push_back(Action::CycleVolume); break;
                 case SDLK_F11: actions->push_back(Action::ToggleFullscreen); break;
+                case SDLK_F12: actions->push_back(Action::CycleTiltShift); break;
                 case SDLK_ESCAPE: actions->push_back(Action::Menu); break;
                 case SDLK_BACKSPACE: actions->push_back(Action::Back); break;
                 case SDLK_UP: actions->push_back(Action::Up); break;

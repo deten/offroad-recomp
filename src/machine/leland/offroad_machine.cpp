@@ -590,6 +590,8 @@ void OffroadMachine::sprite_list_w(std::uint16_t addr, std::uint8_t v) {
         s.pose = {std::int16_t(word(0)), std::int16_t(word(1)), std::int16_t(word(2)), word(3),
                   std::int16_t(word(4)), std::int16_t(word(5)), std::int16_t(word(6))};
         s.posed = true;
+        const int t = s.flags >> 4 & 7;
+        s.human = t < ram::kTrucks && master_ram_[std::size_t(ram::truck(t) + ram::kHuman)] == 1;
     }
     if (sprite_list_.building.size() < 254) sprite_list_.building.push_back(s);
 }

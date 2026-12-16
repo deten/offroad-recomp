@@ -152,6 +152,7 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
     }
     if (auto v = get("enhanced.border")) s->enhanced.blur_border = *v == "blurred";
     if (auto v = get("enhanced.hd_pack")) s->hd_pack = *v;
+    if (auto v = get("enhanced.tilt_shift")) s->enhanced.tilt_shift = *v == "strong" ? 2 : *v == "soft" ? 1 : 0;
     if (auto v = get("enhanced.shader")) s->shader = *v;
     if (auto v = get("retroachievements.enabled")) s->retroachievements = parse_bool(*v, s->retroachievements);
     if (auto v = get("online.port")) s->net_port = std::clamp(int(parse_double(*v, s->net_port, 1024, 65535)), 1024, 65535);
@@ -260,6 +261,8 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "# black or blurred: what fills the bars beside the picture.\n"
           << "enhanced.border = " << (s.enhanced.blur_border ? "blurred" : "black") << "\n"
           << "enhanced.hd_pack = " << s.hd_pack << "\n"
+          << "# Tracks an HD pack redraws whole: off, soft or strong.\n"
+          << "enhanced.tilt_shift = " << (s.enhanced.tilt_shift == 2 ? "strong" : s.enhanced.tilt_shift == 1 ? "soft" : "off") << "\n"
           << "enhanced.shader = " << s.shader << "\n"
           << "retroachievements.enabled = " << (s.retroachievements ? 1 : 0) << "\n"
           << "online.port = " << s.net_port << "\n"

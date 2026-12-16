@@ -158,8 +158,13 @@ void Presenter::make_hd_lut(const PresentSettings& s) {
 }
 
 // The frame as an HD scene, when the pack has one for it.
-bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL_FRect& dst) {
-    if (!s.hd_tiles || s.crt || s.shader || !hd_scenes_ || hd_scenes_->empty() || !slot.has_sprites) return false;
+bool Presenter::draw_scene(const Slot& slot, const PresentSettings& settings, const SDL_FRect& dst) {
+    if (!settings.hd_tiles || settings.crt || settings.shader || !hd_scenes_ || hd_scenes_->empty() || !slot.has_sprites) return false;
+    PresentSettings s = settings;
+    if (s.tilt_shift) {  // a model's paint: stronger colours
+        s.saturation = std::min(s.saturation * 110 / 100, 200);
+        s.contrast = std::min(s.contrast * 104 / 100, 150);
+    }
     const bool neutral = s.neutral_colour();
     if (!neutral) make_hd_lut(s);
     HdScenes::Frame f;
@@ -171,6 +176,7 @@ bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL
     f.period = slot.sprite_period;
     f.view = view_hash(*slot.tiles, slot.spans);
     f.serial = slot.serial;
+    f.tilt_shift = s.tilt_shift;
     return hd_scenes_->draw(r_, f, dst, neutral ? nullptr : hd_lut_.data(), settings_key(s) | 1);
 }
 
