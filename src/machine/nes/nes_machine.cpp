@@ -79,6 +79,15 @@ void NesMachine::read_marks(const std::vector<std::uint8_t>& prg) {
     } else {
         map_known_ = false;
     }
+    // The direction table, also in the last bank, from the code that reads it (3:DF99 on the
+    // USA cartridge): LDA facing,X; LSR x3; TAY; LDA table,Y; CLC; ADC #$C0; AND #$F8.
+    static constexpr int kRead[] = {0xb5, ram::kFacing, 0x4a, 0x4a, 0x4a, 0xa8, 0xb9, -1, -1, 0x18, 0x69, 0xc0, 0x29, 0xf8};
+    for (std::size_t a = bank; a + std::size(kRead) <= prg.size(); ++a) {
+        if (!std::equal(std::begin(kRead), std::end(kRead), prg.begin() + std::ptrdiff_t(a), [](int k, std::uint8_t b) { return k < 0 || k == b; })) continue;
+        const int table = prg[a + 7] | prg[a + 8] << 8;
+        if (table >= 0x8000 && table + 32 <= 0x10000) directions_ = bank + std::size_t(table - 0x8000);
+        break;
+    }
 }
 
 NesMachine::NesMachine(Cartridge cart) {
@@ -97,6 +106,10 @@ NesMachine::NesMachine(Cartridge cart) {
     fb_.direct = true;
     fb_.pixel_aspect = 8.0f / 7.0f;
     fb_.xrgb.assign(std::size_t(kScreenWidth) * kScreenHeight, 0);
+    // HD scenes' pens: under 64 the scene shows (the colour without emphasis, for its
+    // brightness); 64 on, the game's own colour (emphasis << 6 | colour), kept in front.
+    for (std::size_t i = 0; i < 64; ++i) fb_.palette[i] = palette_rgb()[i];
+    for (std::size_t i = 0; i < 512; ++i) fb_.palette[64 + i] = palette_rgb()[i];
     save_state(power_on_);
 }
 
@@ -222,9 +235,120 @@ void NesMachine::update_frame() {
     const auto& rgb = palette_rgb();
     for (std::size_t i = 0; i < f.size(); ++i) fb_.xrgb[i] = rgb[f[i]];
     fb_.pixel_tiles = nes_->ppu().tiles_frame();
+    const auto& m = nes_->ram();
+    const int screen = m[ram::kScreen] | m[ram::kScreen + 1] << 8;
+    if (recording_ && map_known_ && directions_ && m[ram::kPlaying] && (screen == screens_.race || screen == screens_.paused)) {
+        fill_scene();
+    } else {
+        fb_.has_sprites = false;
+        fb_.scene = 0;
+        for (Seen& s : seen_) s.frames = 0;
+    }
 }
 
-void NesMachine::record_tiles(bool on) { nes_->record_tiles(on ? &palette_rgb() : nullptr); }
+// For HD scenes: the track that is up, its trucks as the physics holds them, and which pixels
+// are the game's own to keep in front: the lap boards along the top, and every sprite that
+// isn't a truck. The trucks on the screen are drawn from where the last frame left them.
+void NesMachine::fill_scene() {
+    const auto& m = nes_->ram();
+    const Ppu& ppu = nes_->ppu();
+    const auto& f = ppu.frame();
+    constexpr int kW = kScreenWidth, kH = kScreenHeight;
+    fb_.scene = kSceneView + std::uint64_t(m[ram::kTrack] & 7);
+    fb_.has_sprites = true;
+    fb_.sprite_age = 0;
+    fb_.sprite_period = 1;
+    fb_.sprites.clear();
+    fb_.sprite_at.assign(std::size_t(kW) * kH, 0);
+    for (int i = 0; i < kW * kH; ++i) fb_.pens[std::size_t(i)] = std::uint16_t(i < kSceneTop * kW ? 64 + f[std::size_t(i)] : f[std::size_t(i)] & 63);
+
+    int truck_at[ram::kTrucks];  // in fb_.sprites, or -1
+    for (int d = 0; d < ram::kTrucks; ++d) {
+        Seen& s = seen_[std::size_t(d)];
+        truck_at[d] = -1;
+        if (s.frames == 0 || s.y == 0) continue;  // not drawn
+        FrameSprite t;
+        t.truck = t.posed = true;
+        t.flags = std::uint8_t(d << 4);
+        t.depth = std::uint8_t(s.y);
+        t.x = std::int16_t(s.x);
+        t.y = std::int16_t(s.y - s.h);
+        t.left = std::int16_t(s.x - 8);
+        t.top = std::int16_t(s.y - s.h);
+        t.width = t.height = 16;
+        // Track space: x along the screen, y up it (so 256 - the game's y, and a unit on, where
+        // the middle of the truck the sprites show stands), h up.
+        const int a = (prg()[directions_ + std::size_t((s.facing >> 3) & 31)] + 0xc0) & 0xf8;
+        t.pose.x = std::int16_t(s.x * 32);
+        t.pose.y = std::int16_t((257 - s.y) * 32);
+        t.pose.h = std::int16_t(s.h * 32);
+        t.pose.ground = std::int16_t(s.ground * 32);
+        t.pose.facing = std::uint16_t(a * 256 + 32768);  // the game's angle runs the other way, from -x
+        t.pose.pitch = std::int16_t(std::lround(s.pitch * (65536.0f / 6.2831853f)));
+        truck_at[d] = int(fb_.sprites.size());
+        fb_.sprites.push_back(t);
+    }
+    // Each pixel a sprite shows: the first in the table that has it is in front.
+    std::vector<std::uint8_t> done(std::size_t(kW) * kH, 0);
+    for (int i = 0; i < 64; ++i) {
+        const std::uint8_t* o = &ppu.oam[std::size_t(i) * 4];
+        if (o[0] >= 239) continue;
+        std::uint16_t px[64];
+        ppu.sprite_pixels(i, px);
+        const int d = o[2] & 3;
+        const bool truck = o[1] >= 10 + 4 * d && o[1] <= 13 + 4 * d && truck_at[d] >= 0;
+        for (int k = 0; k < 64; ++k) {
+            const int x = o[3] + k % 8, y = o[0] + 1 + k / 8;
+            if (!px[k] || x >= kW || y >= kH) continue;
+            const std::size_t at = std::size_t(y) * kW + std::size_t(x);
+            if (done[at] || f[at] != px[k]) continue;
+            done[at] = 1;
+            if (truck) fb_.sprite_at[at] = std::uint8_t(truck_at[d] + 1);
+            else fb_.pens[at] = std::uint16_t(64 + f[at]);
+        }
+    }
+    // What the next frame's sprites will be drawn from.
+    for (int d = 0; d < ram::kTrucks; ++d) {
+        Seen& s = seen_[std::size_t(d)];
+        const int x = m[std::size_t(ram::kX + d)], y = m[std::size_t(ram::kY + d)], h = m[std::size_t(ram::kHeight + d)];
+        if (s.frames > 0) {
+            // Nose up or down as the truck climbs or falls along its way, over four frames.
+            const int b = s.frames % 4;
+            const float run = std::hypot(float(x - s.back_x[b]), float(y - s.back_y[b]));
+            const float aim = s.frames >= 4 && run > 1.5f ? std::clamp(std::atan2(float(h - s.back_h[b]), run), -0.5f, 0.5f) : 0.0f;
+            s.pitch += (aim - s.pitch) * (run > 1.5f ? 0.5f : 0.2f);
+        } else {
+            s.pitch = 0;
+        }
+        s.back_x[s.frames % 4] = x;
+        s.back_y[s.frames % 4] = y;
+        s.back_h[s.frames % 4] = h;
+        s.x = x;
+        s.y = y;
+        s.h = h;
+        s.ground = m[std::size_t(ram::kGround + d)];
+        s.facing = m[std::size_t(ram::kFacing + d)];
+        ++s.frames;
+    }
+}
+
+std::array<int, 3> NesMachine::coming_tracks() const {
+    std::array<int, 3> t{-1, -1, -1};
+    if (!map_known_) return t;
+    const auto& m = nes_->ram();
+    const int race = m[ram::kRace];  // from 1: the list's entry `race` is the next one's
+    t[0] = m[ram::kTrack] & 7;
+    for (int k = 1; k < 3; ++k) {
+        const int i = race + k - 1;
+        if (i >= 0 && i < ram::kRaceTableSize) t[std::size_t(k)] = prg()[race_table_ + std::size_t(i)] & 7;
+    }
+    return t;
+}
+
+void NesMachine::record_tiles(bool on) {
+    recording_ = on;
+    nes_->record_tiles(on ? &palette_rgb() : nullptr);
+}
 
 void NesMachine::drain_audio(std::vector<float>& out) {
     const std::size_t from = out.size();

@@ -75,7 +75,13 @@ void Presenter::submit(const FrameBuffer& fb) {
         s.spans = fb.spans;
         s.span_line = fb.span_line;
     }
-    s.has_sprites = s.has_spans && fb.has_sprites;
+    // A machine that names the scene gives its pens for the whole picture along with it.
+    s.scene = s.direct && fb.has_sprites ? fb.scene : 0;
+    if (s.scene) {
+        std::copy(fb.pens.begin(), fb.pens.begin() + std::ptrdiff_t(s.w) * s.h, s.pens.begin());
+        s.palette = fb.palette;
+    }
+    s.has_sprites = (s.has_spans || s.scene) && fb.has_sprites;
     if (s.has_sprites) {
         s.sprites = fb.sprites;
         s.sprite_at = fb.sprite_at;
@@ -170,8 +176,10 @@ bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL
     f.sprite_at = slot.sprite_at.data();
     f.age = slot.sprite_age;
     f.period = slot.sprite_period;
-    f.board = &slot.board;
-    f.view = view_hash(*slot.tiles, slot.spans);
+    f.board = slot.scene ? nullptr : &slot.board;  // the arcade's lap board only
+    f.view = slot.scene ? slot.scene : view_hash(*slot.tiles, slot.spans);
+    f.width = slot.w;
+    f.height = slot.h;
     f.serial = slot.serial;
     return hd_scenes_->draw(r_, f, dst, neutral ? nullptr : hd_lut_.data(), settings_key(s) | 1);
 }

@@ -1171,7 +1171,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Exit, {"Exit Game"}});
     } else if (page_ == Page::Options) {
         v.push_back({Item::ToDisplay, {"Display"}});
-        if (arcade_) v.push_back({Item::ToHdArt, {"HD Art"}});
+        if (arcade_ || hd_art_fits()) v.push_back({Item::ToHdArt, {"HD Art"}});
         v.push_back({Item::ToSound, {"Sound"}});
         v.push_back({Item::ToControls, {"Controls"}});
         v.push_back({Item::ToPlayers, {"Players"}});
@@ -1399,7 +1399,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 info("There is newer HD art for this version of the game.");
                 info("It downloads while you play.");
             } else {
-                info("New art for every track and truck of the arcade version. The game plays the same, and " +
+                info("New art for every track and truck of the arcade and NES versions. The game plays the same, and " +
                      input_.button_symbols().view + " flips to the 1989 picture at any time.");
                 info("It comes from GitHub.");
             }
@@ -1415,7 +1415,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 if (s.current) info("Installed", mb(s.installed_size));
                 else if (update) info("Newer art is ready", mb(s.to_fetch));
                 else if (s.fetched > 0) info("Partly downloaded", mb(s.to_fetch) + " to go");
-                else info("New art for the arcade version's tracks and trucks.");
+                else info("New art for the tracks and trucks of the arcade and NES versions.");
                 if (!hd_art_error_.empty()) {
                     info("The download stopped: " + hd_art_error_ + ".");
                     if (s.fetched > 0) info("What has downloaded so far is kept.");
@@ -2064,6 +2064,11 @@ void App::watch_game() {
         events_.clear();
         nes_watcher_.update(nes_->console().ram().data(), events_);
         for (const auto& e : events_) on_game_event(e);
+        if (!hd_scenes_.empty()) {  // as for the arcade below
+            const auto t = nes_->coming_tracks();
+            auto view = [](int track) { return track < 0 ? 0 : nes::NesMachine::kSceneView + std::uint64_t(track); };
+            hd_scenes_.expect({view(t[0]), view(t[1]), view(t[2])});
+        }
         ach_.presence(nes::presence_text(nes_watcher_));
         return;
     }
@@ -2540,11 +2545,17 @@ void App::apply_hd_pack() {
 
 // --- the HD art ---------------------------------------------------------------------------
 
-// Before the first arcade game, or when there is newer art than what is installed: asks, and
-// then goes on with `then`. Once for each, whatever the answer. It is for revisions 4 and 3,
-// which share their tracks and pictures.
+// The arcade's art is for revisions 4 and 3, which share their tracks and pictures; the NES's
+// for the cartridges whose RAM the port knows, which share theirs.
+bool App::hd_art_fits() const {
+    if (nes_playing()) return nes_->map_known();
+    return arcade_playing() && (romset_.version == GameVersion::Rev4 || romset_.version == GameVersion::Rev3);
+}
+
+// Before the first game, or when there is newer art than what is installed: asks, and then
+// goes on with `then`. Once for each, whatever the answer.
 bool App::offer_hd_art(Launch then) {
-    if (!arcade_playing() || (romset_.version != GameVersion::Rev4 && romset_.version != GameVersion::Rev3) || net_ || hd_art_fetching()) return false;
+    if (!hd_art_fits() || net_ || hd_art_fetching()) return false;
     const std::string& id = hd_art_set().id;
     if (settings_.hd_art_offered == id) return false;
     look_up_hd_art();

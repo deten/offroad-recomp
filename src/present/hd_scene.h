@@ -45,6 +45,11 @@ namespace offroad {
 //   sun_light, sky_light, bounce_light = r g b, exposure, saturation: how trucks are lit
 //   bottom     = the line of the game's screen that shows the track's point 0, 0 at height 0:
 //                241 unless given; Blaster has 242 and Cliffhanger 209
+//   camera     = arcade (unless given) or nes: the game's screen and how it shows the track.
+//                The NES's is 256x240, its pixels 8/7 wide, and looks straight up the track
+//                at 45 degrees: x across, y up the screen and height up it alike; bottom 271
+//   settle     = how much lower than the height the game gives the trucks are drawn: 1.2
+//                unless given, as the arcade's pictures sit a little into the ground
 //   light      = the palette's brightness (palette_light()) when the screen is fully lit, for fades
 class HdScenes {
 public:
@@ -70,7 +75,8 @@ public:
     void wait_screens() { screens_.wait(); }
 
     struct Frame {
-        const std::uint16_t* pens = nullptr;  // 320x240
+        const std::uint16_t* pens = nullptr;  // width x height
+        int width = 320, height = 240;        // the game's screen: the scene's camera must match
         const std::uint32_t* palette = nullptr;
         const std::vector<FrameSprite>* sprites = nullptr;
         const std::uint8_t* sprite_at = nullptr;
@@ -155,6 +161,6 @@ std::uint64_t scene_view(std::uint64_t view);
 // which shows the same picture), for revisions 4 and 3; 0 for no layout.
 std::uint64_t track_view(int layout);
 // How bright the background is in this palette, 0-255.
-float palette_light(const std::uint16_t* pens, const std::uint32_t* palette);
+float palette_light(const std::uint16_t* pens, const std::uint32_t* palette, int count = 320 * 240);
 
 } // namespace offroad

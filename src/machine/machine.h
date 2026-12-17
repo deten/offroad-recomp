@@ -84,6 +84,7 @@ struct FrameSprite {
     std::int16_t left = 0, top = 0, width = 0, height = 0;  // its picture's box on the screen
     bool posed = false, has_next = false;
     bool gone = false;  // of the picture before this one, which is still being painted over
+    bool truck = false; // a truck, whatever its id: from a machine without the arcade's pictures
     TruckPose pose, next;
 };
 
@@ -126,6 +127,10 @@ struct FrameBuffer {
     int sprite_age = 0, sprite_period = 1;
     bool has_sprites = false;
     RaceBoard board;  // with them
+    // The HD scene to show, from a machine that knows which track is up (0: find it by the
+    // background's tiles). Its sprites then come with `pens`, `palette` and `sprite_at` for
+    // the whole picture, which is direct: a pen of 64 or more is the game's own, kept in front.
+    std::uint64_t scene = 0;
 };
 
 // Palette RAM byte -> colour. MAME: palette_device::BGR_233 (R = bits 0-2, G = 3-5, B = 6-7).

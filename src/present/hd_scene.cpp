@@ -36,21 +36,40 @@ struct M3 {
 };
 M3 operator*(const M3& p, const M3& q) { return {p * q.a, p * q.b, p * q.c}; }
 
-// The game's projection: a point of the track to a pixel of its 320x240 screen. Of the points
-// a pixel shows, the highest is the nearest. Tracks sit higher or lower on the screen: bottom
-// is the line that shows the point 0, 0 at height 0.
-constexpr float kDepthY = 0.6640625f, kShear = kDepthY / 2, kUp = 0.75f, kLeft = -71.0f, kBottom = 241.0f;
-void project(V3 p, float bottom, float& sx, float& sy) {
-    sx = p.x + p.y * kShear + kLeft;
-    sy = bottom - p.y * kDepthY - p.z * kUp;
+// How the game's screen shows its track: a point of the track to a pixel of the screen. The
+// arcade's is 320x240; x and y are in pixels as tall as the game's, so as wide as `aspect` of
+// them. Of the points a pixel shows, the highest is the nearest. Tracks sit higher or lower on
+// the screen: bottom is the line that shows the point 0, 0 at height 0.
+struct Camera {
+    int w = kW, h = kH;
+    float aspect = 1;
+    float depth = 0.6640625f, shear = 0.6640625f / 2, up = 0.75f, left = -71.0f, bottom = 241.0f;
+    float width() const { return float(w) * aspect; }
+    void project(V3 p, float& sx, float& sy) const {
+        sx = (p.x + p.y * shear + left) * aspect;
+        sy = bottom - p.y * depth - p.z * up;
+    }
+    V3 unproject(float sx, float sy, float height) const {
+        const float y = (bottom - sy - up * height) / depth;
+        return {sx / aspect - left - y * shear, y, height};
+    }
+    V3 to_eye() const { return unit({up * shear / depth, -up / depth, 1.0f}); }
+};
+// The NES's: straight up the track, 45 degrees down, on a TV's 8/7 wide pixels.
+Camera nes_camera() {
+    Camera c;
+    c.w = 256;
+    c.h = 240;
+    c.aspect = 8.0f / 7.0f;
+    c.depth = 1;
+    c.shear = 0;
+    c.up = 1;
+    c.left = 0;
+    c.bottom = 271;
+    return c;
 }
-V3 unproject(float sx, float sy, float bottom, float h) {
-    const float y = (bottom - sy - kUp * h) / kDepthY;
-    return {sx - kLeft - y * kShear, y, h};
-}
-// The original's trucks are drawn this much lower than the height the physics gives.
+// The arcade's trucks are drawn this much lower than the height the physics gives.
 constexpr float kSettle = 1.2f;
-const V3 kToEye = unit({kUp * kShear / kDepthY, -kUp / kDepthY, 1.0f});
 
 float to_linear(std::uint32_t v) {
     const float f = float(v & 0xff) / 255.0f;
@@ -325,10 +344,10 @@ std::uint64_t track_view(int layout) {
     return layout < 0 ? 0 : kViews[layout & 7];
 }
 
-float palette_light(const std::uint16_t* pens, const std::uint32_t* palette) {
+float palette_light(const std::uint16_t* pens, const std::uint32_t* palette, int pixels) {
     std::array<int, 64> count{};
     int n = 0;
-    for (int i = 0; i < kW * kH; i += 7, ++n) ++count[pens[i] & 0x3f];
+    for (int i = 0; i < pixels; i += 7, ++n) ++count[pens[i] & 0x3f];
     float sum = 0;
     for (std::size_t i = 0; i < 64; ++i) {
         const std::uint32_t c = palette[i];
@@ -348,14 +367,15 @@ struct HdScenes::Scene {
     V3 dust{0.55f, 0.36f, 0.2f}, smoke{0.85f, 0.85f, 0.85f}, splash{0.6f, 0.75f, 0.9f}, flag{0.03f, 0.12f, 0.6f};
     V3 sun = unit({0.62f, 0.3f, 0.6f}), sun_light{4.3f, 3.65f, 2.85f}, sky{0.62f, 0.74f, 0.98f}, bounce{0.5f, 0.27f, 0.13f};
     float exposure = 0.62f, saturation = 1.12f, light = 0;
-    float bottom = kBottom;
+    Camera cam;
+    float settle = kSettle;
 
     float height_at(float sx, float sy) const {
-        const int x = std::clamp(int(sx * float(dw) / float(kW)), 0, dw - 1), y = std::clamp(int(sy * float(dh) / float(kH)), 0, dh - 1);
+        const int x = std::clamp(int(sx * float(dw) / cam.width()), 0, dw - 1), y = std::clamp(int(sy * float(dh) / float(cam.h)), 0, dh - 1);
         return height[std::size_t(y) * std::size_t(dw) + std::size_t(x)];
     }
     float sun_at(float sx, float sy) const {
-        const int x = std::clamp(int(sx * float(dw) / float(kW)), 0, dw - 1), y = std::clamp(int(sy * float(dh) / float(kH)), 0, dh - 1);
+        const int x = std::clamp(int(sx * float(dw) / cam.width()), 0, dw - 1), y = std::clamp(int(sy * float(dh) / float(cam.h)), 0, dh - 1);
         return float(sunlit[std::size_t(y) * std::size_t(dw) + std::size_t(x)]) / 255.0f;
     }
     // Light to a display colour, as the background's renderer does it.
@@ -409,14 +429,19 @@ std::shared_ptr<HdScenes::Scene> HdScenes::Scene::load(const std::filesystem::pa
     number("exposure", s->exposure);
     number("saturation", s->saturation);
     number("light", s->light);
-    number("bottom", s->bottom);
+    if (const auto it = v.find("camera"); it != v.end() && it->second == "nes") {
+        s->cam = nes_camera();
+        s->settle = 0;
+    }
+    number("bottom", s->cam.bottom);
+    number("settle", s->settle);
 
     Picture back = load_picture(file("background"));
-    if (back.empty() || back.w < kW || back.h < kH) {
+    if (back.empty() || back.w < s->cam.w || back.h < s->cam.h) {
         SDL_Log("HD scene %s: no background picture", path_to_utf8(dir).c_str());
         return nullptr;
     }
-    s->back = with_halves(std::move(back), kW * 2);
+    s->back = with_halves(std::move(back), int(s->cam.width()) * 2);
     const Picture depth = load_picture(file("depth"));
     if (depth.empty()) {  // nothing hides a truck, and the sun is out everywhere
         s->dw = s->dh = 1;
@@ -449,6 +474,7 @@ enum class Kind { Keep, Hide, Truck, Flag, Money, Nitro, Dust, Smoke, Splash, Bo
 // which are rev 3's too, but for the names: two earlier there): the low 4 bits
 // are the ROM bank, and pictures are grouped by bank.
 Kind kind_of(const FrameSprite& s) {
+    if (s.truck) return Kind::Truck;
     const int bank = s.id & 15;
     if (s.posed) return Kind::Truck;
     if (bank == 0xd && s.id >= kTruckShadows && s.id < kTruckShadows + 32 * 16) return Kind::Hide;
@@ -474,11 +500,11 @@ Patch HdScenes::Scene::draw_mesh(const Placed& p, const ShadowMap& shadow, float
     const std::size_t n = p.points.size();
     const int ss = k < 2.5f ? 3 : 2;  // samples across an output pixel
     const float ks = k * float(ss);
-    const V3 half = unit(sun + kToEye);
+    const V3 eye = cam.to_eye(), half = unit(sun + eye);
     std::vector<float> sx(n), sy(n);
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     for (std::size_t i = 0; i < n; ++i) {
-        project(p.points[i].p, bottom, sx[i], sy[i]);
+        cam.project(p.points[i].p, sx[i], sy[i]);
         x0 = std::min(x0, sx[i]);
         x1 = std::max(x1, sx[i]);
         y0 = std::min(y0, sy[i]);
@@ -524,12 +550,12 @@ Patch HdScenes::Scene::draw_mesh(const Placed& p, const ShadowMap& shadow, float
                     const Sample& s = buf[std::size_t(py) * std::size_t(w) + std::size_t(px)];
                     if (s.tri < 0) continue;
                     const float gx = (float(px) + 0.5f + ox) / ks, gy = (float(py) + 0.5f + oy) / ks;
-                    if (height_at(gx, gy) > s.z + 1.2f + kSettle) continue;  // behind the scenery
+                    if (height_at(gx, gy) > s.z + 1.2f + settle) continue;  // behind the scenery
                     ++hits;
                     const Corner* q = &corners[std::size_t(s.tri) * 3];
                     const float a = 1 - s.b - s.c;
                     V3 nrm = unit(p.points[q[0].point].n * a + p.points[q[1].point].n * s.b + p.points[q[2].point].n * s.c);
-                    if (dot(nrm, kToEye) < 0) nrm = nrm * -1.0f;
+                    if (dot(nrm, eye) < 0) nrm = nrm * -1.0f;
                     const Material& m = p.mesh->materials[std::size_t(p.mesh->material[std::size_t(s.tri)])];
                     V3 base = m.colour;
                     float own = m.team ? 0.0f : 1.0f;
@@ -541,16 +567,16 @@ Patch HdScenes::Scene::draw_mesh(const Placed& p, const ShadowMap& shadow, float
                         if (m.team) own = t.own;
                     }
                     base = base * (p.team * (1 - own) + V3{own, own, own});
-                    const V3 world = unproject(gx, gy, bottom, s.z);
+                    const V3 world = cam.unproject(gx, gy, s.z);
                     const float ndl = std::max(dot(nrm, sun), 0.0f);
                     const float lit = ndl > 0 ? p.sunlit * (1 - shadow.at_point(world + nrm * 0.12f, 0.3f)) : 0.0f;
                     const float up = nrm.z * 0.5f + 0.5f;
                     const V3 around = sky * up + bounce * ((1 - up) * (0.35f + 0.65f * p.sunlit));
                     V3 seen_light = base * (sun_light * (ndl * lit) + around);
                     if (m.shine > 0) {
-                        const float nv = std::max(dot(nrm, kToEye), 0.0f), g = 1 - nv, f = 0.04f + 0.96f * g * g * g * g * g;
+                        const float nv = std::max(dot(nrm, eye), 0.0f), g = 1 - nv, f = 0.04f + 0.96f * g * g * g * g * g;
                         const float gl = lit > 0 ? std::pow(std::max(dot(nrm, half), 0.0f), m.gloss) * (m.gloss + 8) / 25.0f : 0.0f;
-                        const V3 mirror = nrm * (2 * dot(nrm, kToEye)) - kToEye;
+                        const V3 mirror = nrm * (2 * dot(nrm, eye)) - eye;
                         const V3 seen = mirror.z > 0 ? sky * 1.25f : bounce;
                         seen_light = seen_light + (sun_light * (gl * lit * ndl) + seen) * (m.shine * f);
                         if (m.gloss < 100 && m.shine > 1) seen_light = seen_light + base * seen * 0.5f;
@@ -583,11 +609,11 @@ Patch HdScenes::Scene::draw_shadow(const ShadowMap& shadow, float ground, float 
     const float drop = std::max(shadow.at.z - ground, 0.0f) / sun.z;
     const V3 mid = shadow.at - sun * drop;
     float cx, cy;
-    project({mid.x, mid.y, ground}, bottom, cx, cy);
+    cam.project({mid.x, mid.y, ground}, cx, cy);
     const float stretch = 1.0f / sun.z;
     out.step = k < 3 ? 1 : 2;
     const float g = k / float(out.step);
-    const float rx = reach * (1 + kShear * 0.5f) * stretch, ry = reach * kDepthY * stretch + 6;
+    const float rx = reach * (1 + cam.shear * 0.5f) * cam.aspect * stretch, ry = reach * cam.depth * stretch + 6;
     out.x = std::max(int((cx - rx) * g), 0);
     out.y = std::max(int((cy - ry) * g), 0);
     out.w = std::min(int((cx + rx) * g) + 2, out_w / out.step) - out.x;
@@ -597,7 +623,7 @@ Patch HdScenes::Scene::draw_shadow(const ShadowMap& shadow, float ground, float 
     for (int y = 1; y + 1 < out.h; ++y)
         for (int x = 1; x + 1 < out.w; ++x) {
             const float sx = (float(x + out.x) + 0.5f) / g, sy = (float(y + out.y) + 0.5f) / g;
-            const V3 p = unproject(sx, sy, bottom, height_at(sx, sy));
+            const V3 p = cam.unproject(sx, sy, height_at(sx, sy));
             float a = 0;
             const float lit = clamp01(sun_at(sx, sy) * 2.0f - 0.3f);
             if (lit > 0) {
@@ -748,28 +774,29 @@ M3 about(int axis, float angle) {
 std::vector<std::uint8_t> find_specks(const HdScenes::Frame& f, const std::vector<bool>& replaced) {
     constexpr std::size_t kMost = 24;
     constexpr int kNear = 16;
-    std::vector<std::uint8_t> specks(std::size_t(kW) * kH, 0), seen(specks.size(), 0);
-    if (!f.sprite_at || !f.sprites) return specks;
+    const int sw = f.width, sh = f.height;
+    std::vector<std::uint8_t> specks(std::size_t(sw) * std::size_t(sh), 0), seen(specks.size(), 0);
+    if (!f.sprite_at || !f.sprites || sw != FrameBuffer::kWidth) return specks;  // the arcade's
     auto loose = [&](int x, int y) {
-        const std::size_t i = std::size_t(y) * kW + std::size_t(x);
-        return x >= 0 && y >= 0 && x < kW && y < kH && !seen[i] && (f.pens[i] >> 6) && !f.sprite_at[i];
+        const std::size_t i = std::size_t(y) * sw + std::size_t(x);
+        return x >= 0 && y >= 0 && x < sw && y < sh && !seen[i] && (f.pens[i] >> 6) && !f.sprite_at[i];
     };
     std::vector<int> group;
-    for (int i = 0; i < kW * kH; ++i) {
-        if (!loose(i % kW, i / kW)) continue;
+    for (int i = 0; i < sw * sh; ++i) {
+        if (!loose(i % sw, i / sw)) continue;
         group.assign(1, i);
         seen[std::size_t(i)] = 1;
         for (std::size_t n = 0; n < group.size(); ++n) {
-            const int x = group[n] % kW, y = group[n] / kW;
+            const int x = group[n] % sw, y = group[n] / sw;
             for (int dy = -1; dy <= 1; ++dy)
                 for (int dx = -1; dx <= 1; ++dx)
                     if (loose(x + dx, y + dy)) {
-                        group.push_back((y + dy) * kW + x + dx);
+                        group.push_back((y + dy) * sw + x + dx);
                         seen[std::size_t(group.back())] = 1;
                     }
         }
         if (group.size() > kMost) continue;
-        const int x = i % kW, y = i / kW;
+        const int x = i % sw, y = i / sw;
         for (std::size_t s = 0; s < f.sprites->size() && s < replaced.size(); ++s) {
             const FrameSprite& b = (*f.sprites)[s];
             if (!replaced[s] || x < b.left - kNear || x >= b.left + b.width + kNear || y < b.top - kNear || y >= b.top + b.height + kNear) continue;
@@ -835,7 +862,7 @@ Mesh make_flag(V3 colour, float height, float lean, float t) {
 // were a sprite's and have not changed, though no sprite has them now, are still that sprite.
 void HdScenes::keep_left_sprites(const Frame& f) {
     std::vector<FrameSprite> now = *f.sprites;
-    std::vector<std::uint8_t> owner(std::size_t(kW) * kH, 0);
+    std::vector<std::uint8_t> owner(std::size_t(f.width) * std::size_t(f.height), 0);
     if (f.sprite_at) std::copy(f.sprite_at, f.sprite_at + owner.size(), owner.begin());
     if (sprites_view_ == f.view && !owner_.empty()) {
         std::array<int, 256> open{}, same{}, becomes{};
@@ -859,7 +886,7 @@ void HdScenes::keep_left_sprites(const Frame& f) {
     }
     sprites_ = std::move(now);
     owner_ = std::move(owner);
-    pens_.assign(f.pens, f.pens + std::size_t(kW) * kH);
+    pens_.assign(f.pens, f.pens + owner_.size());
     sprites_view_ = f.view;
 }
 
@@ -905,9 +932,10 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
         screens_.release_textures();
         renderer_ = r;
     }
-    if (screens_.draw(r, {f.pens, f.palette, f.view, f.serial, adjust, adjust ? adjust_key : 0}, dst)) return true;
+    const int sw = f.width, sh = f.height;
+    if (sw == FrameBuffer::kWidth && sh == FrameBuffer::kHeight && screens_.draw(r, {f.pens, f.palette, f.view, f.serial, adjust, adjust ? adjust_key : 0}, dst)) return true;
     Scene* scene = scene_for(scene_view(f.view));
-    if (!scene) return false;
+    if (!scene || scene->cam.w != sw || scene->cam.h != sh) return false;
     if (!adjust) adjust_key = 0;
     auto tune = [&](std::uint32_t c) {
         return adjust ? (c & 0xff000000u) | (adjust[(c >> 6 & 0x3f000) | (c >> 4 & 0xfc0) | (c >> 2 & 0x3f)] & 0xffffffu) : c;
@@ -939,7 +967,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
     }
 
     const int out_w = int(dst.w), out_h = int(dst.h);
-    const float k = dst.w / float(kW);
+    const float k = dst.w / scene->cam.width(), kx = dst.w / float(sw), ky = dst.h / float(sh);  // out to the camera's pixels, to the game's
     if (drawn_serial_ != f.serial || drawn_key_ != adjust_key || drawn_w_ != out_w || drawn_h_ != out_h) {
         const bool moved = drawn_serial_ != f.serial;
         if (moved || sprites_view_ != f.view) keep_left_sprites(f);
@@ -949,7 +977,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
         drawn_key_ = adjust_key;
         drawn_w_ = out_w;
         drawn_h_ = out_h;
-        fade_ = scene->light > 0 ? clamp01(palette_light(f.pens, f.palette) / scene->light) : 1.0f;
+        fade_ = scene->light > 0 ? clamp01(palette_light(f.pens, f.palette, sw * sh) / scene->light) : 1.0f;
         if (fade_ > 0.97f) fade_ = 1.0f;
 
         // Each truck and flag on a thread of its own: its shadow and its picture.
@@ -988,7 +1016,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                     Placed p;
                     const Mesh& m = scene->truck;
                     p.mesh = &m;
-                    p.at = at - V3{0, 0, kSettle};
+                    p.at = at - V3{0, 0, scene->settle};
                     p.team = scene->team[colour % 4];
                     const M3 turn = about(2, facing) * about(1, -pitch) * about(0, -roll);
                     p.points.resize(m.points.size());
@@ -1005,7 +1033,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                         p.points[i] = c;
                     }
                     float sx, sy;
-                    project({at.x, at.y, ground}, scene->bottom, sx, sy);
+                    scene->cam.project({at.x, at.y, ground}, sx, sy);
                     p.sunlit = (scene->sun_at(sx, sy) + scene->sun_at(sx - 4, sy) + scene->sun_at(sx + 4, sy) + scene->sun_at(sx, sy - 3) + scene->sun_at(sx, sy + 3)) / 5;
                     ShadowMap shadow;
                     shadow.build(p, scene->sun);
@@ -1023,8 +1051,8 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                     const Mesh m = make_flag(scene->flag, 28.0f, lean, seconds + float(sp.x) * 0.37f);
                     Placed p;
                     p.mesh = &m;
-                    const float sx = float(sp.x) + 0.5f, sy = float(sp.y);
-                    p.at = unproject(sx, sy, scene->bottom, scene->height_at(sx, sy));
+                    const float sx = (float(sp.x) + 0.5f) * scene->cam.aspect, sy = float(sp.y);
+                    p.at = scene->cam.unproject(sx, sy, scene->height_at(sx, sy));
                     p.points = m.points;
                     for (Point& c : p.points) c.p = c.p + p.at;
                     ShadowMap shadow;
@@ -1039,8 +1067,8 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                     const Mesh& m = kind == Kind::Money ? scene->money : scene->nitro;
                     Placed p;
                     p.mesh = &m;
-                    const float sx = float(sp.left) + float(sp.width) / 2, sy = float(sp.top + sp.height) - 1.5f;
-                    p.at = unproject(sx, sy, scene->bottom, scene->height_at(sx, sy));
+                    const float sx = (float(sp.left) + float(sp.width) / 2) * scene->cam.aspect, sy = float(sp.top + sp.height) - 1.5f;
+                    p.at = scene->cam.unproject(sx, sy, scene->height_at(sx, sy));
                     p.sunlit = scene->sun_at(sx, sy);
                     p.points = m.points;
                     const M3 turn = about(2, seconds * 2.2f);
@@ -1108,7 +1136,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
             const auto side = float(scene->puff.h);
             l.src = {float(int(pick % unsigned(count))) * side, 0, side, side};
             const float size = float(std::max(s->width, s->height)) * (kind == Kind::Dust ? 1.9f : 1.5f);
-            l.dst = {(float(s->left) + float(s->width) / 2 - size / 2) * k, (float(s->top) + float(s->height) / 2 - size / 2) * k, size * k, size * k};
+            l.dst = {(float(s->left) + float(s->width) / 2) * kx - size * k / 2, (float(s->top) + float(s->height) / 2) * ky - size * k / 2, size * k, size * k};
             l.angle = float(pick * 37 % 360);
             l.tint = kind == Kind::Dust ? scene->dust : kind == Kind::Smoke ? scene->smoke : scene->splash;
             l.alpha = kind == Kind::Dust ? 0.62f : 0.8f;
@@ -1128,7 +1156,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                 const Kind kind = kind_of((*f.sprites)[std::size_t(owner - 1)]);
                 return (kind == Kind::Board && board >= 0) || (kind == Kind::Name && name >= 0);
             }
-            const int x = i % kW, y = i / kW;
+            const int x = i % sw, y = i / sw;
             if (board >= 0) {
                 const BoardPlace& p = kBoardPlace[board];
                 if (x >= p.x && x < p.x + kBoardW && y >= p.y && y < p.y + kBoardH) return true;
@@ -1139,10 +1167,10 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
             }
             return false;
         };
-        std::vector<std::uint32_t> ink(std::size_t(kW) * kH, 0);
+        std::vector<std::uint32_t> ink(std::size_t(sw) * std::size_t(sh), 0);
         const std::vector<std::uint8_t> specks = find_specks(f, replaced);
         has_text_ = false;
-        for (int i = 0; i < kW * kH; ++i) {
+        for (int i = 0; i < sw * sh; ++i) {
             const std::uint16_t pen = f.pens[i];
             if (!(pen >> 6)) continue;
             const int owner = f.sprite_at ? f.sprite_at[i] : 0;
@@ -1153,8 +1181,8 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
         }
         if (has_text_ && (ink != ink_ || !text_)) {
             std::vector<std::uint32_t> big;
-            text_at_ = enlarge_text(ink, big);
-            if (!text_) text_ = make_texture(r, kW * 4, kH * 4, SDL_TEXTUREACCESS_STREAMING);
+            text_at_ = enlarge_text(ink, big, sw, sh);
+            if (!text_) text_ = make_texture(r, sw * 4, sh * 4, SDL_TEXTUREACCESS_STREAMING);
             const SDL_Rect at{0, 0, text_at_.w * 4, text_at_.h * 4};
             if (text_) SDL_UpdateTexture(text_, &at, big.data(), at.w * 4);
             ink_ = std::move(ink);
@@ -1199,7 +1227,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
     SDL_SetRenderClipRect(r, clipped ? &old : nullptr);
     if (has_text_ && text_) {
         const SDL_FRect src{0, 0, float(text_at_.w * 4), float(text_at_.h * 4)};
-        const SDL_FRect at{dst.x + float(text_at_.x) * k, dst.y + float(text_at_.y) * k, float(text_at_.w) * k, float(text_at_.h) * k};
+        const SDL_FRect at{dst.x + float(text_at_.x) * kx, dst.y + float(text_at_.y) * ky, float(text_at_.w) * kx, float(text_at_.h) * ky};
         SDL_RenderTexture(r, text_, &src, &at);
     }
     return true;

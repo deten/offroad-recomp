@@ -363,6 +363,7 @@ private:
     void look_up_hd_art() { hd_art_state_ = hd_art_state(data_dir_, hd_art_set()); }
     bool hd_art_fetching() const { return hd_art_.progress().stage == HdArtInstaller::Stage::Working; }
     bool offer_hd_art(Launch then);
+    bool hd_art_fits() const;  // the game being played has HD art: arcade revisions 4 and 3, the NES
     void fetch_hd_art();
     void poll_hd_art();
     void leave_hd_offer(bool go_on);

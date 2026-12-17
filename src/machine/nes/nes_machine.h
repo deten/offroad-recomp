@@ -82,8 +82,15 @@ public:
     // Where truck d (0-3) is in the picture now shown and what it looks like, from the
     // sprites. False when it isn't drawn.
     bool truck_picture(int d, GhostLook& look, int& x, int& y) const;
+    // For HD scenes: the view in the scene.txt of track t's scene is kSceneView + t (0-7).
+    static constexpr std::uint64_t kSceneView = 0x4e45530000000000ull;
+    static constexpr int kSceneTop = 52;  // the lap boards above this line stay as the game draws them
+    // The tracks (0-7) of the race now and of the next two, by the ROM's list of races; -1
+    // where it can't say.
+    std::array<int, 3> coming_tracks() const;
 
 private:
+    void fill_scene();
     void read_marks(const std::vector<std::uint8_t>& prg);
     void update_frame();
     void trial_list_back();
@@ -103,6 +110,16 @@ private:
     bool checked_ = false, ranked_ = false, map_known_ = false;
     ram::Screens screens_;
     std::size_t race_table_ = 0;  // the list of races, in the ROM
+    std::size_t directions_ = 0;  // the angle the game moves a truck at for each facing, in the ROM; 0: not found
+    bool recording_ = false;      // record_tiles: an HD pack is in use
+    // Each truck as the last frame left it: the sprites on the screen are drawn from it.
+    struct Seen {
+        int x = 0, y = 0, h = 0, ground = 0, facing = 0;
+        float pitch = 0;
+        int back_x[4] = {}, back_y[4] = {}, back_h[4] = {};  // the frames before, for its pitch
+        int frames = 0;
+    };
+    std::array<Seen, ram::kTrucks> seen_{};
     bool started_ = false;  // Start has been pressed (for attract_mode without the map)
     FrameBuffer fb_;
     bool known_sound_ = false;  // the game's sound program is the one the RAM map knows

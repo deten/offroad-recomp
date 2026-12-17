@@ -73,8 +73,7 @@ void twice(const std::vector<std::uint32_t>& in, int w, int h, std::vector<std::
         }
 }
 
-SDL_Rect enlarge_text(const std::vector<std::uint32_t>& ink, std::vector<std::uint32_t>& out) {
-    constexpr int kW = 320, kH = 240;
+SDL_Rect enlarge_text(const std::vector<std::uint32_t>& ink, std::vector<std::uint32_t>& out, int kW, int kH) {
     int x0 = kW, y0 = kH, x1 = -1, y1 = -1;
     for (int i = 0; i < kW * kH; ++i) {
         if (!ink[std::size_t(i)]) continue;

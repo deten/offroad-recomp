@@ -2,6 +2,12 @@
 
 Notable changes, newest first.
 
+## [0.12.0] - 2026-12-16
+
+- The NES version in HD: all eight tracks newly painted to the NES layouts, with 3D trucks driven by the cartridge's own physics, for the USA and European cartridges. The lap boards along the top and the rest of the game's own pictures stay as they were, and Original View still flips back
+- The HD art download now holds the NES tracks too. Who already has the arcade art fetches only the new parts. The NES version offers it the first time you press Play, and has Options, HD Art like the arcade
+- HD packs: a scene can be made for the NES's camera, with `camera = nes`. [docs/hd-packs.md](docs/hd-packs.md) has the views of the NES tracks
+
 ## [0.11.1] - 2026-12-16
 
 - SNES and NES versions: the Up arrow is gas in a race, as on the arcade. On the name, flag and shop screens it still moves the cursor

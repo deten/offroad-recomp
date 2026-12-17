@@ -67,7 +67,7 @@ The SNES version draws a line at a time, each pixel from one of several layers w
 
 ## Scenes: whole tracks and screens
 
-A scene replaces a whole screen of the arcade version. The game still runs and draws its own frame; the Enhanced view shows the scene in its place, and the Original View button flips between the two at any moment. On the tracks the port draws the lap board and the track's name itself, at the screen's resolution and with what the game's own board says; a pack has nothing to supply for them. The scores and the rest of the text stay the game's own, drawn on top.
+A scene replaces a whole screen of the arcade version, or a track of the NES version. The game still runs and draws its own frame; the Enhanced view shows the scene in its place, and the Original View button flips between the two at any moment. On the tracks the port draws the lap board and the track's name itself, at the screen's resolution and with what the game's own board says; a pack has nothing to supply for them. The scores and the rest of the text stay the game's own, drawn on top.
 
 Each scene is a folder under `scenes` in the pack, with a `scene.txt` of `name = value` lines (`#` starts a comment) and the files it names:
 
@@ -106,6 +106,21 @@ hd-packs/My Pack/trucks/truck.obj
 | Wipeout | `951c0f8381eb1f8b` | 241 |
 
 Trucks are drawn from the positions and angles in the game's memory, so they turn, pitch and roll freely where the original picks from a set of pictures. That is known for revisions 4 and 3, whose tracks are the same but for the shading of the ground in Big Dukes and Wipeout: a scene made for revision 4's view shows in both. The Track-Pak doesn't show scenes' trucks.
+
+### An NES track
+
+An NES track's scene has the same lines, with `camera = nes`. Its `background` is the NES screen, 256x240 pixels as wide as a TV shows them, so 8:7: 3510x2880 fills a 4K screen's height. The NES looks straight up its tracks: a point x, y at height h shows at the screen's x, 271 - y - h, and y is 256 less the game's own. `settle`, how much lower than their height the trucks stand, is 0 unless given. The race's top lines, with the track's name, the laps and the clock, stay as the game draws them, and so do the sprites that aren't trucks. The tracks of the USA and European cartridges are the same, and so are their views:
+
+| Track | `view` |
+|---|---|
+| Sidewinder | `4e45530000000000` |
+| Huevos Grande | `4e45530000000001` |
+| Big Dukes | `4e45530000000002` |
+| Hurricane Gulch | `4e45530000000003` |
+| Wipeout | `4e45530000000004` |
+| Fandango | `4e45530000000005` |
+| Blaster | `4e45530000000006` |
+| Cliffhanger | `4e45530000000007` |
 
 ### The other screens
 
