@@ -1,13 +1,16 @@
 #pragma once
 // The SNES console (snes.h) as one of the app's machines: controls in, picture, stereo sound
 // at the app's 48 kHz, and save states.
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "core/ghost.h"
 #include "machine/machine.h"
 #include "machine/snes/snes.h"
+#include "machine/snes/snes_ram.h"
 
 namespace offroad::snes {
 
@@ -30,7 +33,11 @@ public:
 
     bool save_state(std::vector<std::uint8_t>& out) override;
     bool load_state(const std::uint8_t* data, std::size_t size) override;
-    void record_tiles(bool on) override { snes_->record_tiles(on); }
+    void record_tiles(bool on) override {
+        recording_ = on;
+        snes_->record_tiles(on);
+        snes_->record_layers(on);
+    }
     std::uint64_t sync_hash() const override {
         std::uint64_t h = 1469598103934665603ull;  // FNV-1a over work RAM
         for (const std::uint8_t b : snes_->wram()) h = (h ^ b) * 1099511628211ull;
@@ -85,8 +92,14 @@ public:
     // when it can't be found.
     bool truck_picture(int d, GhostLook& look, int& x, int& y) const;
     std::uint8_t wram(int addr) const { return snes_->wram()[std::size_t(addr) & 0x1ffff]; }
+    // For HD scenes: the view in the scene.txt of track t's scene is kSceneView + t (0-15).
+    static constexpr std::uint64_t kSceneView = 0x534e455300000000ull;
+    // The tracks (0-15) of the race now and of the next two, by the ROM's list of races; -1
+    // where it can't say.
+    std::array<int, 3> coming_tracks() const;
 
 private:
+    void fill_scene();
     void update_frame();
     void read_marks(const std::vector<std::uint8_t>& rom);
 
@@ -101,6 +114,18 @@ private:
     bool checked_ = false, ranked_ = false, map_known_ = false;
     std::size_t race_table_ = 0;  // the list of races, in the ROM; 0 when not found
     bool started_ = false;  // Start has been pressed (for attract_mode without the map)
+    bool recording_ = false;  // record_tiles: an HD pack is in use
+    // Each truck as the last frame left it: the sprites on the screen are drawn from it, and
+    // from the sprite table as it was then.
+    struct Seen {
+        int x = 0, y = 0, h = 0, ground = 0, facing = 0, left = 0, top = 0;
+        int wheel[4] = {};
+        float pitch = 0, roll = 0;
+        int frames = 0;
+    };
+    std::array<Seen, ram::kDrivers> seen_{};
+    std::array<std::uint8_t, 544> drawn_oam_{};
+    std::unordered_map<std::uint32_t, std::uint16_t> inks_;  // colour -> pen, this frame
     FrameBuffer fb_;
     std::vector<std::int16_t> pcm_;  // 32 kHz stereo from the sound unit
     // 32 kHz to 48 kHz: three samples out for every two in, by linear interpolation.

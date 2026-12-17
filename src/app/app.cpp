@@ -2077,6 +2077,11 @@ void App::watch_game() {
         events_.clear();
         snes_watcher_.update(snes_->console().wram().data(), events_);
         for (const auto& e : events_) on_game_event(e);
+        if (!hd_scenes_.empty()) {  // as for the arcade below
+            const auto t = snes_->coming_tracks();
+            auto view = [](int track) { return track < 0 ? 0 : snes::SnesMachine::kSceneView + std::uint64_t(track); };
+            hd_scenes_.expect({view(t[0]), view(t[1]), view(t[2])});
+        }
         ach_.presence(snes::presence_text(snes_watcher_.view()));
         return;
     }
@@ -2546,9 +2551,10 @@ void App::apply_hd_pack() {
 // --- the HD art ---------------------------------------------------------------------------
 
 // The arcade's art is for revisions 4 and 3, which share their tracks and pictures; the NES's
-// for the cartridges whose RAM the port knows, which share theirs.
+// and the SNES's for the cartridges whose RAM the port knows, which share theirs.
 bool App::hd_art_fits() const {
     if (nes_playing()) return nes_->map_known();
+    if (snes_playing()) return snes_->map_known();
     return arcade_playing() && (romset_.version == GameVersion::Rev4 || romset_.version == GameVersion::Rev3);
 }
 

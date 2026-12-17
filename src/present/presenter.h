@@ -66,6 +66,7 @@ private:
         std::vector<std::uint8_t> sprite_at;
         int sprite_age = 0, sprite_period = 1;
         RaceBoard board;
+        float light = -1.0f;
         bool has_sprites = false;
         std::uint64_t scene = 0;  // the scene the machine says to show: see FrameBuffer::scene
         SDL_Texture* hd = nullptr;  // w*N x h*N, made when an HD pack draws this frame

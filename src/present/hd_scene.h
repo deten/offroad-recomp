@@ -45,9 +45,14 @@ namespace offroad {
 //   sun_light, sky_light, bounce_light = r g b, exposure, saturation: how trucks are lit
 //   bottom     = the line of the game's screen that shows the track's point 0, 0 at height 0:
 //                241 unless given; Blaster has 242 and Cliffhanger 209
-//   camera     = arcade (unless given) or nes: the game's screen and how it shows the track.
+//   camera     = arcade (unless given), nes or snes: the game's screen and how it shows the track.
 //                The NES's is 256x240, its pixels 8/7 wide, and looks straight up the track
-//                at 45 degrees: x across, y up the screen and height up it alike; bottom 271
+//                at 45 degrees: x across, y up the screen and height up it alike; bottom 271.
+//                The SNES's is 256x224, its pixels 8/7 wide: the arcade's view of the same
+//                track, 103/128 as wide, heights half a pixel each; bottom 205, left -58
+//   left       = the column of the game's screen that shows x = 0 at y = 0 (with `bottom`)
+//   x_scale, y_scale = the game's pixels across for a unit of x, and up the screen for a unit
+//                of y (the SNES's tracks differ a little: 101-104 and 67-71 of 128)
 //   settle     = how much lower than the height the game gives the trucks are drawn: 1.2
 //                unless given, as the arcade's pictures sit a little into the ground
 //   light      = the palette's brightness (palette_light()) when the screen is fully lit, for fades
@@ -84,6 +89,7 @@ public:
         std::uint64_t view = 0;     // view_hash()
         std::uint64_t serial = 0;   // changes with every frame
         const RaceBoard* board = nullptr;  // null: the lap board stays the game's own
+        float light = -1.0f;  // the machine's own fade (FrameBuffer::light); -1: none
     };
     // Draws the frame into dst. False when there is no scene for it (yet): nothing is drawn.
     // adjust: the colour settings as a table of 262,144 colours (6 bits a channel), or null;

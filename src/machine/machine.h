@@ -131,6 +131,9 @@ struct FrameBuffer {
     // background's tiles). Its sprites then come with `pens`, `palette` and `sprite_at` for
     // the whole picture, which is direct: a pen of 64 or more is the game's own, kept in front.
     std::uint64_t scene = 0;
+    // How bright the machine shows its screen now, 0-1, on a machine that fades it itself
+    // (the SNES), for the scene to fade with it; -1 to go by the palette.
+    float light = -1.0f;
 };
 
 // Palette RAM byte -> colour. MAME: palette_device::BGR_233 (R = bits 0-2, G = 3-5, B = 6-7).

@@ -36,6 +36,12 @@ public:
     bool record_tiles = false;
     std::shared_ptr<const PixelTiles> tiles_frame() const { return done_; }
 
+    // HD scenes: record what drew each pixel of the main screen. layers() is the last frame's
+    // record: 0-3 for BG1-4, 5 for the backdrop, 7 where the colour window cut the picture to
+    // black (before colour math), or 0x80 | the sprite's number (0-127).
+    bool record_layers = false;
+    const std::array<std::uint8_t, kScreenWidth * kScreenHeight>& layers() const { return layers_; }
+
     // Sprite i (0-127) as the next frame draws it: w x h pixels, 0xAARRGGBB with 0 where
     // clear, its top left at x (-256..255), y (-32..223). Brightness and colour math aside.
     void sprite_picture(int i, std::vector<std::uint32_t>& argb, int& x, int& y, int& w, int& h) const;
@@ -69,6 +75,7 @@ private:
         std::uint8_t rank;   // in front of a lower rank; 0 is the backdrop
         std::uint8_t layer;  // 0-3 BG1-4, 4 sprite with colour math, 5 backdrop, 6 sprite without
         std::uint32_t src = 0;  // while recording: the tile shown (PixelTiles::pixel), else 0
+        std::uint8_t sprite = 0;  // a sprite's number
     };
     void draw_line(int line);
     // The record's number for the tile whose first row is VRAM word `word`, in colours
@@ -94,6 +101,7 @@ private:
     bool pal_ = false;
 
     std::array<std::uint32_t, kScreenWidth * kScreenHeight> frame_{};
+    std::array<std::uint8_t, kScreenWidth * kScreenHeight> layers_{};
 };
 
 } // namespace offroad::snes

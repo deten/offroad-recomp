@@ -54,6 +54,7 @@ public:
 
     const Ppu& ppu() const { return ppu_; }
     void record_tiles(bool on) { ppu_.record_tiles = on; }
+    void record_layers(bool on) { ppu_.record_layers = on; }
     const std::vector<std::uint8_t>& rom() const { return cart_.rom; }
     // Changes a byte of the port's copy of the ROM. Only for data the game reads: recompiled
     // code keeps its instructions' own bytes.

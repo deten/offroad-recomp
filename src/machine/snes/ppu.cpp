@@ -397,6 +397,7 @@ void Ppu::draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const
     bool math[kScreenWidth];
     bool filled[kScreenWidth] = {};
     std::uint32_t srcs[kScreenWidth];
+    std::uint8_t which[kScreenWidth];
     const bool record = rec_ != nullptr;
     std::uint64_t ref_key = ~0ull;
     std::uint32_t ref = 0;
@@ -431,6 +432,7 @@ void Ppu::draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const
             const int ci = pixels[fx & 7];
             if (!ci) continue;
             filled[sx] = true;
+            which[sx] = std::uint8_t(i);
             col[sx] = colour(128 + pal * 16 + ci);
             prio[sx] = std::uint8_t((attr >> 4) & 3);
             math[sx] = pal >= 4;
@@ -449,7 +451,7 @@ void Ppu::draw_sprites(int line, Pixel* main, Pixel* sub, const bool* win, const
     const bool mask_main = reg[0x2e] & 0x10, mask_sub = reg[0x2f] & 0x10;
     for (int x = 0; x < kScreenWidth; ++x) {
         if (!filled[x]) continue;
-        const Pixel p{col[x], ranks[prio[x]], std::uint8_t(math[x] ? 4 : 6), record ? srcs[x] : 0u};
+        const Pixel p{col[x], ranks[prio[x]], std::uint8_t(math[x] ? 4 : 6), record ? srcs[x] : 0u, which[x]};
         if (on_main && !(mask_main && win[x]) && p.rank > main[x].rank) main[x] = p;
         if (on_sub && !(mask_sub && win[x]) && p.rank > sub[x].rank) sub[x] = p;
     }
@@ -536,6 +538,7 @@ void Ppu::draw_line(int line) {
     std::uint32_t* out = &frame_[std::size_t(line - 1) * kScreenWidth];
     if (reg[0x00] & 0x80) {  // forced blank
         std::fill(out, out + kScreenWidth, 0u);
+        if (record_layers) std::fill_n(&layers_[std::size_t(line - 1) * kScreenWidth], kScreenWidth, std::uint8_t(5));
         return;
     }
     const int mode = reg[0x05] & 7;
@@ -570,6 +573,11 @@ void Ppu::draw_line(int line) {
             if (kBpp[mode][bg]) draw_bg(bg, kBpp[mode][bg], line, main, sub, win[bg], bg_rank[bg]);
     }
     draw_sprites(line, main, sub, win[4], obj_rank);
+    if (record_layers) {
+        std::uint8_t* who = &layers_[std::size_t(line - 1) * kScreenWidth];
+        for (int x = 0; x < kScreenWidth; ++x)
+            who[x] = main[x].layer == 4 || main[x].layer == 6 ? std::uint8_t(0x80 | main[x].sprite) : main[x].layer;
+    }
 
     // Colour math, then brightness.
     const std::uint8_t cgwsel = reg[0x30], adsub = reg[0x31];
@@ -590,7 +598,10 @@ void Ppu::draw_line(int line) {
         const bool black = clip_mode == 3 || (clip_mode == 1 && !inside) || (clip_mode == 2 && inside);
         const bool allowed = prevent_mode == 0 || (prevent_mode == 1 && inside) || (prevent_mode == 2 && !inside);
         int r = m.colour & 31, g = (m.colour >> 5) & 31, b = (m.colour >> 10) & 31;
-        if (black) r = g = b = 0;
+        if (black) {
+            r = g = b = 0;
+            if (record_layers) layers_[std::size_t(line - 1) * kScreenWidth + std::size_t(x)] = 7;
+        }
         const bool mixed = allowed && m.layer != 6 && (adsub & (1 << m.layer));
         if (rec) rec[x] = black || mixed ? 0 : m.src;  // shown as the tile has it, only dimmed
         if (mixed) {

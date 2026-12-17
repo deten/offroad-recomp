@@ -43,17 +43,18 @@ M3 operator*(const M3& p, const M3& q) { return {p * q.a, p * q.b, p * q.c}; }
 struct Camera {
     int w = kW, h = kH;
     float aspect = 1;
+    float scale = 1;  // the game's pixels across for a unit of x
     float depth = 0.6640625f, shear = 0.6640625f / 2, up = 0.75f, left = -71.0f, bottom = 241.0f;
     float width() const { return float(w) * aspect; }
     void project(V3 p, float& sx, float& sy) const {
-        sx = (p.x + p.y * shear + left) * aspect;
+        sx = (p.x * scale + p.y * shear + left) * aspect;
         sy = bottom - p.y * depth - p.z * up;
     }
     V3 unproject(float sx, float sy, float height) const {
         const float y = (bottom - sy - up * height) / depth;
-        return {sx / aspect - left - y * shear, y, height};
+        return {(sx / aspect - left - y * shear) / scale, y, height};
     }
-    V3 to_eye() const { return unit({up * shear / depth, -up / depth, 1.0f}); }
+    V3 to_eye() const { return unit({up * shear / (depth * scale), -up / depth, 1.0f}); }
 };
 // The NES's: straight up the track, 45 degrees down, on a TV's 8/7 wide pixels.
 Camera nes_camera() {
@@ -66,6 +67,23 @@ Camera nes_camera() {
     c.up = 1;
     c.left = 0;
     c.bottom = 271;
+    return c;
+}
+// The SNES's: the arcade's track, the same way round, squeezed onto its narrower screen
+// (x 103/128 of the arcade's) with heights at half a pixel each, on a TV's 8/7 wide pixels.
+// Its heights are the arcade's plus 64. Each track sets its own scale, depth, left and bottom
+// (the game keeps them at $2F-$34), so its scene.txt gives them.
+Camera snes_camera() {
+    Camera c;
+    c.w = 256;
+    c.h = 224;
+    c.aspect = 8.0f / 7.0f;
+    c.scale = 103.0f / 128.0f;
+    c.shear = 34.0f / 128.0f;
+    c.depth = 69.0f / 128.0f;
+    c.up = 0.5f;
+    c.left = -58.0f;
+    c.bottom = 205.0f;
     return c;
 }
 // The arcade's trucks are drawn this much lower than the height the physics gives.
@@ -432,8 +450,14 @@ std::shared_ptr<HdScenes::Scene> HdScenes::Scene::load(const std::filesystem::pa
     if (const auto it = v.find("camera"); it != v.end() && it->second == "nes") {
         s->cam = nes_camera();
         s->settle = 0;
+    } else if (it != v.end() && it->second == "snes") {
+        s->cam = snes_camera();
+        s->settle = 0;
     }
+    number("left", s->cam.left);
     number("bottom", s->cam.bottom);
+    number("x_scale", s->cam.scale);
+    number("y_scale", s->cam.depth);
     number("settle", s->settle);
 
     Picture back = load_picture(file("background"));
@@ -613,7 +637,7 @@ Patch HdScenes::Scene::draw_shadow(const ShadowMap& shadow, float ground, float 
     const float stretch = 1.0f / sun.z;
     out.step = k < 3 ? 1 : 2;
     const float g = k / float(out.step);
-    const float rx = reach * (1 + cam.shear * 0.5f) * cam.aspect * stretch, ry = reach * cam.depth * stretch + 6;
+    const float rx = reach * (cam.scale + cam.shear * 0.5f) * cam.aspect * stretch, ry = reach * cam.depth * stretch + 6;
     out.x = std::max(int((cx - rx) * g), 0);
     out.y = std::max(int((cy - ry) * g), 0);
     out.w = std::min(int((cx + rx) * g) + 2, out_w / out.step) - out.x;
@@ -977,7 +1001,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
         drawn_key_ = adjust_key;
         drawn_w_ = out_w;
         drawn_h_ = out_h;
-        fade_ = scene->light > 0 ? clamp01(palette_light(f.pens, f.palette, sw * sh) / scene->light) : 1.0f;
+        fade_ = scene->light > 0 ? clamp01(palette_light(f.pens, f.palette, sw * sh) / scene->light) : f.light >= 0 ? clamp01(f.light) : 1.0f;
         if (fade_ > 0.97f) fade_ = 1.0f;
 
         // Each truck and flag on a thread of its own: its shadow and its picture.

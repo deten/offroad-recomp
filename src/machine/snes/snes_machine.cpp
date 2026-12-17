@@ -3,6 +3,7 @@
 #include "machine/snes/snes_ram.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <iterator>
 #include <utility>
@@ -191,6 +192,160 @@ void SnesMachine::update_frame() {
     const auto& f = snes_->ppu().frame();
     std::memcpy(fb_.xrgb.data(), f.data(), f.size() * sizeof(std::uint32_t));
     fb_.pixel_tiles = snes_->ppu().record_tiles ? snes_->ppu().tiles_frame() : nullptr;
+    const auto& w = snes_->wram();
+    if (recording_ && map_known_ && snes_->ppu().record_layers && w[ram::kMode] == ram::kRacing) {
+        fill_scene();
+    } else {
+        fb_.has_sprites = false;
+        fb_.scene = 0;
+        for (Seen& s : seen_) s.frames = 0;
+    }
+}
+
+// For HD scenes: the track that is up, its trucks as the physics holds them, and which pixels
+// are the game's own to keep in front: the third background (the lap board, the track's name,
+// the starter, the bars along the top and bottom), the backdrop (the black of the starter's
+// circle) and every sprite that isn't a truck, its shadow, dust or a splash. The picture is drawn from the sprite table and the trucks as the last frame left
+// them. The track's space is the arcade's: a unit is 32 of the game's, heights 64 lower.
+void SnesMachine::fill_scene() {
+    const auto& w = snes_->wram();
+    const Ppu& ppu = snes_->ppu();
+    const auto& layer = ppu.layers();
+    constexpr int kW = kScreenWidth, kH = kScreenHeight;
+    fb_.scene = kSceneView + std::uint64_t(w[ram::kTrack] & 15);
+    const int bright = ppu.reg[0x00] & 0x80 ? 0 : ppu.reg[0x00] & 15;  // INIDISP: forced blank, brightness
+    fb_.light = bright ? float(bright + 1) / 16.0f : 0.0f;
+    fb_.has_sprites = true;
+    fb_.sprite_age = 0;
+    fb_.sprite_period = 1;
+    fb_.sprites.clear();
+    fb_.sprite_at.assign(std::size_t(kW) * kH, 0);
+
+    int truck_at[ram::kDrivers];  // in fb_.sprites, or -1
+    // Drivers red, blue, yellow, grey; the scenes' teams are red, yellow, blue, grey.
+    static constexpr std::uint8_t kTeam[ram::kDrivers] = {0, 2, 1, 3};
+    for (int d = 0; d < ram::kDrivers; ++d) {
+        const Seen& s = seen_[std::size_t(d)];
+        truck_at[d] = -1;
+        if (s.frames == 0) continue;
+        FrameSprite t;
+        t.truck = t.posed = true;
+        t.flags = std::uint8_t(kTeam[d] << 4);
+        t.depth = std::uint8_t(std::clamp(s.top + 16, 0, 255));
+        t.left = std::int16_t(s.left);
+        t.top = std::int16_t(s.top);
+        t.x = std::int16_t(s.left + 8);
+        t.y = std::int16_t(s.top + 8);
+        t.width = t.height = 16;
+        t.pose.x = std::int16_t(s.x);
+        t.pose.y = std::int16_t(s.y);
+        t.pose.h = std::int16_t((s.h - 64) * 32);
+        t.pose.ground = std::int16_t((s.ground - 64) * 32);
+        t.pose.facing = std::uint16_t(s.facing << 8);
+        t.pose.pitch = std::int16_t(std::lround(s.pitch * (65536.0f / 6.2831853f)));
+        t.pose.roll = std::int16_t(std::lround(s.roll * (65536.0f / 6.2831853f)));
+        truck_at[d] = int(fb_.sprites.size());
+        fb_.sprites.push_back(t);
+    }
+
+    // The game's own pixels get pens from 64 up, a colour each; the scene's stay below.
+    inks_.clear();
+    int next_pen = 64;
+    auto ink = [&](std::size_t i) {
+        const std::uint32_t c = fb_.xrgb[i];
+        auto [it, added] = inks_.try_emplace(c, std::uint16_t(next_pen));
+        if (added) {
+            if (next_pen < int(fb_.palette.size())) {
+                fb_.palette[std::size_t(next_pen)] = c;
+                ++next_pen;
+            } else {
+                it->second = std::uint16_t(next_pen - 1);  // out of pens: the last colour
+            }
+        }
+        fb_.pens[i] = it->second;
+    };
+    // Dust (palette 5) and splashes (6) are see-through, mixed with the track under them: the
+    // scene draws its own in their place, as for the arcade's (FrameSprite ids of its pictures).
+    std::array<std::int16_t, 128> puff_at;
+    puff_at.fill(-1);
+    for (std::size_t i = 0; i < std::size_t(kW) * kH; ++i) {
+        const std::uint8_t l = layer[i];
+        fb_.pens[i] = 0;
+        if (l < 0x80) {
+            if (l >= 2) ink(i);  // BG1 and BG2 are the scene's
+            continue;
+        }
+        // A truck is a 16x16 sprite of tile 2d in palette d; its shadow the same in palette 4.
+        const int slot = l & 0x7f;
+        const std::uint8_t* o = &drawn_oam_[std::size_t(slot) * 4];
+        const int tile = o[2] | (o[3] & 1) << 8, palette = o[3] >> 1 & 7;
+        const int d = tile < 8 && !(tile & 1) && (palette == tile / 2 || palette == 4) ? tile / 2 : -1;
+        if (d >= 0) {
+            if (truck_at[d] >= 0) fb_.sprite_at[i] = std::uint8_t(truck_at[d] + 1);
+            else if (palette != 4) ink(i);
+            continue;
+        }
+        if (palette < 4) {
+            ink(i);
+            continue;
+        }
+        if (puff_at[std::size_t(slot)] < 0 && fb_.sprites.size() < 255) {
+            const bool big = drawn_oam_[512 + std::size_t(slot) / 4] >> (2 * (slot % 4) + 1) & 1;
+            const int x = o[0] | (drawn_oam_[512 + std::size_t(slot) / 4] >> (2 * (slot % 4)) & 1) << 8;
+            FrameSprite p;
+            p.id = std::uint16_t(palette == 6 ? 0x41d6 + (tile & 7) * 0x10 : 0x4177 + (tile % 6) * 0x10);
+            p.left = std::int16_t(x >= 256 ? x - 512 : x);
+            p.top = std::int16_t(o[1] + 1);
+            p.width = p.height = std::int16_t(big ? 16 : 8);
+            p.x = std::int16_t(p.left + p.width / 2);
+            p.y = std::int16_t(p.top + p.height / 2);
+            p.depth = std::uint8_t(std::clamp(p.top + p.height, 0, 255));
+            puff_at[std::size_t(slot)] = std::int16_t(fb_.sprites.size());
+            fb_.sprites.push_back(p);
+        }
+        if (puff_at[std::size_t(slot)] >= 0) fb_.sprite_at[i] = std::uint8_t(puff_at[std::size_t(slot)] + 1);
+    }
+
+    // What the next frame is drawn from.
+    drawn_oam_ = ppu.oam;
+    const auto word = [&](int a) { return int(w[std::size_t(a)] | w[std::size_t(a + 1)] << 8); };
+    for (int d = 0; d < ram::kDrivers; ++d) {
+        Seen& s = seen_[std::size_t(d)];
+        s.x = word(ram::kX + 2 * d);
+        s.y = word(ram::kY + 2 * d);
+        s.h = w[std::size_t(ram::kHeight + d)];
+        int ground = 0;
+        for (int k = 0; k < 4; ++k) {
+            s.wheel[k] = w[std::size_t(ram::kWheels + 4 * d + k)];
+            ground += w[std::size_t(ram::kGroundUnder + 4 * d + k)];
+        }
+        s.ground = (ground + 2) / 4;
+        s.facing = w[std::size_t(ram::kFacing + d)];
+        s.left = std::int16_t(word(ram::kScreenX + 2 * d));
+        s.top = w[std::size_t(ram::kScreenY + d)];
+        // Nose up and left side down, from the wheels: they stand 254 of the game's units out
+        // from the middle at 45 degrees, so 11.2 track units apart either way.
+        constexpr float kSpan = 254.0f / 32.0f * 1.41421356f;
+        const float pitch = std::atan2(float(s.wheel[2] + s.wheel[3] - s.wheel[0] - s.wheel[1]) * 0.5f, kSpan);
+        const float roll = std::atan2(float(s.wheel[1] + s.wheel[3] - s.wheel[0] - s.wheel[2]) * 0.5f, kSpan);
+        const float k = s.frames > 0 ? 0.5f : 1.0f;
+        s.pitch += (std::clamp(pitch, -0.6f, 0.6f) - s.pitch) * k;
+        s.roll += (std::clamp(roll, -0.6f, 0.6f) - s.roll) * k;
+        ++s.frames;
+    }
+}
+
+std::array<int, 3> SnesMachine::coming_tracks() const {
+    std::array<int, 3> t{-1, -1, -1};
+    if (!map_known_) return t;
+    const auto& w = snes_->wram();
+    const int race = w[ram::kRace];  // from 0: the list's entry `race` is this one's
+    t[0] = w[ram::kTrack] & 15;
+    for (int k = 1; k < 3; ++k) {
+        const int i = race + k;
+        if (i >= 0 && i < ram::kRaceTableSize) t[std::size_t(k)] = snes_->rom()[race_table_ + std::size_t(i)] & 15;
+    }
+    return t;
 }
 
 void SnesMachine::drain_audio(std::vector<float>& out) {

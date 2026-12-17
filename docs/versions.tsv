@@ -3,8 +3,8 @@ Arcade	Revision 4 (1989)	`offroad.zip`	65.96	tested	The leaderboards are for thi
 Arcade	Revision 3 (1989)	`offroad3.zip`	65.96	tested	Keep `offroad.zip` beside a split set. Plays in HD too.
 Arcade	Track-Pak	`offroadt.zip`	65.96	tested	Eight tracks of its own, and a dune buggy to drive.
 Arcade	Track-Pak, 2 players	`offroadt2p.zip`	65.96	ready	No rumble, achievements or Time Trial yet.
-SNES	USA	`.sfc`, `.smc` or `.zip`	60.10	tested	
-SNES	Europe	`.sfc`, `.smc` or `.zip`	50.01	tested	Runs at the European console's own 50 frames a second.
-SNES	Japan	`.sfc`, `.smc` or `.zip`	60.10	tested	
+SNES	USA	`.sfc`, `.smc` or `.zip`	60.10	tested	Plays in HD.
+SNES	Europe	`.sfc`, `.smc` or `.zip`	50.01	tested	Runs at the European console's own 50 frames a second. Plays in HD.
+SNES	Japan	`.sfc`, `.smc` or `.zip`	60.10	tested	Plays in HD.
 NES	USA	`.nes` or `.zip`	60.10	tested	Plays in HD.
 NES	Europe	`.nes` or `.zip`	50.01	tested	Runs at the European console's own 50 frames a second. Plays in HD.

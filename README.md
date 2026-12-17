@@ -8,7 +8,7 @@
 
 ## Bring your game
 
-**The port knows nine versions of the game, across the arcade, the SNES and the NES. Eight are tested from real copies, start to finish line**, each with Time Trial and ghosts, online play, rewind, recompiled code and achievements. The ninth is built in and waiting for a copy. (The [HD art](#then-and-now) is for arcade revisions 4 and 3 and the NES cartridges, and the shared leaderboards for revision 4 and the USA cartridges.)
+**The port knows nine versions of the game, across the arcade, the SNES and the NES. Eight are tested from real copies, start to finish line**, each with Time Trial and ghosts, online play, rewind, recompiled code and achievements. The ninth is built in and waiting for a copy. (The [HD art](#then-and-now) is for arcade revisions 4 and 3 and the SNES and NES cartridges, and the shared leaderboards for revision 4 and the USA cartridges.)
 
 You don't need a particular version, or all of them. Start with whichever you own and add others later: each one turns up in the main menu, keeps its own saves and shares your settings.
 
@@ -46,7 +46,7 @@ Every version the port knows, and what works in it. The last rows are the roadma
 | Music and effects volumes | ✅ | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ |
 | CRT look, filters and shaders | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | HD tile packs and mods | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| HD tracks with 3D trucks | ✅ | ✅ | – | – | – | – | – | ✅ | ✅ |
+| HD tracks with 3D trucks | ✅ | ✅ | – | – | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **The road ahead** |  |  |  |  |  |  |  |  |  |
 | Track builder: draw your own track | 🚧 | – | – | – | – | – | – | – | – |
 | Widescreen and much bigger custom tracks | 🚧 | – | – | – | – | – | – | – | – |
@@ -67,7 +67,7 @@ Every version the port knows, and what works in it. The last rows are the roadma
 - **Then and now on one button.** Flip between the original picture and the enhanced one: CRT look, scanlines, slang shaders, sharp pixels.
 - **Rumble** for nitros, laps and wins, plus jumps, walls and bumps on the arcade and NES.
 - **Your buttons on screen.** Menus and hints show your own controller's buttons, Xbox, PlayStation, Switch or Steam Deck, and key caps when you pick up the keyboard.
-- **Play it in HD.** The arcade and NES versions can fetch their HD art from their own menu: all eight tracks of each, with 3D trucks. See [below](#then-and-now).
+- **Play it in HD.** The arcade, SNES and NES versions can fetch their HD art from their own menu: every track of each, the SNES's sixteen too, with 3D trucks. See [below](#then-and-now).
 - **Make it yours.** Mods and HD tile packs for all three versions, rebindable controls, colour-blind filters, separate music and effects volumes.
 - **Couch first.** Every menu works from a controller, full screen, including gyro and trackpad steering.
 
@@ -79,11 +79,11 @@ Every version the port knows, and what works in it. The last rows are the roadma
 
 ![A race on Wipeout: the left half is the 1989 picture, the right half the same track in HD](site/screens/hd.png)
 
-The same race in the same game, one button apart. A pack can replace an arcade or NES track with a single picture of any size, and the port drives 3D trucks over it from the positions and angles in the original's own physics. Nothing about how it plays changes.
+The same race in the same game, one button apart. A pack can replace an arcade, SNES or NES track with a single picture of any size, and the port drives 3D trucks over it from the positions and angles in the original's own physics. Nothing about how it plays changes.
 
-**Getting it.** The arcade and NES versions offer the HD art the first time you press Play; later it is under Options, **HD Art**. It is a separate download of about 375 MB from this project's GitHub releases, and you can play while it comes. Stop it whenever you like and it carries on from there. It stays through updates of the port, and when a new version of the port has newer art, only the changed parts download. **Remove** deletes it again.
+**Getting it.** The arcade, SNES and NES versions offer the HD art the first time you press Play; later it is under Options, **HD Art**. It is a separate download of about 735 MB from this project's GitHub releases, and you can play while it comes. Stop it whenever you like and it carries on from there. It stays through updates of the port, and when a new version of the port has newer art, only the changed parts download. **Remove** deletes it again.
 
-The HD art is newly made: no graphics are copied from the game, but it follows the shapes of the original's tracks. The title, the Speed Shop, the winners and the scores stay as they were, and so do the NES version's lap boards. It is for arcade revisions 4 and 3, whose tracks are the same, and for the USA and European NES cartridges, which share theirs; the Track-Pak and the SNES version have tracks of their own. The format is open: [docs/hd-packs.md](docs/hd-packs.md) says how to make your own.
+The HD art is newly made: no graphics are copied from the game, but it follows the shapes of the original's tracks. The title, the Speed Shop, the winners and the scores stay as they were, and so do the SNES and NES versions' lap boards. It is for arcade revisions 4 and 3, whose tracks are the same, for the USA, European and Japanese SNES cartridges and for the USA and European NES cartridges, which share theirs; the arcade Track-Pak isn't covered yet. The format is open: [docs/hd-packs.md](docs/hd-packs.md) says how to make your own.
 
 ## How to play
 

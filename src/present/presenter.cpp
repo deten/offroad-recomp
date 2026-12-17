@@ -88,6 +88,7 @@ void Presenter::submit(const FrameBuffer& fb) {
         s.sprite_age = fb.sprite_age;
         s.sprite_period = fb.sprite_period;
         s.board = fb.board;
+        s.light = fb.light;
     }
     s.serial = ++serial_;
 }
@@ -177,6 +178,7 @@ bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL
     f.age = slot.sprite_age;
     f.period = slot.sprite_period;
     f.board = slot.scene ? nullptr : &slot.board;  // the arcade's lap board only
+    f.light = slot.light;
     f.view = slot.scene ? slot.scene : view_hash(*slot.tiles, slot.spans);
     f.width = slot.w;
     f.height = slot.h;

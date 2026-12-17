@@ -5,7 +5,7 @@
 namespace offroad {
 
 inline constexpr const char* kHdArtAddress = "https://github.com/deten/offroad-recomp/releases/download/";
-inline constexpr const char* kHdArtId = "62d54eda7276";
+inline constexpr const char* kHdArtId = "ada995cb9080";
 struct HdArtPartEntry { const char* name; const char* path; std::uint64_t size; const char* sha256; };
 inline constexpr HdArtPartEntry kHdArtParts[] = {
     {"trucks", "hd-art-1/trucks.zip", 1546776,
@@ -40,6 +40,38 @@ inline constexpr HdArtPartEntry kHdArtParts[] = {
      "cb2eeda2d85562cccbc733acaf87ec7d09ca47b8160c0545a6a99d5a7b006727"},
     {"sidewinder", "hd-art-1/sidewinder.zip", 23326335,
      "86f18225af859c025032ff24e472fa8041e96ece0ba3e82deee2c321db6ba703"},
+    {"snes-big-dukes", "hd-art-1/snes-big-dukes.zip", 23752233,
+     "95d9fd6f979d47bfc899d391bf36f10c083eca598dacb71929e05fa6653f69cb"},
+    {"snes-blaster", "hd-art-1/snes-blaster.zip", 22656402,
+     "f9bef500563dcf9e4183e8424455d8b3bebaf9224982bac5b297ef62ebe0998a"},
+    {"snes-boulder-hill", "hd-art-1/snes-boulder-hill.zip", 21260165,
+     "e653c75da440babc1465a977f8b75a27e2cea9f6155544570f900bb276816dd6"},
+    {"snes-cliffhanger", "hd-art-1/snes-cliffhanger.zip", 22886663,
+     "3cd3394ae968476cd996351e6d1a677816b2997bfd38c49f1a84e041849bf5ce"},
+    {"snes-cutoff-pass", "hd-art-1/snes-cutoff-pass.zip", 22239476,
+     "c1ea2e9c28e179691c327d24ce6e73433fc78db5f84e7e9fb8257f9e18b0c8ce"},
+    {"snes-fandango", "hd-art-1/snes-fandango.zip", 22175328,
+     "d87846c3317daeaa90a0c083ae43e9752c927f259e754771da969b7010794819"},
+    {"snes-huevos-grande", "hd-art-1/snes-huevos-grande.zip", 22421522,
+     "59d730ea44e2b17a060de9312006ee21bc52e8019e57e62d7e8c689077741617"},
+    {"snes-hurricane-gulch", "hd-art-1/snes-hurricane-gulch.zip", 22760928,
+     "c3f53af9a31ec10da0956c0ada100a10b512c92f1a168a95eae7578db660241e"},
+    {"snes-leapin-lizards", "hd-art-1/snes-leapin-lizards.zip", 20512873,
+     "b38d41268c19675bbf681b6bb28ca8b0ff71de4e28172152e0830772cebd2c58"},
+    {"snes-pig-bog", "hd-art-1/snes-pig-bog.zip", 22651619,
+     "4926edbdb8be3a1e1cfaac658d27fc3beb0b5b4514ead3dc1a262f2b14c01b27"},
+    {"snes-redoubt-about", "hd-art-1/snes-redoubt-about.zip", 24842699,
+     "a127abe0d1a2c9a0d57fa221de2ec24692992b61a5161c7f5e6d80f127c2dfd7"},
+    {"snes-rio-trio", "hd-art-1/snes-rio-trio.zip", 22468720,
+     "5e2ceb2dda9fe4f61940d012f871691f21480e55de2ab09b765c1a458dcdb2ec"},
+    {"snes-shortcut", "hd-art-1/snes-shortcut.zip", 22757718,
+     "860d21c896bf9c6c259810595311aa0f6e3ceda2f4e286b01683a9bc1aa62c90"},
+    {"snes-sidewinder", "hd-art-1/snes-sidewinder.zip", 20433663,
+     "ab27e6bd73677012bbb228b26734d7d0561a4043059ae22bec61b0db88be5dc1"},
+    {"snes-volcano-valley", "hd-art-1/snes-volcano-valley.zip", 21739803,
+     "1dee147fb9fa2699d87b7261a8aea5715f66edf5f6c3b9a791d64512e088b595"},
+    {"snes-wipeout", "hd-art-1/snes-wipeout.zip", 22855751,
+     "675a8cc4d845ff76925fee31b543d621ed03d33fe8447b249e068f8473c370ef"},
     {"wipeout", "hd-art-1/wipeout.zip", 26423491,
      "a18eb23df6ff7bf6d98b6f834793bb45bd3070521583a1b59d347a5c6ec5022d"},
 };

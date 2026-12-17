@@ -2,6 +2,12 @@
 
 Notable changes, newest first.
 
+## [0.13.0] - 2026-12-17
+
+- The SNES version in HD: all sixteen tracks newly painted, each to the SNES's own view of it, with 3D trucks driven by the cartridge's own physics, for the USA, European and Japanese cartridges. Eight are the arcade's tracks; the other eight, from Cutoff Pass to Volcano Valley, are in HD for the first time. The lap board, the track's name, the starter and the rest of the game's own pictures stay as they were, the dust and splashes become soft clouds, the picture fades in and out with the console's, and Original View still flips back
+- The HD art download now holds the SNES tracks too, in 16 new parts of about 360 MB. Who already has the art fetches only those. The SNES version offers it the first time you press Play, and has Options, HD Art like the others
+- HD packs: a scene can be made for the SNES's camera, with `camera = snes`, and `x_scale`, `y_scale` and `left` set its track's view. [docs/hd-packs.md](docs/hd-packs.md) has the views of the SNES tracks
+
 ## [0.12.0] - 2026-12-16
 
 - The NES version in HD: all eight tracks newly painted to the NES layouts, with 3D trucks driven by the cartridge's own physics, for the USA and European cartridges. The lap boards along the top and the rest of the game's own pictures stay as they were, and Original View still flips back

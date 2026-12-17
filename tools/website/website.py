@@ -59,10 +59,10 @@ HIGHLIGHTS = (
 # The big picture on the home page: an image, its description, a heading and what it says.
 FEATURE = ("hd.png", "Wipeout on the arcade version: the left half is the 1989 picture, the right half the same track in HD",
            "1989 to HD, on one button",
-           ("The arcade and NES versions can now wear whole HD tracks, with 3D trucks driven by the original's own physics. "
+           ("The arcade, SNES and NES versions can now wear whole HD tracks, with 3D trucks driven by the original's own physics. "
             "Flip back to 1989 in the middle of a race: it is the same game, the same jump, the same bad landing."),
-           ("The HD art covers all eight tracks of the arcade and of the NES, and the trucks. Both offer it when you press Play: "
-            "a separate download of about 375 MB that comes while you race. The format is open, too: "))
+           ("The HD art covers every track of the arcade, the SNES and the NES, and the trucks. All three offer it when you press Play: "
+            "a separate download of about 735 MB that comes while you race. The format is open, too: "))
 CONTROLS = ("controls.png", "The menu's hints on a keyboard and on Xbox, PlayStation, Switch and Steam Deck controllers")
 CONSOLES = (("Arcade", "race.png", "Up to 3 players"), ("SNES", "snes.png", "Up to 2 players"), ("NES", "nes.png", "Up to 4 players"))
 VERSION_STATUS = {"tested": ("ok", "Tested"), "ready": ("part", "Try it")}
@@ -324,7 +324,7 @@ def games(versions):
     w = ['<p class="shout">Got a copy? Bring it.</p>\n<p class="what">You don\'t need a particular one, or all of them. '
          'Start with whichever you own, and add others later: every version you add turns up in the main menu.</p>\n'
          '<p class="what">Every tested version has Time Trial with ghosts, online play, rewind, '
-         'recompiled code and achievements. The HD art is for arcade revisions 4 and 3 and the NES cartridges.</p>\n<h3>The versions</h3>\n<div class="tw"><table class="vt">\n<thead><tr><th>Version</th><th>Your file</th>'
+         'recompiled code and achievements. The HD art is for arcade revisions 4 and 3 and the SNES and NES cartridges.</p>\n<h3>The versions</h3>\n<div class="tw"><table class="vt">\n<thead><tr><th>Version</th><th>Your file</th>'
          '<th>Frames a second</th><th></th></tr></thead>\n<tbody>\n']
     for v in versions:
         cls, tag = VERSION_STATUS[v["status"]]

@@ -1,6 +1,6 @@
 # HD packs
 
-A pack can hold two things: **tiles**, the game's own building blocks redrawn larger, for all three versions, and **scenes**, whole arcade tracks and screens drawn as one picture each, with 3D trucks ([below](#scenes-whole-tracks-and-screens)). The port can download one, the [HD art](#the-hd-art) for the arcade version; everything else here is for using and making others.
+A pack can hold two things: **tiles**, the game's own building blocks redrawn larger, for all three versions, and **scenes**, whole tracks and screens drawn as one picture each, with 3D trucks ([below](#scenes-whole-tracks-and-screens)). The port can download one, the [HD art](#the-hd-art) for the arcade, NES and SNES versions; everything else here is for using and making others.
 
 An HD tile pack redraws the game's tiles (the track, the Speed Shop, the title screens) at a higher resolution. The game itself is unchanged: it still makes its original picture, and the pack only changes how it looks in the Enhanced view. Original View (F1 or L1) always shows the original picture.
 
@@ -8,9 +8,9 @@ Packs work with every arcade romset (rev 4, rev 3 and the Track-Pak) and with th
 
 ## The HD art
 
-The arcade version (revisions 4 and 3) offers its HD art before the first game, and has it under Options, **HD Art**: all eight tracks and the trucks. The other screens stay as the game draws them.
+The arcade version (revisions 4 and 3) and the SNES and NES versions offer their HD art before the first game, and have it under Options, **HD Art**: every track of each and the trucks. The other screens stay as the game draws them.
 
-- It comes from this project's GitHub releases, in 9 parts, about 210 MB in all, and only when you ask for it. Nothing is asked of GitHub otherwise: each version of the port knows which art it goes with.
+- It comes from this project's GitHub releases, in 33 parts, about 735 MB in all, and only when you ask for it. Nothing is asked of GitHub otherwise: each version of the port knows which art it goes with.
 - It downloads while you play, can be stopped and carries on where it was, also after the port was closed. Every part is checked against its fingerprint (SHA-256) before it is used. It switches on by itself when it is complete.
 - It is installed as a pack, `hd-packs/Super Off Road HD` in the data folder, so updating the port leaves it alone. When a newer port has newer art, it offers the update, and only the parts that changed download.
 - **Remove** on the same page deletes it. Changes you make inside that folder are lost with the next update of the art; copy the folder under another name to change it.
@@ -67,7 +67,7 @@ The SNES version draws a line at a time, each pixel from one of several layers w
 
 ## Scenes: whole tracks and screens
 
-A scene replaces a whole screen of the arcade version, or a track of the NES version. The game still runs and draws its own frame; the Enhanced view shows the scene in its place, and the Original View button flips between the two at any moment. On the tracks the port draws the lap board and the track's name itself, at the screen's resolution and with what the game's own board says; a pack has nothing to supply for them. The scores and the rest of the text stay the game's own, drawn on top.
+A scene replaces a whole screen of the arcade version, or a track of the NES or SNES version. The game still runs and draws its own frame; the Enhanced view shows the scene in its place, and the Original View button flips between the two at any moment. On the arcade's tracks the port draws the lap board and the track's name itself, at the screen's resolution and with what the game's own board says; a pack has nothing to supply for them. The scores and the rest of the text stay the game's own, drawn on top.
 
 Each scene is a folder under `scenes` in the pack, with a `scene.txt` of `name = value` lines (`#` starts a comment) and the files it names:
 
@@ -121,6 +121,29 @@ An NES track's scene has the same lines, with `camera = nes`. Its `background` i
 | Fandango | `4e45530000000005` |
 | Blaster | `4e45530000000006` |
 | Cliffhanger | `4e45530000000007` |
+
+### A SNES track
+
+A SNES track's scene has the same lines, with `camera = snes`. Its `background` is the SNES screen, 256x224 pixels as wide as a TV shows them, so 8:7: 3510x2688 fits a 4K screen. The SNES shows its tracks the arcade's way round, narrower and flatter, and sets each track's view a little differently: a point x, y at height h shows at the screen's `left + x_scale * x + 0.265625 * y`, `bottom - y_scale * y - h / 2`. x and y are the game's own divided by 32, and h is the game's own less 64, so the first eight tracks have the arcade's units and heights. Each scene gives its track's `x_scale`, `y_scale`, `left` and `bottom` from the table. `settle` is 0 unless given. The lap board, the track's name, the starter and the rest of the game's own pictures stay as the game draws them, and the game's dust and splashes are drawn as puffs over the scene. The tracks of the USA, European and Japanese cartridges are the same, and so are their views:
+
+| Track | `view` | `x_scale` | `y_scale` | `left` | `bottom` |
+|---|---|---|---|---|---|
+| Blaster | `534e455300000000` | 0.804688 | 0.523438 | -56 | 207 |
+| Big Dukes | `534e455300000001` | 0.804688 | 0.53125 | -56 | 207 |
+| Sidewinder | `534e455300000002` | 0.804688 | 0.523438 | -57 | 207 |
+| Cliffhanger | `534e455300000003` | 0.804688 | 0.554688 | -58 | 186 |
+| Fandango | `534e455300000004` | 0.804688 | 0.539062 | -58 | 205 |
+| Hurricane Gulch | `534e455300000005` | 0.804688 | 0.523438 | -56 | 205 |
+| Huevos Grande | `534e455300000006` | 0.789062 | 0.546875 | -56 | 206 |
+| Wipeout | `534e455300000007` | 0.804688 | 0.53125 | -56 | 205.5 |
+| Cutoff Pass | `534e455300000008` | 0.804688 | 0.539062 | -58 | 191 |
+| Boulder Hill | `534e455300000009` | 0.8125 | 0.546875 | -53 | 207 |
+| Redoubt-about | `534e45530000000a` | 0.804688 | 0.53125 | -56 | 201 |
+| Rio Trio | `534e45530000000b` | 0.804688 | 0.53125 | -56 | 200 |
+| Leapin' Lizards | `534e45530000000c` | 0.804688 | 0.53125 | -56 | 200.688 |
+| Shortcut | `534e45530000000d` | 0.804688 | 0.546875 | -56 | 207 |
+| Pig Bog | `534e45530000000e` | 0.804688 | 0.53125 | -53 | 200 |
+| Volcano Valley | `534e45530000000f` | 0.804688 | 0.53125 | -56 | 200 |
 
 ### The other screens
 

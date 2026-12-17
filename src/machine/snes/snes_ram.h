@@ -28,6 +28,14 @@ constexpr int kLapsPerRace = 4;
 // Time Trial.
 constexpr int kRaceTableSize = 64;  // in ROM ($00:8216 on the USA cartridge): the races, each the layout, plus bit 7 for reverse
 constexpr int kX = 0x04e9, kY = 0x04f1;  // per driver, 16 bits: position on the track
+// HD scenes (USA cartridge; docs/snes-ram-map.md). Heights are 64 above the arcade's.
+constexpr int kHeight = 0x04cd;      // per driver: the truck's height, its four wheels' average
+constexpr int kWheels = 0x0499;      // per driver, 4 bytes: each wheel's height (rear left, rear
+                                     // right, front left, front right)
+constexpr int kGroundUnder = 0x0489; // per driver, 4 bytes: the ground's height under each wheel
+constexpr int kFacing = 0x04f9;      // per driver: 256 to a turn, 0 along +X, rising towards +Y
+constexpr int kScreenX = 0x0439;     // per driver, 16 bits: the truck sprite's left edge
+constexpr int kScreenY = 0x0479;     // per driver: its top
 constexpr int kSpeed = 0x0501;       // per driver, 16 bits
 constexpr int kClock = 0x06c3;       // the race clock: three BCD bytes, low first, in tenths of a
                                      // second with two more digits (0684.96 is 68.496 s); it stops
