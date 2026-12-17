@@ -59,6 +59,12 @@ public:
     bool empty() const { return entries_.empty() && screens_.empty(); }
     // Waits for the scene of this view to load, for tests and screenshots.
     bool wait(std::uint64_t view);
+    // Loads the scenes of these views (0: none) in the background, so each is ready by the
+    // time it comes on screen; a scene loaded ahead that none of them names is let go. Call it
+    // as often as the views may change: it starts each load once.
+    void expect(const std::array<std::uint64_t, 3>& views);
+    // Whether this view's scene is loaded and ready to draw.
+    bool ready(std::uint64_t view);
     std::size_t tracks() const { return entries_.size(); }
     std::size_t screens() const { return screens_.size(); }
     void wait_screens() { screens_.wait(); }
@@ -84,8 +90,11 @@ private:
         std::uint64_t view = 0;
         std::filesystem::path dir;
         std::future<std::shared_ptr<Scene>> loading;
+        std::shared_ptr<Scene> scene;  // once loaded, while it is on screen or expected
         bool failed = false;
     };
+    static void start(Entry& e);
+    static bool collect(Entry& e);  // takes a finished load: true when the scene is there
     struct Layer;  // a piece of the picture made on the CPU: its texture and place
     struct Spin {  // how far a truck's wheels have turned
         float angle = 0, x = 0, y = 0;
@@ -142,6 +151,9 @@ std::uint64_t view_hash(const TileSet& tiles, const std::vector<TileSpan>& spans
 // The view whose scene shows this one: itself, but for the tracks of the arcade's revision 3
 // whose ground is shaded a little differently from revision 4's.
 std::uint64_t scene_view(std::uint64_t view);
+// The scene view of an arcade track (E045's layout, 0-7 or 8-15 for the other way round,
+// which shows the same picture), for revisions 4 and 3; 0 for no layout.
+std::uint64_t track_view(int layout);
 // How bright the background is in this palette, 0-255.
 float palette_light(const std::uint16_t* pens, const std::uint32_t* palette);
 

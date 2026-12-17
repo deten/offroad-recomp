@@ -53,7 +53,7 @@
 <li><a href="#games"><img src="screens/snes.png" alt="A race on the SNES version" width="320" height="240"><b>SNES</b><span class="gr">USA · Europe · Japan</span><span class="gs">Up to 2 players</span></a></li>
 <li><a href="#games"><img src="screens/nes.png" alt="A race on the NES version" width="320" height="240"><b>NES</b><span class="gr">USA · Europe</span><span class="gs">Up to 4 players</span></a></li>
 </ul>
-<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.11.0">Download v0.11.0</a><a class="btn alt" href="#games">Will my copy work?</a></p>
+<p class="btns"><a class="btn" href="https://recomplauncher.com">Get it on RecompLauncher</a><a class="btn alt" href="https://github.com/deten/offroad-recomp/releases/tag/v0.11.1">Download v0.11.1</a><a class="btn alt" href="#games">Will my copy work?</a></p>
 <p class="what">Offroad Recomp rebuilds the game from your own copy, on your own computer. Load more than one version and switch between them from the main menu: each keeps its own saves, and they share your settings.</p>
 <h3>1989 to HD, on one button</h3>
 <figure class="big"><a class="shot" href="screens/hd.png" data-title="1989 to HD, on one button" data-caption="Wipeout on the arcade version: the left half is the 1989 picture, the right half the same track in HD"><img src="screens/hd.png" alt="Wipeout on the arcade version: the left half is the 1989 picture, the right half the same track in HD" width="1200" height="900"></a></figure>
@@ -74,7 +74,7 @@
 </ul>
 <h3>The game</h3>
 <p class="what">Super Off-Road is Leland Corporation&#x27;s 1989 arcade racer: up to three players race off-road trucks around dirt tracks full of jumps, hills and water hazards, grab money bags and nitro, and spend their winnings in Ironman&#x27;s Speed Shop on nitro, tires, shocks, acceleration and top speed.</p>
-<p class="headline">Status: <strong>Phase 12 done</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.11.0">v0.11.0</a></p>
+<p class="headline">Status: <strong>Phase 12 done</strong> · 7 of 10 arcade features work · latest release <a href="https://github.com/deten/offroad-recomp/releases/tag/v0.11.1">v0.11.1</a></p>
 <p class="note">Bring your own files. This project ships no game code, graphics, sound or data: you need your own copy of any one of these versions.</p>
 </section>
 <section id="games" class="sec" aria-labelledby="h-games">
@@ -217,7 +217,7 @@
 <li>Press Play. Settings, saves and logs are on the game's page in the launcher.</li>
 </ol>
 <h3>By hand</h3>
-<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.11.0">v0.11.0</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and start it, then drop your game, or a whole folder of them, onto the window. Or run <code>offroad-recomp --game path/to/your-game</code>. It works out which version it is from what is inside, not from its name.</p>
+<p>Latest release: <strong><a href="https://github.com/deten/offroad-recomp/releases/tag/v0.11.1">v0.11.1</a></strong>. Download the Windows zip or the Linux tarball from the <a href="https://github.com/deten/offroad-recomp/releases">releases page</a>. Unpack it and start it, then drop your game, or a whole folder of them, onto the window. Or run <code>offroad-recomp --game path/to/your-game</code>. It works out which version it is from what is inside, not from its name.</p>
 <h3>What you need</h3>
 <div class="tw"><table>
 <thead><tr><th></th><th>Needed</th></tr></thead>
@@ -268,14 +268,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">0.11.1</span><span>SNES and NES versions: the Up arrow is gas in a race, as on the arcade. On the name, flag and shop screens it still moves the cursor</span></li>
+<li><span class="ver">0.11.1</span><span>HD art: each track&#x27;s picture and the 3D trucks are ready the moment a race starts. The port loads the next track while you are still in the menus and the Speed Shop, instead of showing the original for a moment first</span></li>
 <li><span class="ver">0.11.0</span><span>Arcade revision 3 and the Track-Pak now have what revision 4 has: rumble, achievements, presence, Time Trial with ghosts and best times, Up and Down on the game&#x27;s own menus, control hints, and separate music and effects volumes. The Track-Pak&#x27;s Time Trial has its own eight tracks</span></li>
 <li><span class="ver">0.11.0</span><span>The HD tracks and trucks work with revision 3 as well</span></li>
 <li><span class="ver">0.11.0</span><span>Tested with real copies: arcade revision 3 and the Track-Pak, the SNES version from Europe and Japan and the NES version from Europe. Only the two-player Track-Pak still waits for someone who has it</span></li>
 <li><span class="ver">0.11.0</span><span>European and Japanese SNES cartridges: separate music and effects volumes. Their sound program is a newer one, which the port now knows too</span></li>
 <li><span class="ver">0.11.0</span><span>Options, Gameplay has a Cartridge choice when the folder your dump is in holds more than one release of it, like the choice of arcade revision. The port remembers it, also when it is started with a whole folder</span></li>
 <li><span class="ver">0.11.0</span><span>The port finds <code>offroad3.zip</code>, <code>offroadt.zip</code> and <code>offroadt2p.zip</code> next to it or in its <code>roms</code> folder by itself, as it did <code>offroad.zip</code>, and prefers the USA cartridge when there are several</span></li>
-<li><span class="ver">0.11.0</span><span>Leaderboards take times and winnings from arcade revision 4 and the USA cartridges only: the other releases race at another pace. Every version keeps its own best times and ghosts</span></li>
-<li><span class="ver">0.11.0</span><span>The README and the project page have a feature chart: every version of the game, what works in it, and what comes next</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

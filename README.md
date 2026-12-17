@@ -111,7 +111,7 @@ offroad-recomp --arcade offroad.zip --snes game.sfc --nes game.nes [--edition ar
 
 Everything you load is remembered. With more than one, the arcade version starts unless `--edition` says otherwise. `--verify` checks your files, writes what it found to `romset-report.txt` in the data folder and exits; the report holds no game data, only the names of your files and their folder, so you can attach it to an issue.
 
-On the SNES the coin key is Start and Select (start, then join), gas is B, nitro is Y, and the arrows are the D-pad. On the NES the coin key is Start, gas (and picking in menus) is A, nitro is B, and the arrows are the D-pad.
+On the SNES the coin key is Start and Select (start, then join), gas is B, nitro is Y, and the arrows are the D-pad. On the NES the coin key is Start, gas (and picking in menus) is A, nitro is B, and the arrows are the D-pad. In a race on either, Up is gas as on the arcade, with Z still there too.
 
 **First time?** Press **5** to insert a coin. Pick your initials, birthdate and country with the arrow keys and Space (or choose SKIP), then race: Left/Right steer, Up is gas, Space is nitro. A bar at the edge of the screen shows the keys for wherever you are, and **How to Play** on the launch screen or in the pause menu lists them all.
 

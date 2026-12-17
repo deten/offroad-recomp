@@ -317,6 +317,14 @@ std::uint64_t scene_view(std::uint64_t view) {
     return view;
 }
 
+std::uint64_t track_view(int layout) {
+    static constexpr std::uint64_t kViews[8] = {
+        0x83b54af741c5130bull, 0x05c365e92dfd5451ull, 0xe702dbf5a97be3c6ull, 0x368e7b85e81a8658ull,  // Blaster, Big Dukes, Sidewinder, Cliffhanger
+        0xb14c883e32b8bc08ull, 0x49d44c2cf85b8614ull, 0x7878c054d477c23aull, 0x951c0f8381eb1f8bull,  // Fandango, Hurricane Gulch, Huevos Grande, Wipeout
+    };
+    return layout < 0 ? 0 : kViews[layout & 7];
+}
+
 float palette_light(const std::uint16_t* pens, const std::uint32_t* palette) {
     std::array<int, 64> count{};
     int n = 0;
@@ -668,26 +676,49 @@ int HdScenes::load(const std::filesystem::path& pack) {
     return int(entries_.size() + screens_.size());
 }
 
+void HdScenes::start(Entry& e) {
+    if (!e.scene && !e.failed && !e.loading.valid())
+        e.loading = std::async(std::launch::async, [dir = e.dir] { return Scene::load(dir); });
+}
+
+bool HdScenes::collect(Entry& e) {
+    if (e.scene) return true;
+    if (e.failed || !e.loading.valid() || e.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    e.scene = e.loading.get();
+    e.failed = !e.scene;
+    return !e.failed;
+}
+
 HdScenes::Scene* HdScenes::scene_for(std::uint64_t view) {
     if (scene_ && scene_view_ == view) return scene_.get();
     for (Entry& e : entries_) {
         if (e.view != view || e.failed) continue;
-        if (!e.loading.valid()) {
-            e.loading = std::async(std::launch::async, [dir = e.dir] { return Scene::load(dir); });
-            return nullptr;
-        }
-        if (e.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return nullptr;
-        std::shared_ptr<Scene> s = e.loading.get();
-        if (!s) {
-            e.failed = true;
-            return nullptr;
-        }
-        scene_ = std::move(s);
+        start(e);
+        if (!collect(e)) return nullptr;
+        scene_ = e.scene;
         scene_view_ = view;
         release_textures();
         return scene_.get();
     }
     return nullptr;
+}
+
+void HdScenes::expect(const std::array<std::uint64_t, 3>& views) {
+    for (Entry& e : entries_) {
+        if (std::find(views.begin(), views.end(), e.view) != views.end()) {
+            start(e);
+            collect(e);
+        } else if (collect(e)) {
+            e.scene.reset();  // scene_ keeps it while it is on screen
+        }
+    }
+}
+
+bool HdScenes::ready(std::uint64_t view) {
+    if (scene_ && scene_view_ == view) return true;
+    for (Entry& e : entries_)
+        if (e.view == view && collect(e)) return true;
+    return false;
 }
 
 bool HdScenes::wait(std::uint64_t view) {

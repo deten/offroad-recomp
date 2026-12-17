@@ -2,6 +2,11 @@
 
 Notable changes, newest first.
 
+## [0.11.1] - 2026-12-16
+
+- SNES and NES versions: the Up arrow is gas in a race, as on the arcade. On the name, flag and shop screens it still moves the cursor
+- HD art: each track's picture and the 3D trucks are ready the moment a race starts. The port loads the next track while you are still in the menus and the Speed Shop, instead of showing the original for a moment first
+
 ## [0.11.0] - 2026-12-16
 
 - Arcade revision 3 and the Track-Pak now have what revision 4 has: rumble, achievements, presence, Time Trial with ghosts and best times, Up and Down on the game's own menus, control hints, and separate music and effects volumes. The Track-Pak's Time Trial has its own eight tracks

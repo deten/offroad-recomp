@@ -2,6 +2,7 @@
 // The game's own variables in master RAM (0xE000-0xEFFF), and the events read from them.
 // The map comes from comparing RAM against what the screen shows over scripted sessions;
 // docs/ram-map.md lists each field and how it was confirmed. Offsets are from 0xE000.
+#include <array>
 #include <cstdint>
 #include <string>
 #include <optional>
@@ -40,6 +41,7 @@ constexpr int kHardLanding = -64;
 constexpr int kBoardClock = 0x7e5;
 // Time Trial (rev 4).
 constexpr int kLayout = 0x045;       // the track: layout 0-7, plus 8 for the reverse direction
+constexpr int kRaceNext = 0x6e3;     // 16-bit: the race order's next entry (RamMap::race_list); revisions 4 and 3
 constexpr int kWinnerTime = 0x684;   // 16-bit: the winner's time in race clock ticks, written at the finish
 constexpr int kRoutine = 0x0e;       // a truck's 16-bit routine, run once per update
 constexpr std::uint16_t kTruckSetup = 0x515f;    // ...every truck's as a race loads: places it on the grid
@@ -76,6 +78,12 @@ constexpr int race_time_ms(int ticks) { return int(std::int64_t(ticks) * 1000 / 
 // The Track-Pak's are the SNES's other eight.
 constexpr int kLayoutCount = 8;
 const char* layout_name(int layout, const RamMap& map = rev4_map());
+// The tracks that can come up next, as E045 numbers them, so their pictures can be ready in
+// time: the race order's entry the game has reached (the next demo race, or the next race of
+// a game) and its first entry (a new game's first race, Time Trial's too). -1 where there is
+// none to read. Revisions 4 and 3; the Track-Pak's pointer hasn't been looked for.
+std::array<int, 2> coming_layouts(const std::uint8_t* master_ram, const std::vector<std::uint8_t>& master_rom,
+                                  const RamMap& map = rev4_map());
 
 struct TruckView {
     bool human = false;

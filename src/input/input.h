@@ -91,8 +91,10 @@ public:
     // On those menus: an Up (-1) or Down (+1) tap by a player this frame, repeating while
     // held; 0 otherwise.
     int menu_vertical(int player) const { return menu_vertical_[player]; }
-    // Playing the SNES or NES version: the Up and Down arrows are its D-pad, never gas.
+    // Playing the SNES or NES version: the Up and Down arrows are its D-pad, never gas...
     void set_dpad(bool on) { dpad_ = on; }
+    // ...but while a race is on, an arrow bound to gas is gas, as on the arcade.
+    void set_console_race(bool on) { console_race_ = on; }
     // The next controller to press a button takes this seat (-1: cancel). That press does
     // nothing else.
     void claim_seat(int player) { claiming_ = player; }
@@ -131,6 +133,7 @@ private:
     int claiming_ = -1;
     bool menu_steering_ = false;
     bool dpad_ = false;
+    bool console_race_ = false;
     StepRepeat menu_step_[kMaxPlayers];
     StepRepeat menu_vstep_[kMaxPlayers];
     int menu_vertical_[kMaxPlayers] = {};

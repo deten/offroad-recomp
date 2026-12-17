@@ -1482,7 +1482,8 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 info(start, keys(Bind::Coin));
                 info("Steer", keys(Bind::Left) + keys(Bind::Right));
                 info("Move in menus", b.arrows);
-                info("Gas, and pick in menus", keys_symbols(gas_keys));
+                info("Gas", keys(Bind::Gas));
+                info("Pick in menus", keys_symbols(gas_keys));
                 info("Nitro (also picks)", keys(Bind::Nitro));
                 info("Rewind (hold)", keys(Bind::Rewind));
                 info("Original / Enhanced view", b.view);
@@ -2086,6 +2087,12 @@ void App::watch_game() {
     events_.clear();
     watcher_.update(arcade->master_ram(), events_);
     for (const auto& e : events_) on_game_event(e);
+    if (!hd_scenes_.empty() && (romset_.version == GameVersion::Rev4 || romset_.version == GameVersion::Rev3)) {
+        // The HD scenes of the track now and of those that can come next load ahead, so a race
+        // starts in HD rather than catching up a moment later.
+        const auto next = leland::coming_layouts(arcade->master_ram(), arcade->master_rom(), *arcade_map());
+        hd_scenes_.expect({track_view(arcade->master_ram()[leland::ram::kLayout]), track_view(next[0]), track_view(next[1])});
+    }
     if (trial_ != TrialStage::Off) ach_.presence("Time Trial on " + trial_track_name(trial_track()));
     else ach_.presence(leland::presence_text(watcher_.view()));
 }
@@ -3447,14 +3454,14 @@ std::string App::control_hint() const {
         if (!nes_watcher_.view().racing)  // the names, flags, the shop, the results
             return b.arrows + "  Move   " + gas + "  Pick   Name: pick FINISH   Shop: Next Race   " +
                    b.menu + "  Menu";
-        return steer + "  Steer   " + gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " + b.menu + "  Menu";
+        return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " + b.menu + "  Menu";
     }
     if (snes_playing()) {
         const std::string gas = b.keyboard ? first_key_symbol(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
         if (!snes_watcher_.view().racing)  // the driver names, the shop, the results
             return b.arrows + "  Move   " + gas +
                    "  Pick   Name: pick EXIT (Up from the top row)   Shop: Start Next Race   " + b.menu + "  Menu";
-        return steer + "  Steer   " + gas + "  Gas / Pick   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
+        return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
                b.menu + "  Menu";
     }
     const leland::RamMap* map = arcade_map();
@@ -3606,6 +3613,8 @@ void App::tick() {
         // steering as one cursor step per tap.
         input_.set_menu_steering(arcade_playing() && arcade_map() &&
                                  !offroad_->attract_mode() && !watcher_.view().racing);
+        input_.set_console_race((nes_playing() && nes_watcher_.view().racing) ||
+                                (snes_playing() && snes_watcher_.view().racing));
         MachineInputs in = input_.sample_frame();
         // The main menu: the game plays its attract mode in the TV, untouched by the menu's
         // controls. A coin still starts it from the menu itself (Play gives one too).

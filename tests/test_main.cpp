@@ -3077,6 +3077,19 @@ static void test_hd_scenes() {
         CHECK(scenes.load(dir) >= 1);
         CHECK(scenes.wait(0xab));
         CHECK(!scenes.wait(0xcd));
+        {
+            // A scene expected loads before it is shown, and is let go when it no longer is.
+            HdScenes ahead;
+            CHECK(ahead.load(dir) >= 1);
+            CHECK(!ahead.ready(0xab));
+            for (int i = 0; i < 1000 && !ahead.ready(0xab); ++i) {
+                ahead.expect({0xab, 0, 0});
+                SDL_Delay(5);
+            }
+            CHECK(ahead.ready(0xab));
+            ahead.expect({0, 0, 0});
+            CHECK(!ahead.ready(0xab));
+        }
         std::vector<std::uint16_t> pens(320 * 240, 0);
         std::vector<std::uint8_t> owner(pens.size(), 0);
         std::array<std::uint32_t, 1024> palette{};
@@ -4697,34 +4710,43 @@ static bool recomp_check(const Romset& r, int frames) {
 // differently, a MAME clone folder that holds nothing of its own (the parent zip next to it
 // supplies every file), and asking for a version that isn't there.
 // The HD scenes are found by their tracks' backgrounds: every track's is the one its scene is
-// named for, in both revisions (HD art: tracks of the Track-Pak have none).
+// named for, in both revisions and both directions (HD art: tracks of the Track-Pak have
+// none). And the race about to load is known before it shows, so its scene can be loaded.
 static bool track_view_check(const Romset& r) {
     if (r.version != GameVersion::Rev4 && r.version != GameVersion::Rev3) return true;
-    static constexpr std::uint64_t kViews[leland::kLayoutCount] = {
-        0x83b54af741c5130b, 0x05c365e92dfd5451, 0xe702dbf5a97be3c6, 0x368e7b85e81a8658,
-        0xb14c883e32b8bc08, 0x49d44c2cf85b8614, 0x7878c054d477c23a, 0x951c0f8381eb1f8b,
-    };
+    const leland::RamMap& map = *leland::ram_map(r.version);
     bool ok = true;
-    for (int t = 0; t < leland::kLayoutCount; ++t) {
+    for (int t = 0; t < 2 * leland::kLayoutCount; ++t) {
         leland::OffroadMachine m(r);
         m.record_tiles(true);
         m.begin_trial(t);
-        bool on_line = false;
+        bool on_line = false, known = false;
         for (int f = 0; f < 4000 && !on_line; ++f) {
             MachineInputs in;
             in.coin[0] = f >= 600 && f < 606;
             in.player[0].nitro = f >= 700 && f < 706;
+            if (f == 650) known = leland::coming_layouts(m.master_ram(), m.master_rom(), map)[1] == t;
             m.run_frame(in);
             on_line = m.park_computer_trucks();
         }
         for (int f = 0; f < 60; ++f) m.run_frame(MachineInputs{});
         const std::uint64_t view = view_hash(*m.frame().tiles, m.frame().spans);
-        if (scene_view(view) == kViews[t]) continue;
-        std::printf("  %s's background is %016llx\n", leland::layout_name(t), static_cast<unsigned long long>(view));
+        if (scene_view(view) == track_view(t) && known && m.master_ram()[leland::ram::kLayout] == t) continue;
+        std::printf("  %s%s: background %016llx, %s\n", leland::layout_name(t & 7, map), t >= 8 ? " reversed" : "",
+                    static_cast<unsigned long long>(view), known ? "known ahead" : "NOT KNOWN AHEAD");
         ok = false;
     }
-    std::printf("HD scenes' backgrounds (eight tracks): %s\n", ok ? "as expected" : "DIFFERENT");
-    return ok;
+    // The list's end jumps back to its start: a pointer there reads the first entry.
+    leland::OffroadMachine m(r);
+    std::vector<std::uint8_t> ram(0x1000);
+    const std::uint32_t end = map.race_list + 32;
+    ram[leland::ram::kRaceNext] = std::uint8_t(end);
+    ram[leland::ram::kRaceNext + 1] = std::uint8_t(end >> 8);
+    const auto coming = leland::coming_layouts(ram.data(), m.master_rom(), map);
+    const bool wraps = coming[0] == 4 && coming[1] == 4;  // Fandango, the first race of both revisions
+    if (!wraps) std::printf("  the race order's end reads %d, its start %d\n", coming[0], coming[1]);
+    std::printf("HD scenes' backgrounds (16 layouts), known before each race: %s\n", ok && wraps ? "as expected" : "DIFFERENT");
+    return ok && wraps;
 }
 
 static bool romset_lookup_check(const std::filesystem::path& zip, GameVersion own) {

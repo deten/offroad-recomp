@@ -54,8 +54,9 @@ void Input::configure(const Settings& s) {
 
 bool Input::key_held(const bool* k, Bind b) const {
     for (SDL_Scancode c : keys_[int(b)]) {
-        // On the consoles the Up and Down arrows are the D-pad's, whatever else they are bound to.
-        if (dpad_ && (c == SDL_SCANCODE_UP || c == SDL_SCANCODE_DOWN)) continue;
+        // On the consoles the Up and Down arrows are the D-pad's, whatever else they are bound
+        // to, but in a race.
+        if (dpad_ && !console_race_ && (c == SDL_SCANCODE_UP || c == SDL_SCANCODE_DOWN)) continue;
         if (k[c]) return true;
     }
     return false;
@@ -376,7 +377,14 @@ MachineInputs Input::sample_frame() {
     if (key_held(k, Bind::Nitro)) p1.nitro = true;
     in.coin[0] = key_held(k, Bind::Coin);
     p1.steer = std::int8_t(dir[0]);
-    p1.vertical = std::int8_t(int(k[SDL_SCANCODE_DOWN]) - int(k[SDL_SCANCODE_UP]));
+    // In a console race an arrow that is gas is no longer the D-pad's.
+    auto arrow = [&](SDL_Scancode c) {
+        if (!k[c]) return false;
+        if (!dpad_ || !console_race_) return true;
+        const auto& gas = keys_[int(Bind::Gas)];
+        return std::find(gas.begin(), gas.end(), c) == gas.end();
+    };
+    p1.vertical = std::int8_t(int(arrow(SDL_SCANCODE_DOWN)) - int(arrow(SDL_SCANCODE_UP)));
     in.coin[1] = k[SDL_SCANCODE_6];
     in.coin[2] = k[SDL_SCANCODE_7];
     in.coin[3] = k[SDL_SCANCODE_8];

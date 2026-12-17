@@ -49,6 +49,19 @@ const char* layout_name(int layout, const RamMap& map) {
     return layout >= 0 && layout < kLayoutCount ? map.layouts[layout] : nullptr;
 }
 
+std::array<int, 2> coming_layouts(const std::uint8_t* m, const std::vector<std::uint8_t>& rom, const RamMap& map) {
+    // An entry with bit 7 set is a jump: its next two bytes are where the list goes on.
+    // The list lives in bank 0, where an address is its ROM offset.
+    auto entry = [&](std::uint32_t at) {
+        for (int jumps = 0; jumps < 4 && at >= 0x2000 && at + 2 < rom.size(); ++jumps) {
+            if (!(rom[at] & 0x80)) return int(rom[at] & 0x0f);
+            at = std::uint32_t(rom[at + 1] | rom[at + 2] << 8);
+        }
+        return -1;
+    };
+    return {entry(std::uint32_t(m[ram::kRaceNext] | m[ram::kRaceNext + 1] << 8)), entry(map.race_list)};
+}
+
 std::string race_time_text(int ticks) {
     // Hundredths as the game's results screen shows them: 2,944 ticks is 89.21 s.
     const long long cs = (long long)(ticks < 0 ? 0 : ticks) * 100 / 33;
