@@ -2097,11 +2097,12 @@ void App::watch_game() {
     events_.clear();
     watcher_.update(arcade->master_ram(), events_);
     for (const auto& e : events_) on_game_event(e);
-    if (!hd_scenes_.empty() && (romset_.version == GameVersion::Rev4 || romset_.version == GameVersion::Rev3)) {
+    if (!hd_scenes_.empty()) {
         // The HD scenes of the track now and of those that can come next load ahead, so a race
         // starts in HD rather than catching up a moment later.
         const auto next = leland::coming_layouts(arcade->master_ram(), arcade->master_rom(), *arcade_map());
-        hd_scenes_.expect({track_view(arcade->master_ram()[leland::ram::kLayout]), track_view(next[0]), track_view(next[1])});
+        const bool pak = romset_.version == GameVersion::TrackPak;
+        hd_scenes_.expect({track_view(arcade->master_ram()[leland::ram::kLayout], pak), track_view(next[0], pak), track_view(next[1], pak)});
     }
     if (trial_ != TrialStage::Off) ach_.presence("Time Trial on " + trial_track_name(trial_track()));
     else ach_.presence(leland::presence_text(watcher_.view()));
@@ -2555,7 +2556,7 @@ void App::apply_hd_pack() {
 bool App::hd_art_fits() const {
     if (nes_playing()) return nes_->map_known();
     if (snes_playing()) return snes_->map_known();
-    return arcade_playing() && (romset_.version == GameVersion::Rev4 || romset_.version == GameVersion::Rev3);
+    return arcade_playing() && arcade_map() != nullptr;
 }
 
 // Before the first game, or when there is newer art than what is installed: asks, and then

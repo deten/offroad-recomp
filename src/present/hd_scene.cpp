@@ -354,7 +354,13 @@ std::uint64_t scene_view(std::uint64_t view) {
     return view;
 }
 
-std::uint64_t track_view(int layout) {
+std::uint64_t track_view(int layout, bool track_pak) {
+    // The Track-Pak's: the same both ways round but Pig Bog's, whose 2 and 4 swap places.
+    static constexpr std::uint64_t kPakViews[8] = {
+        0xfad9fc459ad47829ull, 0x5050b6ed2dc55804ull, 0x549dac0927587ebaull, 0xfd9062ab8f9711a5ull,  // Cutoff Pass, Boulder Hill, Redoubt-about, Rio Trio
+        0x059f1748a906d12cull, 0xb5889f857170d0c9ull, 0xd787bfa42b939e2full, 0x0b3c97439da35ef7ull,  // Leapin' Lizards, Shortcut, Pig Bog, Volcano Valley
+    };
+    if (track_pak) return layout < 0 ? 0 : (layout & 15) == 14 ? 0x3e79cdf9e85945feull : kPakViews[layout & 7];
     static constexpr std::uint64_t kViews[8] = {
         0x83b54af741c5130bull, 0x05c365e92dfd5451ull, 0xe702dbf5a97be3c6ull, 0x368e7b85e81a8658ull,  // Blaster, Big Dukes, Sidewinder, Cliffhanger
         0xb14c883e32b8bc08ull, 0x49d44c2cf85b8614ull, 0x7878c054d477c23aull, 0x951c0f8381eb1f8bull,  // Fandango, Hurricane Gulch, Huevos Grande, Wipeout
@@ -495,8 +501,9 @@ namespace {
 enum class Kind { Keep, Hide, Truck, Flag, Money, Nitro, Dust, Smoke, Splash, Board, Name };
 
 // What a sprite of the game is, from which picture it uses (rev 4's numbers,
-// which are rev 3's too, but for the names: two earlier there): the low 4 bits
-// are the ROM bank, and pictures are grouped by bank.
+// which are rev 3's too, but for the names: two earlier there; the machine gives
+// the Track-Pak's in rev 4's terms): the low 4 bits are the ROM bank, and
+// pictures are grouped by bank.
 Kind kind_of(const FrameSprite& s) {
     if (s.truck) return Kind::Truck;
     const int bank = s.id & 15;

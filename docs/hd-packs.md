@@ -10,7 +10,7 @@ Packs work with every arcade romset (rev 4, rev 3 and the Track-Pak) and with th
 
 The arcade version (revisions 4 and 3) and the SNES and NES versions offer their HD art before the first game, and have it under Options, **HD Art**: every track of each and the trucks. The other screens stay as the game draws them.
 
-- It comes from this project's GitHub releases, in 33 parts, about 735 MB in all, and only when you ask for it. Nothing is asked of GitHub otherwise: each version of the port knows which art it goes with.
+- It comes from this project's GitHub releases, in 42 parts, about 960 MB in all, and only when you ask for it. Nothing is asked of GitHub otherwise: each version of the port knows which art it goes with.
 - It downloads while you play, can be stopped and carries on where it was, also after the port was closed. Every part is checked against its fingerprint (SHA-256) before it is used. It switches on by itself when it is complete.
 - It is installed as a pack, `hd-packs/Super Off Road HD` in the data folder, so updating the port leaves it alone. When a newer port has newer art, it offers the update, and only the parts that changed download.
 - **Remove** on the same page deletes it. Changes you make inside that folder are lost with the next update of the art; copy the folder under another name to change it.
@@ -92,6 +92,7 @@ hd-packs/My Pack/trucks/truck.obj
 | `sun` | Towards the sun: x right, y up the screen, z up |
 | `sun_light`, `sky_light`, `bounce_light`, `exposure`, `saturation` | How the trucks are lit |
 | `bottom` | The line of the game's screen where the track's corner sits at height 0: 241 unless given |
+| `left` | The column of the game's screen where that corner sits: -71 unless given. A point x, y at height h shows at `left + x + 0.33203125 * y`, `bottom - 0.6640625 * y - 0.75 * h` |
 | `light` | How bright the game's colours are when the screen is fully lit, for its fades |
 
 | Track | `view` | `bottom` |
@@ -105,7 +106,21 @@ hd-packs/My Pack/trucks/truck.obj
 | Sidewinder | `e702dbf5a97be3c6` | 241 |
 | Wipeout | `951c0f8381eb1f8b` | 241 |
 
-Trucks are drawn from the positions and angles in the game's memory, so they turn, pitch and roll freely where the original picks from a set of pictures. That is known for revisions 4 and 3, whose tracks are the same but for the shading of the ground in Big Dukes and Wipeout: a scene made for revision 4's view shows in both. The Track-Pak doesn't show scenes' trucks.
+The Track-Pak's eight tracks are the SNES version's other eight, and its screen sits a little otherwise, so their scenes give `left` too. Its pictures stand about four lines higher than its trucks do; these views follow the trucks, so that what the game still draws, its dune buggy among them, stands on the scene's ground:
+
+| Track | `view` | `left` | `bottom` |
+|---|---|---|---|
+| Boulder Hill | `5050b6ed2dc55804` | -68 | 242.5 |
+| Cutoff Pass | `fad9fc459ad47829` | -71 | 241.5 |
+| Leapin' Lizards | `059f1748a906d12c` | -68 | 242.5 |
+| Pig Bog | `d787bfa42b939e2f` | -68 | 242.5 |
+| Pig Bog, the other way round: its 2 and 4 swap places | `3e79cdf9e85945fe` | -68 | 242.5 |
+| Redoubt-about | `549dac0927587eba` | -68 | 242.5 |
+| Rio Trio | `fd9062ab8f9711a5` | -68 | 242.5 |
+| Shortcut | `b5889f857170d0c9` | -68 | 242.5 |
+| Volcano Valley | `0b3c97439da35ef7` | -68 | 242.5 |
+
+Trucks are drawn from the positions and angles in the game's memory, so they turn, pitch and roll freely where the original picks from a set of pictures. That is known for revisions 4 and 3, whose tracks are the same but for the shading of the ground in Big Dukes and Wipeout: a scene made for revision 4's view shows in both. It is known for the Track-Pak too; its dune buggy stays as the game draws it.
 
 ### An NES track
 

@@ -2,6 +2,12 @@
 
 Notable changes, newest first.
 
+## [0.14.0] - 2026-12-18
+
+- The arcade Track-Pak in HD: its eight tracks, from Cutoff Pass to Volcano Valley, painted to the Track-Pak's own view of them, with 3D trucks driven by the game's own physics in races and in Time Trial. Pig Bog raced the other way round has a picture of its own, with its 2 and 4 swapped as the game has them. The lap board and the track's name are redrawn as on revision 4, and the dune buggy stays as the game draws it
+- The HD art download now holds the Track-Pak's tracks too, in 9 new parts. Who already has the art fetches only those
+- HD packs: [docs/hd-packs.md](docs/hd-packs.md) has the views of the Track-Pak's tracks
+
 ## [0.13.0] - 2026-12-17
 
 - The SNES version in HD: all sixteen tracks newly painted, each to the SNES's own view of it, with 3D trucks driven by the cartridge's own physics, for the USA, European and Japanese cartridges. Eight are the arcade's tracks; the other eight, from Cutoff Pass to Volcano Valley, are in HD for the first time. The lap board, the track's name, the starter and the rest of the game's own pictures stay as they were, the dust and splashes become soft clouds, the picture fades in and out with the console's, and Original View still flips back

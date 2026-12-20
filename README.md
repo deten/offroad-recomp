@@ -46,7 +46,7 @@ Every version the port knows, and what works in it. The last rows are the roadma
 | Music and effects volumes | ✅ | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ |
 | CRT look, filters and shaders | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | HD tile packs and mods | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| HD tracks with 3D trucks | ✅ | ✅ | – | – | ✅ | ✅ | ✅ | ✅ | ✅ |
+| HD tracks with 3D trucks | ✅ | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **The road ahead** |  |  |  |  |  |  |  |  |  |
 | Track builder: draw your own track | 🚧 | – | – | – | – | – | – | – | – |
 | Widescreen and much bigger custom tracks | 🚧 | – | – | – | – | – | – | – | – |
@@ -81,9 +81,9 @@ Every version the port knows, and what works in it. The last rows are the roadma
 
 The same race in the same game, one button apart. A pack can replace an arcade, SNES or NES track with a single picture of any size, and the port drives 3D trucks over it from the positions and angles in the original's own physics. Nothing about how it plays changes.
 
-**Getting it.** The arcade, SNES and NES versions offer the HD art the first time you press Play; later it is under Options, **HD Art**. It is a separate download of about 735 MB from this project's GitHub releases, and you can play while it comes. Stop it whenever you like and it carries on from there. It stays through updates of the port, and when a new version of the port has newer art, only the changed parts download. **Remove** deletes it again.
+**Getting it.** The arcade, SNES and NES versions offer the HD art the first time you press Play; later it is under Options, **HD Art**. It is a separate download of about 960 MB from this project's GitHub releases, and you can play while it comes. Stop it whenever you like and it carries on from there. It stays through updates of the port, and when a new version of the port has newer art, only the changed parts download. **Remove** deletes it again.
 
-The HD art is newly made: no graphics are copied from the game, but it follows the shapes of the original's tracks. The title, the Speed Shop, the winners and the scores stay as they were, and so do the SNES and NES versions' lap boards. It is for arcade revisions 4 and 3, whose tracks are the same, for the USA, European and Japanese SNES cartridges and for the USA and European NES cartridges, which share theirs; the arcade Track-Pak isn't covered yet. The format is open: [docs/hd-packs.md](docs/hd-packs.md) says how to make your own.
+The HD art is newly made: no graphics are copied from the game, but it follows the shapes of the original's tracks. The title, the Speed Shop, the winners and the scores stay as they were, and so do the SNES and NES versions' lap boards. It is for arcade revisions 4 and 3, whose tracks are the same, for the arcade Track-Pak, whose eight are the SNES version's other eight, for the USA, European and Japanese SNES cartridges and for the USA and European NES cartridges, which share theirs. The Track-Pak's dune buggy stays as the game draws it. The format is open: [docs/hd-packs.md](docs/hd-packs.md) says how to make your own.
 
 ## How to play
 

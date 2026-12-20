@@ -2830,7 +2830,13 @@ static bool sprite_list_check(const Romset& r) {
     BoardFinder find;
     int listed = 0, trucks = 0, steep = 0, unmatched = 0;  // unmatched: frames with more or fewer trucks than shadows
     double worst = 0;
-    for (int f = 0; f < 3000; ++f) {
+    // The race it reaches: rev 4's Fandango, the Track-Pak's Redoubt-about, whose screen sits
+    // otherwise and which starts later, after its choice of truck or buggy. The Track-Pak keeps
+    // its race clock three bytes on.
+    const bool pak = r.version == GameVersion::TrackPak;
+    const double left = pak ? -68 : -71, bottom = pak ? 242.5 : 241;
+    const int clock = pak ? 0x518 : 0x515;
+    for (int f = 0; f < (pak ? 6000 : 3000); ++f) {
         m.run_frame(scripted_input(f));
         plain.run_frame(scripted_input(f));
         m.drain_audio(discard);
@@ -2867,7 +2873,7 @@ static bool sprite_list_check(const Romset& r) {
         if (find.board() >= 0 && fb.board.clock[0] <= 9) {
             ++boards;
             const std::uint8_t* ram = m.master_ram();
-            const int ticks = ram[0x515] | ram[0x516] << 8;
+            const int ticks = ram[clock] | ram[clock + 1] << 8;
             const int shown = fb.board.clock[0] + (fb.board.clock[1] <= 9 ? fb.board.clock[1] * 10 : 0) + (fb.board.clock[2] <= 9 ? fb.board.clock[2] * 100 : 0);
             board_wrong += std::abs(shown - ticks * 10 / 33) > 2 || (find.name() >= 0 && find.name() != find.board()) || fb.board.laps[0] > 4;
             nameless += find.name() < 0;  // the game paints it two frames after the board
@@ -2880,17 +2886,13 @@ static bool sprite_list_check(const Romset& r) {
         }
         unmatched += bodies != shadows;
         for (const FrameSprite& s : fb.sprites) {
-            if (!s.posed) continue;
+            if (!s.posed || s.gone) continue;
             ++trucks;
             steep += (s.id & 15) == 0xd;
             const double px = s.pose.x / 32.0, py = s.pose.y / 32.0, ph = s.pose.h / 32.0;  // track units
-            const double x = px + 0.33203 * py - 71, y = 241 - 0.6640625 * py - 0.75 * ph;
+            const double x = px + 0.33203 * py + left, y = bottom - 0.6640625 * py - 0.75 * ph;
             worst = std::max(worst, std::hypot(x - s.x, y - s.y));
         }
-    }
-    if (r.version == GameVersion::TrackPak) {  // its pictures have other numbers, and no HD art
-        std::printf("Sprite list check: %d frames, picture unchanged\n", listed);
-        return listed > 500 && trucks == 0;
     }
     const bool ok = listed > 500 && trucks > 1000 && worst < 3.0 && unmatched == 0 && boards > 300 && board_wrong == 0 && nameless <= 4;
     std::printf("Lap board check: %d frames, %d of them wrong\n", boards, board_wrong);
@@ -2998,7 +3000,7 @@ static void test_hd_board() {
     auto paint = [&](int t, int part, int of) {  // the panel and the name, so much of them
         const BoardPlace& p = kBoardPlace[t];
         for (int y = 0; y < kBoardH; ++y)
-            for (int x = 0; x < kBoardW; ++x) pens[std::size_t((p.y + y) * 320 + p.x + x)] = x * of < kBoardW * part ? 4 << 6 : 5;
+            for (int x = 0; x < kBoardW && p.x + x < 320; ++x) pens[std::size_t((p.y + y) * 320 + p.x + x)] = x * of < kBoardW * part ? 4 << 6 : 5;
         for (int y = 0; y < p.name_h; ++y)
             for (int x = 0; x < p.name_w; ++x) pens[std::size_t((p.name_y + y) * 320 + p.name_x + x)] = x * of < p.name_w * part ? 9 << 6 : 5;
     };
@@ -4710,11 +4712,12 @@ static bool recomp_check(const Romset& r, int frames) {
 // differently, a MAME clone folder that holds nothing of its own (the parent zip next to it
 // supplies every file), and asking for a version that isn't there.
 // The HD scenes are found by their tracks' backgrounds: every track's is the one its scene is
-// named for, in both revisions and both directions (HD art: tracks of the Track-Pak have
-// none). And the race about to load is known before it shows, so its scene can be loaded.
+// named for, in both revisions, the Track-Pak and both directions. And the race about to load
+// is known before it shows, so its scene can be loaded.
 static bool track_view_check(const Romset& r) {
-    if (r.version != GameVersion::Rev4 && r.version != GameVersion::Rev3) return true;
+    if (!leland::ram_map(r.version)) return true;
     const leland::RamMap& map = *leland::ram_map(r.version);
+    const bool pak = r.version == GameVersion::TrackPak;
     bool ok = true;
     for (int t = 0; t < 2 * leland::kLayoutCount; ++t) {
         leland::OffroadMachine m(r);
@@ -4731,7 +4734,7 @@ static bool track_view_check(const Romset& r) {
         }
         for (int f = 0; f < 60; ++f) m.run_frame(MachineInputs{});
         const std::uint64_t view = view_hash(*m.frame().tiles, m.frame().spans);
-        if (scene_view(view) == track_view(t) && known && m.master_ram()[leland::ram::kLayout] == t) continue;
+        if (scene_view(view) == track_view(t, pak) && known && m.master_ram()[leland::ram::kLayout] == t) continue;
         std::printf("  %s%s: background %016llx, %s\n", leland::layout_name(t & 7, map), t >= 8 ? " reversed" : "",
                     static_cast<unsigned long long>(view), known ? "known ahead" : "NOT KNOWN AHEAD");
         ok = false;
@@ -4740,10 +4743,11 @@ static bool track_view_check(const Romset& r) {
     leland::OffroadMachine m(r);
     std::vector<std::uint8_t> ram(0x1000);
     const std::uint32_t end = map.race_list + 32;
-    ram[leland::ram::kRaceNext] = std::uint8_t(end);
-    ram[leland::ram::kRaceNext + 1] = std::uint8_t(end >> 8);
+    ram[std::size_t(map.race_next)] = std::uint8_t(end);
+    ram[std::size_t(map.race_next) + 1] = std::uint8_t(end >> 8);
     const auto coming = leland::coming_layouts(ram.data(), m.master_rom(), map);
-    const bool wraps = coming[0] == 4 && coming[1] == 4;  // Fandango, the first race of both revisions
+    const int first = pak ? 2 : 4;  // Redoubt-about, the Track-Pak's first race; Fandango, both revisions'
+    const bool wraps = coming[0] == first && coming[1] == first;
     if (!wraps) std::printf("  the race order's end reads %d, its start %d\n", coming[0], coming[1]);
     std::printf("HD scenes' backgrounds (16 layouts), known before each race: %s\n", ok && wraps ? "as expected" : "DIFFERENT");
     return ok && wraps;

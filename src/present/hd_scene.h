@@ -164,8 +164,8 @@ std::uint64_t view_hash(const TileSet& tiles, const std::vector<TileSpan>& spans
 // whose ground is shaded a little differently from revision 4's.
 std::uint64_t scene_view(std::uint64_t view);
 // The scene view of an arcade track (E045's layout, 0-7 or 8-15 for the other way round,
-// which shows the same picture), for revisions 4 and 3; 0 for no layout.
-std::uint64_t track_view(int layout);
+// which shows the same picture), for revisions 4 and 3 or the Track-Pak; 0 for no layout.
+std::uint64_t track_view(int layout, bool track_pak = false);
 // How bright the background is in this palette, 0-255.
 float palette_light(const std::uint16_t* pens, const std::uint32_t* palette, int count = 320 * 240);
 

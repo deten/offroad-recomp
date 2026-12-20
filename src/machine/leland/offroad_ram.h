@@ -41,7 +41,7 @@ constexpr int kHardLanding = -64;
 constexpr int kBoardClock = 0x7e5;
 // Time Trial (rev 4).
 constexpr int kLayout = 0x045;       // the track: layout 0-7, plus 8 for the reverse direction
-constexpr int kRaceNext = 0x6e3;     // 16-bit: the race order's next entry (RamMap::race_list); revisions 4 and 3
+constexpr int kRaceNext = 0x6e3;     // 16-bit: the race order's next entry (RamMap::race_list); revisions 4 and 3 (RamMap::race_next)
 constexpr int kWinnerTime = 0x684;   // 16-bit: the winner's time in race clock ticks, written at the finish
 constexpr int kRoutine = 0x0e;       // a truck's 16-bit routine, run once per update
 constexpr std::uint16_t kTruckSetup = 0x515f;    // ...every truck's as a race loads: places it on the grid
@@ -60,6 +60,7 @@ constexpr int kPoseWork = 0x688;
 struct RamMap {
     std::uint16_t race_routine, truck_setup, truck_routine, ret;
     std::uint32_t race_list;  // the order of races, in the master ROM
+    int race_next;            // where RAM holds the race order's next entry
     int bump_pairs, board_clock, winner_time, pose_work;
     // The entry screens and the Speed Shop, as each one's task's resume address.
     std::uint16_t vehicle;    // truck or dune buggy: the Track-Pak only, 0 elsewhere
@@ -81,7 +82,7 @@ const char* layout_name(int layout, const RamMap& map = rev4_map());
 // The tracks that can come up next, as E045 numbers them, so their pictures can be ready in
 // time: the race order's entry the game has reached (the next demo race, or the next race of
 // a game) and its first entry (a new game's first race, Time Trial's too). -1 where there is
-// none to read. Revisions 4 and 3; the Track-Pak's pointer hasn't been looked for.
+// none to read.
 std::array<int, 2> coming_layouts(const std::uint8_t* master_ram, const std::vector<std::uint8_t>& master_rom,
                                   const RamMap& map = rev4_map());
 

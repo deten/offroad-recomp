@@ -206,6 +206,9 @@ Found by matching each version's code with rev 4's, its addresses left out, then
 | Truck's routine: setting up, then racing | 515F, 521D | 50E3, 51A1 | 5355, 5413 |
 | A RET in the fixed ROM | 0328 | 0310 | 032B |
 | The order of races (ROM) | 54CA | 544E | 5710 |
+| The race order's next entry | E6E3 | E6E3 | E6E6 |
+| Race clock | E515 | E515 | E518 |
+| The ground's table (ROM, 8 words) and its banks (8 bytes) | 531E, 54C2 | | 5514, 56C8 |
 | Pairs of trucks touching | E676 | E676 | E679 |
 | Winner's time | E684 | E684 | E687 |
 | The physics' workspace | E688 | E688 | E68B |
@@ -223,6 +226,10 @@ Found by matching each version's code with rev 4's, its addresses left out, then
 
 - The Track-Pak opens with a choice of truck or dune buggy: E1x6E is 0 for the upper picture and 16 for the lower, and the cursor moves on 20-odd spinner counts instead of 11.
 - Its layouts 0 to 7 are Cutoff Pass, Boulder Hill, Redoubt-about, Rio Trio, Leapin' Lizards, Shortcut, Pig Bog and Volcano Valley, the SNES version's other eight in the same order.
+- Its grounds are 44 cells across like rev 4's, and rows 43 to 47 are there too, flat. Their heights are the SNES version's less 64, as rev 4's are, except Cutoff Pass's, which are the SNES's less 32.
+- Its trucks are drawn where rev 4's would be drawn 3 columns right and 1.5 lines lower (on Cutoff Pass, in the same columns and half a line lower): sprite x = truck x + 0.33203125 × y − 68, y = 242.5 − 0.6640625 × y − 0.75 × height, in track units. Its tracks' pictures stand about 4 lines higher than that.
+- The dune buggy's pictures are in banks 0 and 3, the trucks' in A to D as in rev 4. In bank 7, every picture after the money bag is numbered 20 (hex) before rev 4's: the flags, dust, smoke, starter, lap board (44B7, 44C7) and nitro (44D7). The track's name is one picture of bank 4, 40A4 for Cutoff Pass and on by 10 (hex) a layout.
+- Its overpasses are blocks: pictures of kind 2 (45CD on Cutoff Pass, 4673 to 4693 on Rio Trio) with no pixels of their own, for which the slave copies the track's back over the trucks. Its slave, with these to paint, takes a frame or two over each list of sprites and starts on the next as soon as it is handed over, so pieces of the last two lists and of the next can be on the screen too.
 - Rev 3's tracks are rev 4's. Only the shading of the ground in Big Dukes and Wipeout differs. Its sprites have rev 4's numbers, but for the tracks' names, which are two earlier (4084 to 4154).
 - The sound program is the same code in all three, with other sounds and songs: rev 3 has 20 songs, the others 26.
 

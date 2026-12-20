@@ -182,7 +182,7 @@ private:
         std::uint16_t after = 0;              // where the list ends so far
         std::vector<FrameSprite> building;
         std::vector<std::pair<int, Batch>> waiting;  // frames until shown
-        Batch shown, before;  // on screen, and on screen until then
+        Batch shown, before, older;  // on screen, and on screen until then, and before that
         int age = 0;
     };
     struct SpriteHistory {

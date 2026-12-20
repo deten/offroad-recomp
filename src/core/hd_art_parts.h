@@ -5,7 +5,7 @@
 namespace offroad {
 
 inline constexpr const char* kHdArtAddress = "https://github.com/deten/offroad-recomp/releases/download/";
-inline constexpr const char* kHdArtId = "ada995cb9080";
+inline constexpr const char* kHdArtId = "05b49d3ad18d";
 struct HdArtPartEntry { const char* name; const char* path; std::uint64_t size; const char* sha256; };
 inline constexpr HdArtPartEntry kHdArtParts[] = {
     {"trucks", "hd-art-1/trucks.zip", 1546776,
@@ -38,6 +38,24 @@ inline constexpr HdArtPartEntry kHdArtParts[] = {
      "26083be83f70d3eb751a764455f1b99208b47217864df0637f959fcf9ee05c1b"},
     {"nes-wipeout", "hd-art-1/nes-wipeout.zip", 22278734,
      "cb2eeda2d85562cccbc733acaf87ec7d09ca47b8160c0545a6a99d5a7b006727"},
+    {"pak-boulder-hill", "hd-art-1/pak-boulder-hill.zip", 24445299,
+     "61cf253e7ae3ace01d9da7b5d1538ca3cd17884eb0d057c266353235949d812c"},
+    {"pak-cutoff-pass", "hd-art-1/pak-cutoff-pass.zip", 25054751,
+     "fa61ac1988332e7e23cbe7d288c8b4ddccc038cbc30ad5a58a678d028e8f54fd"},
+    {"pak-leapin-lizards", "hd-art-1/pak-leapin-lizards.zip", 23395100,
+     "45f7af0c95975ebe21a4cd8fcad50f7f8bd1d097adc142e56477ea549728ef0e"},
+    {"pak-pig-bog", "hd-art-1/pak-pig-bog.zip", 24658320,
+     "712acccf222d942b6139f90b1969975e9e1af1c0f6f8a330f52bc4ebed105810"},
+    {"pak-pig-bog-reversed", "hd-art-1/pak-pig-bog-reversed.zip", 24658631,
+     "8e5a2104ba248bbc910c4b3726862da8406e7f1fe6ff8d5b6b668f7508a4a212"},
+    {"pak-redoubt-about", "hd-art-1/pak-redoubt-about.zip", 27356984,
+     "02bd581bdbd79435565851038a90b3507b7804b558756c962268ab0ca386901a"},
+    {"pak-rio-trio", "hd-art-1/pak-rio-trio.zip", 24552117,
+     "9691b7f54afc5826ed6a6c0ba7f19602f5bce5766f46e2ab2d77f6bc6b7578ae"},
+    {"pak-shortcut", "hd-art-1/pak-shortcut.zip", 24871184,
+     "e8f1b56c61a2680c3e6c92921f051dbbcedd4e14cc6f992d9836af75c76c254d"},
+    {"pak-volcano-valley", "hd-art-1/pak-volcano-valley.zip", 24358162,
+     "48e04912831bca4f7a6b9bf73d7d59cc866af11df9afc771769798c69ec05ae4"},
     {"sidewinder", "hd-art-1/sidewinder.zip", 23326335,
      "86f18225af859c025032ff24e472fa8041e96ece0ba3e82deee2c321db6ba703"},
     {"snes-big-dukes", "hd-art-1/snes-big-dukes.zip", 23752233,

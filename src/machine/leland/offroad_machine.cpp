@@ -582,10 +582,11 @@ void OffroadMachine::sprite_list_w(std::uint16_t addr, std::uint8_t v) {
     s.y = std::int16_t(b[6] | b[7] << 8);
     // Truck bodies, in the banks and range their pictures are in (the last of them, the
     // steepest, share a bank with the shadows): while the game draws one, the physics
-    // workspace holds its position and angles.
+    // workspace holds its position and angles. The Track-Pak's dune buggy is in other banks,
+    // so it stays as it is.
     const int bank = s.id & 15;
     const bool body = (bank >= 0xa && bank <= 0xc) || (bank == 0xd && s.id < kTruckShadows);
-    if ((version_ == GameVersion::Rev4 || version_ == GameVersion::Rev3) && body && (s.flags & 0x0f) == 1) {
+    if (map_ && body && (s.flags & 0x0f) == 1) {
         const std::uint8_t* w = &master_ram_[std::size_t(map_->pose_work)];
         auto word = [w](int i) { return std::uint16_t(w[i * 2] | w[i * 2 + 1] << 8); };
         s.pose = {std::int16_t(word(0)), std::int16_t(word(1)), std::int16_t(word(2)), word(3),
@@ -606,6 +607,7 @@ void OffroadMachine::sprite_list_tick() {
     ++sprite_list_.age;
     for (auto& w : sprite_list_.waiting)
         if (--w.first == 0) {
+            sprite_list_.older = std::move(sprite_list_.before);
             sprite_list_.before = std::move(sprite_list_.shown);
             sprite_list_.shown = w.second;
             sprite_list_.age = 0;
@@ -658,14 +660,22 @@ void OffroadMachine::build_sprites() {
         fb_.board.clock[i] = c >= '0' && c <= '9' ? std::uint8_t(c - '0') : std::uint8_t(10);
     }
     // The slave can still be painting as a new picture's first frame goes out, so that some of
-    // the one before shows: its sprites come first, under the new ones.
-    if (sprite_list_.age == 0 && sprite_list_.before) {
-        fb_.sprites = *sprite_list_.before;
-        for (FrameSprite& s : fb_.sprites) s.gone = true;
-    }
-    fb_.sprites.insert(fb_.sprites.end(), sprite_list_.shown->begin(), sprite_list_.shown->end());
-    if (fb_.sprites.size() > 255) fb_.sprites.resize(255);
+    // the one before shows: its sprites come first, under the new ones. The Track-Pak's slave,
+    // with more to paint, takes a frame or two over each picture and starts on the next as soon
+    // as it is handed over: any of the last two, the one shown and the next can show.
     const std::vector<FrameSprite>* next = sprite_list_.waiting.empty() ? nullptr : sprite_list_.waiting.front().second.get();
+    const bool slow = version_ == GameVersion::TrackPak;
+    auto gone = [this](const std::vector<FrameSprite>& list) {
+        for (FrameSprite s : list) {
+            s.gone = true;
+            fb_.sprites.push_back(s);
+        }
+    };
+    if (sprite_list_.older && slow) gone(*sprite_list_.older);
+    if (sprite_list_.before && (slow || sprite_list_.age == 0)) gone(*sprite_list_.before);
+    if (next && slow) gone(*next);
+    fb_.sprites.insert(fb_.sprites.end(), sprite_list_.shown->begin(), sprite_list_.shown->end());
+    if (fb_.sprites.size() > 255) fb_.sprites.erase(fb_.sprites.begin(), fb_.sprites.end() - 255);
     fb_.sprite_age = sprite_list_.age;
     fb_.sprite_period = next ? sprite_list_.age + sprite_list_.waiting.front().first : 1;
     for (std::size_t i = 0; i < fb_.sprites.size(); ++i) {
@@ -691,6 +701,17 @@ void OffroadMachine::build_sprites() {
         s.top = std::int16_t(s.y - std::int8_t(rom(h + 8)));
         s.width = std::int16_t(bytes * 2);
         s.height = rom(h + 9);
+        // The Track-Pak's bank 7 holds rev 4's pictures but for two before its flags: past the
+        // money bag, each is named by rev 4's number, so that HD scenes know them.
+        if (version_ == GameVersion::TrackPak && (s.id & 15) == 7 && s.id > 0x4007) s.id = std::uint16_t(s.id + 0x20);
+        // A block (kind 2) has no picture of its own: the game copies the track's there, to
+        // stand over the trucks. Every foreground pixel of its box is its own.
+        if (rom(h) == 2) {
+            for (int y = std::max<int>(s.top, 0); y < std::min<int>(s.top + s.height, FrameBuffer::kHeight); ++y)
+                for (int px = std::max<int>(s.left, 0); px < std::min<int>(s.left + s.width, FrameBuffer::kWidth); ++px)
+                    if (const std::size_t at = std::size_t(y) * FrameBuffer::kWidth + std::size_t(px); fb_.pens[at] >> 6) fb_.sprite_at[at] = std::uint8_t(i + 1);
+            continue;
+        }
         for (int r = 0; r < s.height; ++r) {
             const int y = s.top + r;
             if (y < 0 || y >= FrameBuffer::kHeight) continue;

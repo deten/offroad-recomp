@@ -16,10 +16,18 @@ const BoardPlace kBoardPlace[kBoards] = {
     {122, 4, 200, 219, 71, 17, 379},  // Hurricane Gulch
     {82, 148, 165, 158, 55, 17, 349}, // Huevos Grande
     {234, 98, 241, 131, 65, 10, 233}, // Wipeout
+    {252, 204, 116, 88, 57, 17, 222}, // Cutoff Pass: the board runs off the screen's edge
+    {2, 6, 73, 5, 58, 17, 236},       // Boulder Hill
+    {224, 104, 3, 7, 63, 18, 278},    // Redoubt-about
+    {2, 96, 72, 108, 62, 9, 145},     // Rio Trio
+    {0, 103, 90, 172, 61, 17, 274},   // Leapin' Lizards
+    {142, 148, 56, 101, 63, 9, 167},  // Shortcut
+    {0, 2, 254, 228, 59, 10, 147},    // Pig Bog
+    {98, 122, 108, 158, 57, 19, 273}, // Volcano Valley
 };
 
 void BoardFinder::update(const std::uint16_t* pens) {
-    auto is = [&](int x, int y, int colour) { return (pens[y * 320 + x] >> 6) == colour; };
+    auto is = [&](int x, int y, int colour) { return x < 320 && (pens[y * 320 + x] >> 6) == colour; };
     // The board: three lines of its panel that nothing is written on.
     constexpr int kPanel = 4, kRed = 9, kLines = 157;
     auto board = [&](int i) {
@@ -208,9 +216,15 @@ const Letter& letter(char c) {
     case 'F': { static const Letter l{7.8f, {{false, {{-1, 6}, {5, 6}, {5, 5.2f}}}, {false, {{0, 6}, {0, 0}}}, {false, {{0, 3.1f}, {3, 3.1f}}}, {false, {{-1.2f, 0}, {1.2f, 0}}}}}; return l; }
     case 'G': { static const Letter l{8.6f, {{true, {{4.6f, 4.6f}, {4.6f, 6}, {2.6f, 6}, {0, 6}, {0, 3}, {0, 0}, {2.2f, 0}, {4.6f, 0}}}, {false, {{4.6f, 0}, {4.6f, 2.6f}, {2.8f, 2.6f}}}}}; return l; }
     case 'H': { static const Letter l{8.8f, {{false, {{-.8f, 6}, {0, 6}, {0, 0}, {-.8f, 0}}}, {false, {{5, 6}, {4.4f, 6}, {4.4f, 0}, {5.2f, 0}}}, {false, {{0, 3}, {4.4f, 3}}}}}; return l; }
+    case 'L': { static const Letter l{7.6f, {{false, {{-1, 6}, {1, 6}}}, {false, {{0, 6}, {0, 0}, {4.6f, 0}, {4.6f, 1}}}}}; return l; }
+    case 'P': { static const Letter l{7.8f, {{false, {{-1, 6}, {0, 6}, {0, 0}}}, {false, {{-1.2f, 0}, {1.2f, 0}}}, {true, {{0, 6}, {3.2f, 6}, {4.4f, 5.4f}, {4.4f, 3.8f}, {3.2f, 3.1f}, {0, 3.1f}}}}}; return l; }
+    case 'R': { static const Letter l{8.2f, {{false, {{-1, 6}, {0, 6}, {0, 0}, {-1, 0}}}, {true, {{0, 6}, {3.2f, 6}, {4.4f, 5.4f}, {4.4f, 3.8f}, {3.2f, 3.1f}, {0, 3.1f}}}, {false, {{2.2f, 3.1f}, {4.2f, 0}, {5, 0}}}}}; return l; }
     case 'S': { static const Letter l{7.8f, {{true, {{4.6f, 4.8f}, {4.6f, 6}, {2.6f, 6}, {0, 6}, {0, 4.4f}, {0, 3.3f}, {2.2f, 3.1f}, {4.4f, 2.8f}, {4.4f, 1.5f}, {4.4f, 0}, {1.9f, 0}, {-.4f, 0}, {-.4f, 1.1f}}}}}; return l; }
+    case 'T': { static const Letter l{7.6f, {{false, {{-.4f, 5.2f}, {-.4f, 6}, {5.2f, 6}, {5.2f, 5.2f}}}, {false, {{2.4f, 6}, {2.4f, 0}}}, {false, {{1.2f, 0}, {3.6f, 0}}}}}; return l; }
+    case 'V': { static const Letter l{8.6f, {{false, {{-1, 6}, {.2f, 6}, {2.2f, 0}, {2.8f, 0}, {5.2f, 6}, {6, 6}}}}}; return l; }
     case 'W': { static const Letter l{10.4f, {{false, {{-1, 6}, {.6f, 6}}}, {false, {{0, 6}, {.6f, 0}, {1.2f, 0}, {3.6f, 5}, {4.2f, 0}, {4.8f, 0}, {7.2f, 6}, {7.8f, 6}}}}}; return l; }
     case 'a': { static const Letter l{7.1f, {{true, {{.5f, 4}, {2.4f, 4}, {3.6f, 4}, {3.6f, 2.8f}, {3.6f, 1.2f}, {3.6f, 0}, {4.9f, 0}}}, {true, {{3.6f, 2.2f}, {1.6f, 2.2f}, {0, 2.2f}, {0, 1.1f}, {0, 0}, {1.4f, 0}, {2.8f, 0}, {3.6f, 1}}}}}; return l; }
+    case 'b': { static const Letter l{7.0f, {{false, {{-.8f, 6}, {0, 6}, {0, 0}}}, {true, {{0, 2.6f}, {1, 4}, {2.2f, 4}, {3.8f, 4}, {3.8f, 2}, {3.8f, 0}, {2.2f, 0}, {1, 0}, {0, 1}}}}}; return l; }
     case 'c': { static const Letter l{6.1f, {{true, {{3.6f, 2.9f}, {3.6f, 4}, {2, 4}, {0, 4}, {0, 2}, {0, 0}, {1.8f, 0}, {3.4f, 0}, {3.7f, .7f}}}}}; return l; }
     case 'd': { static const Letter l{7.3f, {{true, {{3.6f, 3}, {2.8f, 4}, {1.6f, 4}, {0, 4}, {0, 2}, {0, 0}, {1.6f, 0}, {2.8f, 0}, {3.6f, 1}}}, {false, {{2.8f, 6}, {3.6f, 6}, {3.6f, .8f}}}, {true, {{3.6f, 1.2f}, {3.6f, 0}, {4.9f, 0}}}}}; return l; }
     case 'e': { static const Letter l{6.5f, {{false, {{0, 2}, {3.6f, 2}}}, {true, {{3.6f, 2}, {3.6f, 4}, {1.9f, 4}, {0, 4}, {0, 2}, {0, 0}, {1.9f, 0}, {3.4f, 0}, {3.8f, .6f}}}}}; return l; }
@@ -229,6 +243,10 @@ const Letter& letter(char c) {
     case 'u': { static const Letter l{7.4f, {{false, {{-.6f, 4}, {0, 4}}}, {true, {{0, 4}, {0, 1.6f}, {0, 0}, {1.4f, 0}, {2.7f, 0}, {3.7f, 1.6f}}}, {true, {{3.7f, 4}, {3.7f, 1.2f}, {3.7f, 0}, {5, 0}}}}}; return l; }
     case 'v': { static const Letter l{6.2f, {{false, {{-.7f, 4}, {.1f, 4}, {1.3f, 0}, {1.7f, 0}, {3.9f, 4}}}}}; return l; }
     case 'w': { static const Letter l{8.8f, {{false, {{-.6f, 4}, {0, 4}}}, {true, {{0, 4}, {0, 1.6f}, {0, 0}, {1.2f, 0}, {2.2f, 0}, {2.9f, 1.4f}}}, {true, {{2.9f, 4}, {2.9f, 1.6f}, {2.9f, 0}, {4.1f, 0}, {5.7f, 0}, {5.7f, 4}}}}}; return l; }
+    case 'y': { static const Letter l{7.2f, {{false, {{-.6f, 4}, {0, 4}}}, {true, {{0, 4}, {0, 1.6f}, {0, .3f}, {1.4f, .3f}, {2.7f, .3f}, {3.7f, 1.6f}}}, {true, {{3.7f, 4}, {3.7f, 1}, {3.7f, -1.3f}, {1.8f, -1.3f}, {0, -1.3f}}}}}; return l; }
+    case 'z': { static const Letter l{6.4f, {{false, {{0, 4}, {3.8f, 4}, {0, 0}, {3.8f, 0}}}}}; return l; }
+    case '\'': { static const Letter l{3.0f, {{false, {{.9f, 6.2f}, {.3f, 4.6f}}}}}; return l; }
+    case '-': { static const Letter l{5.0f, {{false, {{0, 2.6f}, {3, 2.6f}}}}}; return l; }
     default: return none;
     }
 }
@@ -243,6 +261,14 @@ const std::vector<NameLine>& name_lines(int layout) {
         {{"Hurricane", 1, 70, 7.5f}, {"Gulch", 16, 57, 15.5f}},
         {{"Huevos", 2, 53, 7.5f}, {"Grande", 1, 50, 15.5f}},
         {{"Wipeout", 1, 64, 7.5f}},
+        {{"Cuttoff", 1, 56, 7.5f}, {"Pass", 10, 41, 15.5f}},  // so spelled on the screen
+        {{"Boulder", 1, 57, 7.5f}, {"Hill", 12, 39, 15.5f}},
+        {{"Redoubt-", 1, 62, 7.5f}, {"about", 8, 48, 16.5f}},
+        {{"Rio Trio", 1, 61, 7.5f}},
+        {{"Leapin'", 5, 60, 7.5f}, {"Lizards", 1, 57, 15.5f}},
+        {{"Shortcut", 1, 62, 7.5f}},
+        {{"Pig Bog", 1, 58, 7.5f}},
+        {{"Volcano", 1, 56, 7.5f}, {"Valley", 4, 52, 16.5f}},
     };
     return all[std::size_t(std::clamp(layout, 0, kBoards - 1))];
 }

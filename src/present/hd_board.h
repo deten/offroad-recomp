@@ -13,7 +13,7 @@ namespace offroad {
 // The original's is never redrawn whole, and trucks rub holes in it as they cross it. This one
 // stays whole; the trucks drive over it, as they do there.
 
-constexpr int kBoards = 8;  // one a track, by its layout (E045)
+constexpr int kBoards = 16;  // one a track: rev 4's by layout (E045), then the Track-Pak's
 struct BoardPlace {
     int x, y;                            // the board's corner on the 320x240 screen
     int name_x, name_y, name_w, name_h;  // the name's rectangle
