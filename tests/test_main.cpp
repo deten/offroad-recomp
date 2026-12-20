@@ -54,6 +54,9 @@
 #include "machine/leland/leland_sound.h"
 #include "machine/leland/pit8254.h"
 #include "machine/leland/offroad_machine.h"
+#include "track/custom_track.h"
+#include "track/track_edit.h"
+#include "track/track_field.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
 #include "core/paths.h"
@@ -67,6 +70,8 @@
 #include "present/hd_board.h"
 #include "present/hd_scene.h"
 #include "present/image_ops.h"
+#include "input/pad_keys.h"
+#include "input/pad_pointer.h"
 #include "input/step_repeat.h"
 
 const std::filesystem::path& test_temp();  // in test_main.cpp
@@ -4527,6 +4532,443 @@ static bool ghost_check(const Romset& r) {
     return ok;
 }
 
+// Tracks of the player's own: written and read back, built the same every time, and the
+// rules kept.
+static void test_custom_track() {
+    for (const track::TrackDesc& s : track::samples()) {
+        track::TrackDesc back;
+        std::string why;
+        CHECK(track::parse(track::write(s), back, &why));
+        CHECK(track::write(back) == track::write(s));
+        track::BuiltTrack a, b;
+        CHECK(track::build(s, a, &why));
+        CHECK(track::build(back, b, &why));
+        CHECK(a.id == b.id && a.picture == b.picture && a.patches.size() == b.patches.size());
+        CHECK(a.picture.size() == std::size_t(a.screen_w) * 240u);
+        CHECK(a.zones >= 9 && a.lap > 40 && a.lap < 250);
+        CHECK(a.terrain_bytes > 0 && a.terrain_bytes <= 0x978c - 0x2000);
+        std::printf("  custom track %s: lap %.1f cells, %d zones, %d bytes of ground, %zu patches\n", s.name.c_str(), a.lap, a.zones,
+                    a.terrain_bytes, a.patches.size());
+    }
+    track::TrackDesc narrow = track::samples()[0];
+    narrow.half_width = 2;
+    track::BuiltTrack n;
+    std::string why;
+    CHECK(!track::build(narrow, n, &why) && !why.empty());
+    track::TrackDesc off = track::samples()[0];
+    for (track::Point& q : off.path) q.x -= 3;
+    off.start.x -= 3;
+    CHECK(!track::build(off, n, &why) && why.find("screen") != std::string::npos);
+    track::TrackDesc bad;
+    CHECK(!track::parse("name = x\nwidth = 3 4\npath = 1 2, 3 4, 5 6\n", bad, &why));
+    CHECK(!track::parse("colour = red\n", bad, &why));
+}
+
+// The track builder's editing: taking hold, moving, adding, undo; and the pieces on the road
+// staying where they are on the map when the road or the start line moves.
+// The controller's pointer: it settles on a mark near where the stick is let go, is slower
+// beside one, and is held by none of them.
+static void test_pad_pointer() {
+    const std::vector<PadTarget> marks{{100, 100}, {130, 100}};
+    constexpr double dt = 1 / 60.0;
+    for (int a = 0; a < 16; ++a) {  // let go 10 pixels off, on any side
+        PadPointer p{100 + 10 * std::cos(a * .3927), 100 + 10 * std::sin(a * .3927)};
+        for (int i = 0; i < 30; ++i) CHECK(!p.move(.05, -.05, dt, marks));
+        CHECK(std::hypot(p.x - 100, p.y - 100) < .1);
+    }
+    PadPointer far{100, 80};
+    for (int i = 0; i < 60; ++i) far.move(0, 0, dt, marks);
+    CHECK(far.x == 100 && far.y == 80);
+    auto frames = [&](double push, const std::vector<PadTarget>& m) {  // from x 70 to x 130, over a mark
+        PadPointer p{70, 100};
+        int n = 0;
+        while (p.x < 130 && n < 5000) p.move(push, 0, dt, m), ++n;
+        return n;
+    };
+    for (const double push : {.3, .5, 1.0}) {
+        const int plain = frames(push, {}), past = frames(push, {{100, 100}});
+        CHECK(past > plain && past < plain * 2);
+    }
+    PadPointer leave{100, 100};  // a gentle push is enough to get off one
+    int n = 0;
+    while (leave.x < 109 && n < 600) leave.move(.4, 0, dt, {{100, 100}}), ++n;
+    CHECK(n < 60);
+    PadPointer across{0, 120};  // a wide track's picture in about two seconds
+    for (n = 0; across.x < 427; ++n) across.move(1, 0, dt, {});
+    CHECK(n > 100 && n < 140);
+    CHECK(PadPointer::nearest(115, 100, {{100, 100, 1.5}, {130, 100}}, 20)->x == 130);
+}
+
+// A thumb on a trackpad: resting and pressing don't move the pointer, a slow slide is precise,
+// a sweep goes further.
+static void test_pad_slide() {
+    constexpr double dt = 1 / 120.0;
+    PadSlide s;
+    s.touch(.5, .5);
+    for (int i = 0; i < 60; ++i) s.to(.5 + .006 * std::sin(i), .5 + .006 * std::cos(i * 1.3));  // resting
+    auto [x, y] = s.take(dt);
+    CHECK(x == 0 && y == 0);
+    double moved = 0;  // slowly across a tenth of the pad, a little each time
+    for (int i = 1; i <= 50; ++i) {
+        s.to(.5 + .1 * i / 50, .5);
+        moved += s.take(dt).first;
+    }
+    CHECK(moved > .088 * PadSlide::kSlow && moved < .1 * PadSlide::kSlow * 1.1);  // without a jump
+    s.press();  // pressed down: the thumb rolls a little
+    s.to(s.fx + .03, s.fy - .02);
+    CHECK(s.take(dt).first == 0);
+    PadSlide fast;  // swept across half the pad in a tenth of a second
+    fast.touch(.2, .5);
+    double far = 0;
+    for (int i = 1; i <= 12; ++i) {
+        fast.to(.2 + .5 * i / 12, .5);
+        far += fast.take(dt).first;
+    }
+    CHECK(far > moved * 5 * 1.6);
+    fast.lift();
+    fast.to(.9, .9);  // a new touch starts where the thumb lands, not where it left
+    CHECK(fast.take(dt).first == 0);
+    PadPointer p{100, 100};  // and past a mark, slower
+    p.slide(5, 0, {{103, 100}});
+    CHECK(p.x > 101 && p.x < 104);
+    PadPointer q{100, 100};
+    q.slide(5, 0, {});
+    CHECK(q.x == 105);
+}
+
+// The keyboard on the screen: every letter a name can have is on it once, and each key can be
+// got to from any other.
+static void test_pad_keys() {
+    const auto& k = pad_keys();
+    std::string letters;
+    for (const PadKey& q : k)
+        if (q.kind == PadKey::Letter) letters += q.text;
+    std::sort(letters.begin(), letters.end());
+    CHECK(letters == "!&'-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    CHECK(k[10].text == "Q");
+    std::set<int> seen{0};
+    std::vector<int> todo{0};
+    while (!todo.empty()) {
+        const int at = todo.back();
+        todo.pop_back();
+        for (const auto& [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+            const int to = pad_key_next(at, dx, dy);
+            CHECK(to >= 0 && to < int(k.size()) && to != at);
+            if (dx) CHECK(pad_key_next(to, -dx, 0) == at);
+            if (seen.insert(to).second) todo.push_back(to);
+        }
+    }
+    CHECK(seen.size() == k.size());
+    CHECK(k[std::size_t(pad_key_next(10, 0, 1))].text == "A" && k[std::size_t(pad_key_next(0, 0, -1))].text == "&");
+}
+
+static void test_track_editor() {
+    using namespace track;
+    auto built = [](const TrackDesc& t, std::string* why = nullptr, Point* where = nullptr) {
+        BuiltTrack b;
+        return build(t, b, why, where);
+    };
+    for (const bool wide : {false, true}) CHECK(built(starter_track(wide)));
+
+    Editor e(starter_track(false));
+    const std::string first = write(e.track());
+    CHECK(!e.changed() && !e.can_undo());
+    auto bump_at = [&] { return e.place_of({Ref::Along, 0}); };
+    auto apart = [](Point a, Point b) { return std::hypot(a.x - b.x, a.y - b.y); };
+    const Point bump = bump_at();
+
+    // Every mark is found where it is drawn.
+    Field f = make_field(e.track(), e.road());
+    for (const Handle& h : e.handles(&f)) {
+        const Ref r = e.pick(&f, h.sx, h.sy, 7, false);
+        CHECK(r == h.ref);
+    }
+    CHECK(!e.pick(&f, 5, 200, 7, false));
+
+    // A press that moves nothing changes nothing.
+    CHECK(e.grab({Ref::Corner, 3}));
+    e.drop();
+    CHECK(!e.can_undo() && e.selected() == (Ref{Ref::Corner, 3}));
+    CHECK(e.grab({Ref::Middle, 2}));
+    CHECK(e.track().path.size() == 10);
+    e.drop();
+    CHECK(e.track().path.size() == 9 && !e.changed());
+
+    // A corner far round the lap moved: the jump stays put on the map. Put back, all is as it was.
+    e.grab({Ref::Corner, 7});
+    e.drag({3, -4});
+    CHECK(std::abs(e.track().path[7].x - 17) < .01 && std::abs(e.track().path[7].y - 21) < .01);
+    CHECK(apart(bump, bump_at()) < .6);
+    e.cancel();
+    CHECK(write(e.track()) == first);
+    e.grab({Ref::Corner, 7});
+    e.drag({3, -4});
+    e.drop();
+    CHECK(e.changed() && e.can_undo());
+    CHECK(e.undo() && write(e.track()) == first && e.redo() && e.changed());
+    CHECK(e.undo());
+
+    // The start line goes only where there is a straight for it, and nothing else moves.
+    e.grab({Ref::Start, 0});
+    e.drag({6, 0});
+    CHECK(std::abs(e.track().start.x - 26) < .6 && apart(bump, bump_at()) < .6);
+    e.drag({13, 20});  // up where the road turns: the nearest straight
+    CHECK(std::abs(e.road().tan[0].y) < .2);
+    e.drop();
+    CHECK(apart(e.place_of({Ref::Start, 0}), e.track().start) < .3);
+    CHECK(e.undo());
+
+    // The other way round: the jump is still there, and the track still builds.
+    CHECK(e.change(Setting::Direction, 1) && e.road().tan[0].x < 0);
+    CHECK(apart(bump, bump_at()) < .6 && built(e.track()));
+    CHECK(e.undo() && write(e.track()) == first);
+
+    // New pieces: on the road only where there is road.
+    CHECK(!e.add(Piece::Bump, {23, 11}) && !e.can_undo());
+    const int all = int(Piece::Count);
+    for (int p = 1; p < all; ++p) CHECK(e.add(Piece(p), {30, 29.5}));
+    CHECK(e.track().features.size() == 6 && e.track().objects.size() == 6 && e.track().signs.size() == 2);
+    for (int p = 1; p < all; ++p) CHECK(e.undo());
+    CHECK(write(e.track()) == first);
+    for (int p = 1; p < all; ++p) {  // each alone, small and large, can be raced
+        e.add(Piece(p), {24, 37});
+        std::string why;
+        CHECK(built(e.track(), &why));
+        for (const int dir : {1, -1}) {
+            for (int k = 0; k < 60; ++k)
+                for (const Setting& s : e.settings())
+                    if (!s.words) e.change(s.id, dir);
+            // As large as it goes, a high road at the far end of the map can leave the screen; that's said.
+            const bool ok = built(e.track(), &why) || (Piece(p) == Piece::Raised && dir > 0 && why.find("screen") != std::string::npos);
+            if (!ok) std::printf("  %s %d: %s\n", piece_name(Piece(p)), dir, why.c_str());
+            CHECK(ok);
+        }
+        const int steps = int(e.settings().size());
+        for (int k = 0; k < 400 && e.can_undo(); ++k) e.undo();
+        CHECK(steps >= 1 && write(e.track()) == first);
+    }
+    // A setting stepped again and again is one step to undo; so is a row of nudges.
+    e.select({Ref::Thing, 0});
+    for (int k = 0; k < 5; ++k) CHECK(e.change(Setting::Size, 1));
+    for (int k = 0; k < 5; ++k) CHECK(e.nudge({.25, 0}));
+    CHECK(e.undo() && e.undo() && !e.can_undo() && write(e.track()) == first);
+
+    // Words: only what the game can write, and not too many.
+    e.select({});
+    e.set_words(Setting::Name, "  Mud_& Glory: the long one ");
+    CHECK(e.track().name == "Mud& Glory t" || e.track().name.size() <= kNameLetters);
+    e.select({Ref::Board, 0});
+    e.set_words(Setting::Words, "turbo");
+    CHECK(e.track().signs[0].text == "TURBO");
+    TrackDesc back;
+    CHECK(parse(write(e.track()), back, nullptr) && write(back) == write(e.track()));
+
+    // Corners can go, down to three; the start line can't.
+    CHECK(!e.remove({Ref::Start, 0}));
+    while (e.track().path.size() > 3) CHECK(e.remove({Ref::Corner, 0}));
+    CHECK(!e.remove({Ref::Corner, 0}));
+
+    // What stops a track from being raced says where.
+    TrackDesc off = starter_track(false);
+    off.path[1].x = off.path[2].x = 44;
+    std::string why;
+    Point where{-1, -1};
+    CHECK(!built(off, &why, &where) && where.x > 40 && where.y < 25);
+    TrackDesc wet = starter_track(false);
+    wet.objects.push_back({Object::Pool, {18, 5.3}, 2, 0});
+    CHECK(!built(wet, &why, &where) && why.find("start") != std::string::npos);
+}
+
+// Walls on a custom track turn a truck along the line they are drawn in, whatever its angle,
+// and none lets it through: a truck is driven at both walls from places all round two tracks,
+// steering into them, and each turn a wall gives it is held against the wall's own line.
+static bool wall_check(const Romset& r) {
+    if (r.version != GameVersion::Rev4) return true;
+    constexpr double kTurn = 6.283185307 / 256;
+    auto wrap = [](double a) { return a - 256 * std::round(a / 256); };
+    int turns = 0, off = 0, through = 0, runs = 0;
+    bool ok = true;
+    for (track::TrackDesc t : {track::starter_track(false), track::samples()[0]}) {
+        t.features.clear(), t.objects.clear();  // level ground: only the walls turn it
+        auto b = std::make_shared<track::BuiltTrack>();
+        const track::Road road = track::make_road(t);
+        const track::Field f = track::make_field(t, road);
+        leland::OffroadMachine m(r);
+        ok = ok && track::build(t, *b, nullptr) && m.set_custom_track(b) && m.begin_trial(track::kSlot);
+        if (!ok) break;
+        m.reset();
+        bool parked = false;
+        for (int q = 0; q < 4000 && !parked; ++q) {
+            MachineInputs in;
+            in.coin[0] = q >= 600 && q < 606;
+            in.player[0].nitro = q >= 700 && q < 706;
+            m.run_frame(in);
+            parked = m.park_computer_trucks(false);
+        }
+        ok = ok && parked;
+        MachineInputs in;
+        in.player[0].pedal = 255;
+        for (int q = 0; q < 240; ++q) m.run_frame(in);
+        std::vector<std::uint8_t> start;
+        m.save_state(start);
+        const int truck = leland::ram::truck(0);
+        auto word = [&](int at, int v) {
+            m.poke_master(std::uint16_t(0xe000 + truck + at), std::uint8_t(v));
+            m.poke_master(std::uint16_t(0xe000 + truck + at + 1), std::uint8_t(v >> 8));
+        };
+        auto cells = [&](int at) { return (m.master_ram()[truck + at] | m.master_ram()[truck + at + 1] << 8) / 256.0; };
+        for (std::size_t k = 6; k < road.c.size(); k += 37)
+            for (const int side : {1, -1})
+                for (const double angle : {14.0, 32.0}) {  // 20 and 45 degrees
+                    m.load_state(start.data(), start.size());
+                    const int dir = int(std::lround(std::atan2(road.tan[k].y, road.tan[k].x) / kTurn + side * angle)) & 255;
+                    word(leland::ram::kX, int(road.c[k].x * 256));
+                    word(leland::ram::kY, int(road.c[k].y * 256));
+                    word(leland::ram::kHeight, 0);
+                    word(0x1a, dir << 8), word(0x38, dir << 8), word(0x3c, 0x2c00);  // facing, direction, speed
+                    in.player[0].dial_counts = float(-side * 2);
+                    ++runs;
+                    double before = dir;
+                    bool out = false;
+                    for (int q = 0; q < 70; ++q) {
+                        m.run_frame(in);
+                        const double x = cells(leland::ram::kX), y = cells(leland::ram::kY), now = m.master_ram()[truck + 0x39];
+                        if (m.master_ram()[truck + leland::ram::kWallContact] && std::abs(wrap(now - before)) > 5) {
+                            // The wall it met: square to it is toward the road's middle, from just ahead.
+                            const double ax = x + std::cos(before * kTurn) * .9, ay = y + std::sin(before * kTurn) * .9;
+                            double best = 1e9, square = 0;
+                            for (std::size_t i = 0; i < road.c.size(); ++i)
+                                if (const double d = std::hypot(road.c[i].x - ax, road.c[i].y - ay) - road.half[i]; d < best)
+                                    best = d, square = std::atan2(road.c[i].y - ay, road.c[i].x - ax) / kTurn;
+                            const double in_at = wrap(before - square);
+                            if (std::abs(in_at) <= 112) {  // else head on: it bounces back
+                                ++turns;
+                                off += std::abs(wrap(now - square - (in_at > 0 ? 56 : -56))) > 21;  // 30 degrees
+                            }
+                        }
+                        out = out || f.get(f.edge, std::clamp(x, 0.0, double(t.world)), std::clamp(y, 0.0, double(track::kCells))) > 1;
+                        before = now;
+                    }
+                    through += out;
+                }
+    }
+    ok = ok && turns > 40 && off * 20 < turns && !through;
+    std::printf("Custom wall check (%d runs at the walls, %d turns, %d more than 30 degrees off the wall's line, %d through a wall): %s\n", runs, turns, off, through,
+                ok ? "as expected" : "DIFFERENT");
+    return ok;
+}
+
+// A custom track raced by the game's own code, recompiled: Ironman alone drives four laps of
+// each sample; the picture behind the trucks is the track's; save states know their track; and
+// the ROM is the game's own again afterwards. A widescreen track's trucks go past the old
+// world's edge, are drawn past the old screen's, and race as they do on the interpreter.
+static bool custom_track_check(const Romset& r) {
+    leland::OffroadMachine m(r), plain(r);
+    if (r.version != GameVersion::Rev4) {
+        const bool refused = !m.set_custom_track(std::make_shared<track::BuiltTrack>());
+        std::printf("Custom track check (only revision 4 takes them): %s\n", refused ? "as expected" : "DIFFERENT");
+        return refused;
+    }
+    // Recompiled as the app has it: with the code a race meets (the physics' edges among it),
+    // found in a Time Trial on the game's own Wipeout.
+    recomp::Compiler cc;
+    std::unique_ptr<recomp::Runtime> rt[2];
+    std::string entries[2];
+    const bool loaded = cc.load();
+    for (int pass = 0; pass < 2 && loaded; ++pass) {
+        std::string err;
+        for (int n = 0; n < 2; ++n) {
+            rt[n] = std::make_unique<recomp::Runtime>(m.code_layout(n));
+            if (!rt[n]->build(cc, entries[n], &err)) rt[n].reset();
+            m.set_runtime(n, rt[n].get());
+        }
+        if (pass || !rt[0] || !m.begin_trial(track::kSlot)) break;
+        m.reset();
+        for (int f = 0; f < 6000; ++f) {
+            MachineInputs in;
+            in.coin[0] = f >= 600 && f < 606;
+            in.player[0].nitro = f >= 700 && f < 706;
+            m.run_frame(in);
+        }
+        m.end_trial();
+        m.reset();
+        for (int n = 0; n < 2; ++n) entries[n] = rt[n] ? rt[n]->entries_text() : std::string();
+    }
+    const std::vector<std::uint8_t> master = m.master_rom(), slave = m.slave_rom();
+    const int winner_time = m.map()->winner_time;
+    struct Run {
+        bool ok = false;
+        int time = 0, frames = 0, shown = 0, laps = 0, wide_px = 0;
+        double far_x = 0;
+    };
+    auto race = [&](leland::OffroadMachine& mm, const track::TrackDesc& d, std::string& why) {
+        Run u;
+        auto t = std::make_shared<track::BuiltTrack>();
+        u.ok = track::build(d, *t, &why) && mm.set_custom_track(t) && mm.begin_trial(track::kSlot);
+        mm.reset();
+        int parked_at = -1;
+        for (int f = 0; f < 4000 && u.ok && parked_at < 0; ++f) {
+            MachineInputs in;
+            in.coin[0] = f >= 600 && f < 606;
+            in.player[0].nitro = f >= 700 && f < 706;
+            mm.run_frame(in);
+            if (mm.park_computer_trucks(true)) parked_at = f;
+        }
+        u.ok = u.ok && parked_at > 0;
+        std::vector<std::uint8_t> mid;
+        for (int f = 0; f < 12000 && u.ok; ++f, ++u.frames) {
+            mm.run_frame(MachineInputs{});
+            const FrameBuffer& fb = mm.frame();
+            u.shown += fb.direct && fb.width == t->screen_w;
+            if (f == 600) mm.save_state(mid);
+            if (fb.direct && fb.width > FrameBuffer::kWidth)  // the port's own drawing past 320
+                for (int y = 0; y < FrameBuffer::kHeight; ++y)
+                    for (int x = FrameBuffer::kWidth; x < fb.width; ++x) {
+                        const std::size_t i = std::size_t(y * fb.width + x);
+                        u.wide_px += fb.xrgb[i] != t->picture[i];
+                    }
+            if (const char* dir = std::getenv("OFFROAD_CUSTOM_SHOTS"); dir && fb.direct && (f == 1 || f == 60 || f == 300 || f == 1500))
+                write_bmp(std::filesystem::path(dir) / (d.name + "-" + std::to_string(f) + ".bmp"), fb.xrgb.data(), fb.width, fb.height);
+            const std::uint8_t* mr = mm.master_ram();
+            const std::uint8_t* iron = mr + leland::ram::truck(3);
+            u.far_x = std::max(u.far_x, double(std::int16_t(iron[leland::ram::kX] | iron[leland::ram::kX + 1] << 8)) / 256);
+            u.laps = std::max(u.laps, int(iron[leland::ram::kLaps]));
+            if (mr[winner_time] | mr[winner_time + 1]) {
+                u.time = mr[winner_time] | (mr[winner_time + 1] << 8);
+                break;
+            }
+        }
+        u.ok = u.ok && u.time > 0 && u.shown > u.frames * 9 / 10;
+        // A state from this track loads only with it.
+        u.ok = u.ok && !mid.empty() && mm.load_state(mid.data(), mid.size());
+        mm.end_trial();
+        mm.set_custom_track(nullptr);
+        u.ok = u.ok && !mm.load_state(mid.data(), mid.size());
+        u.ok = u.ok && mm.master_rom() == master && mm.slave_rom() == slave;
+        mm.reset();
+        return u;
+    };
+    bool ok = rt[0] != nullptr;
+    for (const track::TrackDesc& d : track::samples()) {
+        std::string why;
+        Run u = race(m, d, why);
+        std::string wide;
+        if (d.world > track::kCells) {
+            const Run v = race(plain, d, why);
+            u.ok = u.ok && v.ok && v.time == u.time && u.far_x > track::kCells + 1 && u.wide_px > 1000;
+            char b[160];
+            std::snprintf(b, sizeof b, ", %.1f cells across at most, %d pixels drawn past 320, the interpreter %s", u.far_x,
+                          u.wide_px, v.time == u.time ? "the same" : "DIFFERENT");
+            wide = b;
+        }
+        std::printf("Custom track check (%s: Ironman alone, %s, the picture on %d of %d frames, %d laps%s): %s%s\n", d.name.c_str(),
+                    u.time ? leland::race_time_text(u.time).c_str() : "no finish", u.shown, u.frames, u.laps, wide.c_str(),
+                    u.ok ? "as expected" : "DIFFERENT", why.empty() ? "" : (" (" + why + ")").c_str());
+        ok = ok && u.ok;
+    }
+    return ok;
+}
+
 static bool time_trial_check(const Romset& r) {
     namespace ram = leland::ram;
     leland::OffroadMachine m(r);
@@ -5354,7 +5796,7 @@ int main(int argc, char** argv) {
         const bool ok = save_state_check(m, 900, 1200);
         std::printf("Save state check (coin, start, 20 s of racing): %s\n", ok ? "identical" : "DIFFERENT");
         const bool rc_ok = recomp_check(r, 7200);
-        const bool ev_ok = (int(game_events_check(r)) & int(time_trial_check(r)) & int(ghost_check(r))) != 0;
+        const bool ev_ok = (int(game_events_check(r)) & int(time_trial_check(r)) & int(ghost_check(r)) & int(custom_track_check(r)) & int(wall_check(r))) != 0;
         const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), r.version);
         const bool hd_ok = hd_pack_check(r) && sprite_list_check(r) && track_view_check(r);
         const bool net_ok = netplay_romset_check(r);
@@ -5382,6 +5824,11 @@ int main(int argc, char** argv) {
     test_bindings();
     test_symbols();
     test_hd_art();
+    test_custom_track();
+    test_pad_pointer();
+    test_pad_slide();
+    test_pad_keys();
+    test_track_editor();
     test_snes_cart();
     test_w65816_cycles();
     test_w65816_arithmetic();

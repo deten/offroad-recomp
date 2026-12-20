@@ -289,6 +289,7 @@ std::string pad_word(const PadLook& p) {
     if (w == "righttrigger") return numbered ? "R2" : nin ? "ZR" : gc ? "R" : "RT";
     if (w == "leftstick") return numbered ? "L3" : nin || gc ? "L" : "LS";
     if (w == "rightstick") return numbered ? "R3" : nin || gc ? "R" : "RS";
+    if (w == "right-stick") return "R";
     if (w == "paddle1") return f == "steam" ? "R4" : "P1";
     if (w == "paddle2") return f == "steam" ? "L4" : "P3";
     if (w == "paddle3") return f == "steam" ? "R5" : "P2";
@@ -305,7 +306,7 @@ bool face(const std::string& w) { return w == "a" || w == "b" || w == "x" || w =
 // Buttons drawn as a circle or another square picture; everything else is as wide as its word.
 float pad_aspect(const PadLook& p) {
     const std::string& w = p.what;
-    if (face(w) || w == "guide" || w == "leftstick" || w == "rightstick" || w == "stick" || w.rfind("dpad", 0) == 0) return 1;
+    if (face(w) || w == "guide" || w == "leftstick" || w == "rightstick" || w == "stick" || w == "right-stick" || w.rfind("dpad", 0) == 0) return 1;
     if (w == "steer") return 1.7f;
     if (w == "touchpad") return 1.6f;
     if (w == "leftshoulder" || w == "rightshoulder") return 1.5f;
@@ -372,7 +373,7 @@ void draw_pad(Canvas& c, const PadLook& p) {
         }
         return;
     }
-    if (w == "stick" || w == "steer" || w == "leftstick" || w == "rightstick") {
+    if (w == "stick" || w == "right-stick" || w == "steer" || w == "leftstick" || w == "rightstick") {
         if (w == "steer") {
             for (const auto& [x, dir] : {std::pair<float, int>{16.0f, 3}, {wide - 16, 1}}) {
                 c.fill([t = triangle(x, 50, 17, dir)](float px, float py) { return t(px, py) - 4; }, kDark);
@@ -383,8 +384,8 @@ void draw_pad(Canvas& c, const PadLook& p) {
             return;
         }
         c.body(circle(50, 50, 48), kPad);
-        if (s.empty() || w == "stick") c.fill(circle(50, 50, 25), kRing);
-        else c.fill(word(s, 50, 50, s.size() > 1 ? 32.0f : 40.0f, 8), kWhite);
+        if (s.empty() || w == "stick" || w == "right-stick") c.fill(circle(50, 50, w == "stick" ? 25.0f : 34.0f), kRing);
+        if (!s.empty() && w != "stick") c.fill(word(s, 50, 50, s.size() > 1 ? 32.0f : 40.0f, 8), kWhite);
         return;
     }
     if (w == "leftshoulder" || w == "rightshoulder") {
@@ -493,7 +494,7 @@ std::string pad_symbol(const std::string& binding, SDL_GamepadType type) {
 }
 
 std::string pad_move_symbol(PadMove m, SDL_GamepadType type) {
-    static const char* what[] = {"dpad", "dpad-up-down", "dpad-left-right", "stick", "steer"};
+    static const char* what[] = {"dpad", "dpad-up-down", "dpad-left-right", "stick", "right-stick", "steer"};
     return symbol(std::string(family(type)) + "/" + what[int(m)]);
 }
 

@@ -463,6 +463,7 @@ How it works:
 | 10 | Online play for three (§17) | The arcade version's third player online, joining and leaving at any time |
 | 11 | **NES version** as another base (§18): 6502, picture and sound cores, a recompiler front end, its own RAM map | Save states, rewind, run-ahead and online play from the start; RAM-driven features after its map |
 | 12 | **Every version** (§19): the European and Japanese cartridges, and starting from any one | 50 Hz SNES and NES, features found by the fingerprints of the game's code |
+| 13 | **Track builder** (§20): draw a track and race it on the arcade version's own code, also in widescreen | An editor for mouse and controller, test drives, your tracks in Time Trial with best times and ghosts; then HD pictures, full races and online play on them |
 
 ---
 
@@ -773,9 +774,9 @@ Which console a cartridge is for: the known dump, else the SNES header's region 
 ### 19.4 Tests without the cartridges
 Before the dumps were at hand, the USA games stood in, and these tests remain. They stand in for the others: marked as European, run at 50 Hz, and on the SNES with the list of races moved elsewhere and the old one spoiled. Time trials, ghosts, online play and the recompiled code must all work as at 60 Hz, and a ROM with a variable moved must be noticed.
 
-## 20. Phase 13: a track builder (research)
+## 20. Phase 13: a track builder
 
-Findings from the arcade game, revision 4. Nothing in the port uses them yet.
+Findings from the arcade game, revision 4, and how the port uses them. [track-builder.md](track-builder.md) is the player's guide and has the track file's format.
 
 ### 20.1 What a track is
 All of a track is data: the race code looks it up by layout number (E045) and holds nothing about a track except the screen offset of layouts 0 and 3 and some special handling of layout 0. A track put in the place of layouts 1, 2 or 4 to 7, in the port's copy of the ROM, needs no change to the code. The tables are in [ram-map.md](ram-map.md), "What a track is made of".
@@ -810,8 +811,8 @@ A road drawn as a loop of points was turned into every part above by a script an
 | Figure of eight, crossing on the level | finishes; trucks sometimes take the wrong arm and come back |
 
 ### 20.3 Rules a builder must keep
-- **No notch or spur in a wall narrower than two cells.** The wall code pushes a truck out and looks again until it is clear, so a truck in such a notch is pushed from side to side for ever and the game hangs. Smoothing the walls by a 3 by 3 block removes them.
-- **No steep cell without a direction.** A wall whose normal is nearly upright but below the wall limit hangs it too.
+- **With the game's own wall code, no notch or spur in a wall narrower than two cells.** It pushes a truck out and looks again until it is clear, so a truck in such a notch is pushed from side to side for ever and the game hangs. The port's wall code (20.5) does away with this rule: walls can be any shape.
+- **No steep cell without a direction.** A wall whose normal is nearly upright but below the wall limit hangs it too. The port keeps the road's normals at the limit, 26 (hex), or above.
 - **One height to a place**, so no bridges or tunnels.
 - **One screen** in the game's own picture: there is no scrolling. The world itself can be larger (20.4).
 - **The start on a level straight along X.** The four trucks need about five cells of it.
@@ -830,14 +831,32 @@ The original world is 44 by 44 cells, the size of the 4:3 screen. Nothing in the
 
 64 by 64 is the limit: the computer trucks' line keeps its places in six bits, and the distance round a lap is one byte, so at most 255 cells. The ground took up to 20 KB of the 30 KB there is.
 
-What the port has to do for it:
-- **Draw the whole picture**: ground, trucks, dust and lap board, from the game's positions, as it does for the HD tracks. The game's own picture stays 320 by 240.
+The port has 44 by 44 and 62 by 44. What a larger world needs from it:
+- **Draw the whole picture.** The game's own stays 320 by 240. On a wide track the port draws the ground, and past the 320th pixel the trucks, dust and shadows too, from the game's list of sprites.
 - **Follow the truck** on a 64 by 64 track, or show it all smaller. 62 by 44 needs neither.
 - **Keep money and nitro in the old area**: their places are screen bytes.
 
-### 20.5 Stages
-1. **Proof in the port.** A track file is loaded into a spare layout, with a picture drawn by the port in the arcade's colours, for Time Trial and a race. Still to be checked there: recompiled code, save states, rewind, and that the original tracks come back untouched.
-2. **The editor**, from the main menu: draw the road, set its width, place jumps, bumps, dips and water, and drive it at once. The lap zones, the computer trucks' line and the walls are made by the port, and the rules above are kept for the user.
-3. **Sharing**: a small track file, with best times and ghosts for each track. Online play needs the same track on every computer.
+### 20.5 In the port
+A track is a description (`src/track/custom_track.h`): corners, widths, and pieces along the road or at a place. `build()` makes it into a picture and a list of bytes to change in the port's copy of the ROM, and `set_custom_track()` puts them in. The track stands in for layout 7, with its ground in bank 7, and the game's own bytes are put back afterwards.
 
-Open questions: an HD picture for a new track, and whether the SNES and NES versions could take one; their formats have not been looked at.
+- **One drawing for both.** The road's heights, its edges and its water are worked out once, eight points to a cell each way (`src/track/track_field.cpp`). The picture and the ground both come from them, so a truck meets a wall where it is seen.
+- **Walls.** Each is a quarter of a cell, its normal pointing to the nearest of the road, in one of 128 directions. The game's code would round that to one of 8 and move the truck by whole cells ([ram-map.md](ram-map.md), "What a track is made of"), which threw trucks off at wild angles on a curve. So on these tracks only, BC44 and BCAD jump to a short Z80 routine in unused ROM at D200. It moves the truck out along the normal, an eighth of a cell at a time, plays the sound once a truck and update, finds the wall's angle in a table and goes on at BDAB, the game's own. As every step out is one nearer the road, a truck can't be pushed to and fro for ever.
+- **Recompiled code.** The bytes of code that change are listed in the built track (`code_bytes`). Recompiled code that holds any of them is left to the interpreter while the track is in; the rest runs as before.
+- **Wide worlds** change the edges at B565 and B56B and the table of rows at A400.
+- **Save states** know their track by a hash of the bytes it puts in the ROM.
+
+Walls before and after the routine, with scripted trucks driven into them on six tracks:
+
+| | Game's own wall code, thin walls smoothed away | The port's |
+|---|---|---|
+| Bounces more than 30 degrees off the wall's line | 19 to 51% by track | 0 to 2% |
+| Runs that ended through a wall | 165, all on one track | 0 |
+
+Then 600 random tracks, many of them folded back on themselves: 115 were refused, with the reason, for a lap too long or a road off the screen. Four computer trucks raced the other 485. None hung; 470 finished, and in 15 the trucks jammed in tight hairpins.
+
+### 20.6 Stages
+1. **In the port** (done): a track file raced in Time Trial, recompiled, with the picture drawn by the port, 4:3 or widescreen. The original tracks come back untouched.
+2. **The editor** (done): `src/track/track_edit.cpp` holds what can be done to a track, with undo, and `src/app/track_builder.cpp` the page, the mouse and the controller.
+3. **Next**: HD pictures, full races against the computer trucks, and online play, which needs the same track on every computer. A world of 64 by 64, larger than the screen, would need a picture that follows the truck.
+
+Open question: whether the SNES and NES versions could take a track; their formats have not been looked at.

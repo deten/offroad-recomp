@@ -16,6 +16,7 @@ namespace offroad::recomp { class Runtime; }
 #include "machine/leland/offroad_ram.h"
 #include "machine/leland/sound_board.h"
 #include "machine/machine.h"
+#include "track/custom_track.h"
 
 namespace offroad::leland {
 
@@ -62,7 +63,7 @@ public:
     recomp::CpuLayout code_layout(int cpu) const;
     // Run a CPU on recompiled code (nullptr: interpreter only). Not owned. The result is
     // the same either way; only the speed differs.
-    void set_runtime(int cpu, recomp::Runtime* r) { runtime_[cpu & 1] = r; }
+    void set_runtime(int cpu, recomp::Runtime* r);
     // Called before every instruction or interrupt the interpreter runs, when set
     // (only with no runtime attached).
     void (*step_hook)(void* ctx, int cpu, const z80::Cpu& c) = nullptr;
@@ -97,6 +98,13 @@ public:
     bool begin_trial(int track);
     void end_trial();
     bool in_trial() const { return trial_; }
+    // A track of the player's own (track/custom_track.h) in layout 7's place, revision 4
+    // only; nullptr puts the game's own back. It is data the race loader reads, so recompiled
+    // code is unaffected. Save states made with one load only while the same one is in.
+    bool set_custom_track(std::shared_ptr<const track::BuiltTrack> t);
+    const track::BuiltTrack* custom_track() const { return custom_.get(); }
+    // A race on the custom track is on screen.
+    bool custom_race_shown() const;
     // As a race loads, stops the three computer trucks before they are placed on the grid
     // (their routine pointed at a RET), so they are never drawn, and parks them far off the
     // track, where nothing touches them. True once all three are parked; call it each frame
@@ -169,7 +177,10 @@ private:
     // state load, so they are part of save states from version 2).
     std::array<std::uint16_t, 240> line_xscroll_{}, line_yscroll_{};
     std::array<std::uint8_t, 240> line_bank_{};
-    std::uint32_t io_version_ = 2;  // the save state version serialize() reads or writes
+    std::uint32_t io_version_ = 2;
+    std::shared_ptr<const track::BuiltTrack> custom_;
+    std::vector<track::RomPatch> custom_undo_;  // the bytes it covers
+    void compose_custom_picture();  // the save state version serialize() reads or writes
     void build_spans();
 
     // The sprite list, for HD scenes. The master hands the slave a list of sprites in video
@@ -227,7 +238,8 @@ private:
     // Which game a save state belongs to: the ROM size, with the version in the top bits
     // (0 for rev 4, so its states from before other versions existed still load).
     std::uint32_t rom_id() const {
-        return std::uint32_t(master_rom_.size() + slave_rom_.size()) | (std::uint32_t(version_) << 28);
+        return (std::uint32_t(master_rom_.size() + slave_rom_.size()) | (std::uint32_t(version_) << 28)) ^
+               (custom_ ? custom_->id : 0u);
     }
 
     // board state

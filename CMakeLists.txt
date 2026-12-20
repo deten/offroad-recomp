@@ -75,6 +75,10 @@ add_library(offroad_core STATIC
     src/machine/leland/eeprom_93c46.cpp
     src/machine/leland/offroad_machine.cpp
     src/machine/leland/offroad_ram.cpp
+    src/track/custom_track.cpp
+    src/track/track_edit.cpp
+    src/track/track_field.cpp
+    src/track/track_picture.cpp
     src/present/image_ops.cpp
     src/machine/leland/pit8254.cpp
     src/machine/leland/leland_sound.cpp
@@ -161,6 +165,7 @@ add_executable(offroad-recomp
     src/main.cpp
     src/app/app.cpp
     src/app/achievements.cpp
+    src/app/track_builder.cpp
     src/input/input.cpp
     src/present/presenter.cpp
     src/present/shader_chain.cpp

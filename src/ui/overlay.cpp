@@ -1,3 +1,4 @@
+#include "input/pad_keys.h"
 #include "ui/overlay.h"
 
 #include <algorithm>
@@ -419,11 +420,189 @@ SDL_FRect Overlay::board_back(int look) {
     return area(728, 58 + d, 486, 366);
 }
 
-std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
-    begin_canvas();
+// The kerb: red and white stripes across the window, with a line of words on it.
+void Overlay::kerb(float ex, const std::string& line, SDL_Color c) {
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
+    const float l = -cv_.x / cv_.s, r = (float(ow) - cv_.x) / cv_.s;
+    box(l, 611 + ex, r - l, 36, kBlack);
+    for (float x = l - std::fmod(l, 68.0f) - 68; x < r; x += 68) {
+        box(x, 614 + ex, 34, 30, kKerb);
+        box(x + 34, 614 + ex, 34, 30, kChalk);
+    }
+    if (line.empty()) return;
+    const std::string help = upper_text(line);
+    const float hh = std::clamp(1100.0f / text_cells(help), 9.0f, 15.0f);
+    const float hw = text_cells(help) * hh + 36;
+    const float hx = 640 - hw / 2;
+    quad({{hx + 8, 618 + ex}, {hx + hw + 8, 618 + ex}, {hx + hw, 640 + ex}, {hx, 640 + ex}}, kBlack);
+    big(hx + 18, 629 + ex - hh / 2, hh, help, c, 0.22f, true);
+}
+
+// The keys along the bottom, as large as lets them all fit.
+void Overlay::legend_strip(float ex, const std::vector<std::pair<std::string, std::string>>& legend, const std::string& corner) {
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
     const float l = -cv_.x / cv_.s, r = (float(ow) - cv_.x) / cv_.s, b = (float(oh) - cv_.y) / cv_.s;
+    const float ly = 674 + ex;
+    box(l, ly, r - l, b - ly, kBlack);
+    box(l, ly, r - l, 2, {44, 53, 119, 255});
+    float need = 0;
+    // A key's picture, or a word for something done with the mouse, no larger than the rest.
+    auto key_width = [](const std::string& key) {
+        float w = 0;
+        for (const TextPiece& p : text_pieces(key)) w += p.symbol ? text_cells(symbol(p.text)) * 19 : float(p.text.size()) * 13;
+        return w;
+    };
+    for (const auto& [key, what] : legend) need += key_width(key) + 8 + float(what.size()) * 13 + 28;
+    const float k = std::min(1.0f, (corner.empty() ? 1200.0f : 1180.0f - float(corner.size()) * 10) / std::max(1.0f, need));
+    float kx = 40;
+    for (const auto& [key, what] : legend) {
+        const float kh = 19 * k, th = 13 * k;
+        constexpr float mid = 23.5f;  // the symbol beside letters this tall, centred in the strip
+        for (const TextPiece& p : text_pieces(key)) {
+            if (p.symbol) big(kx, ly + mid - kh / 2, kh, symbol(p.text), kChalk, 0, true);
+            else big(kx, ly + mid - th / 2, th, p.text, kGold, 0, true);
+            kx += p.symbol ? text_cells(symbol(p.text)) * kh : float(p.text.size()) * th;
+        }
+        big(kx + 8 * k, ly + mid - th / 2, th, what, kText, 0, false);
+        kx += 8 * k + float(what.size()) * th + 28 * k;
+    }
+    if (!corner.empty()) big(1240 - float(corner.size()) * 10, ly + 18.5f, 10, corner, kDim, 0, false);
+}
+
+// --- the track builder's frame ----------------------------------------------------------------
+
+SDL_FRect Overlay::editor_back(float aspect) {
+    begin_canvas();
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
+    const float l = -cv_.x / cv_.s, r = (float(ow) - cv_.x) / cv_.s, t = -cv_.y / cv_.s, b = (float(oh) - cv_.y) / cv_.s;
+    quad({{l, t}, {r, t}, {r, 360}, {l, 360}}, {19, 24, 63, 255}, {10, 13, 38, 255});
+    quad({{l, 360}, {r, 360}, {r, b}, {l, b}}, {10, 13, 38, 255}, {42, 22, 12, 255});
+    constexpr float kX = 16, kY = 50, kW = 940;
+    const float room = 548 + cv_.ex;
+    const float w = std::min(kW, room * aspect), h = w / aspect;
+    const float x = kX + (kW - w) / 2, y = kY + (room - h) / 2;
+    box(x - 2, y - 2, w + 10, h + 10, kBlack);
+    box(x - 4, y - 4, w + 8, h + 8, {34, 34, 40, 255});
+    return area(x, y, w, h);
+}
+
+std::vector<EditorHit> Overlay::editor(const EditorView& v) {
+    begin_canvas();
+    const float ex = cv_.ex;
+    std::vector<EditorHit> hits;
+    const SDL_FPoint mouse{(v.pointer.x - cv_.x) / cv_.s, (v.pointer.y - cv_.y) / cv_.s};
+    auto over = [&](float x, float y, float w, float h) { return mouse.x >= x && mouse.y >= y && mouse.x < x + w && mouse.y < y + h; };
+    auto hit = [&](EditorHit::Kind k, int i, float x, float y, float w, float h) { hits.push_back({k, i, area(x, y, w, h)}); };
+
+    // The name over the picture, and whether the track can be raced.
+    const std::string name = upper_text(v.name);
+    big(16 + 3, 14 + 3, 24, name, kKerb);
+    big(16, 14, 24, name, kChalk);
+    const std::string state = (v.ready ? "READY TO RACE  " : "CAN'T RACE YET  ") + upper_text(v.state);
+    sticker(940 - float(state.size()) * 13, 14, state, v.ready ? SDL_Color{60, 160, 70, 255} : kKerb, kChalk);
+    if (v.changed) sticker(40 + float(name.size()) * 24, 14, "NOT SAVED", kGold, kBlack);
+
+    constexpr float kX = 974, kW = 290;
+    auto button = [&](EditorHit::Kind k, const std::string& text, float x, float y, float w, float h, bool enabled, bool strong) {
+        const bool lit = enabled && over(x, y, w, h);
+        if (lit || strong) slant(x + 3, y + 3, w, h, 10, kKerb);
+        slant(x, y, w, h, 10, !enabled ? SDL_Color{244, 241, 234, 60} : lit || strong ? kGold : SDL_Color{244, 241, 234, 215});
+        const float th = std::min(strong ? 17.0f : 13.0f, (w - 24) / text_cells(text));
+        big(x + (w - 8 - text_cells(text) * th) / 2, y + (h - th) / 2, th, text, enabled ? kBlack : SDL_Color{20, 20, 30, 160});
+        if (enabled) hit(k, 0, x, y, w, h);
+    };
+
+    // What can be put on the track.
+    big(kX, 16, 12, "PIECES", kDim, 0, true);
+    for (std::size_t i = 0; i < v.pieces.size(); ++i) {
+        const float x = kX + float(i % 2) * 147, y = 36 + float(i / 2) * 34, w = 141, h = 29;
+        const bool on = int(i) == v.piece, lit = over(x, y, w, h);
+        if (on) box(x + 3, y + 3, w, h, kKerb);
+        box(x, y, w, h, on ? kGold : lit ? SDL_Color{92, 100, 168, 255} : SDL_Color{44, 53, 119, 255});
+        big(x + 10, y + 8.5f, 12, upper_text(v.pieces[i]), on ? kBlack : kText, 0, on);
+        hit(EditorHit::Piece, int(i), x, y, w, h);
+    }
+
+    // The settings of what is selected, or of the track.
+    float y = 252;
+    big(kX, y, 15, upper_text(v.heading), kGold, 0.15f, true);
+    y += 24;
+    for (std::size_t i = 0; i < v.rows.size(); ++i, y += 37) {
+        const EditorView::Row& q = v.rows[i];
+        const bool on = int(i) == v.row || q.typing;
+        box(kX, y, kW, 32, q.typing ? kChalk : on ? SDL_Color{70, 79, 150, 255} : SDL_Color{28, 34, 84, 255});
+        if (on) box(kX, y, 4, 32, kGold);
+        const SDL_Color ink = q.typing ? kBlack : kText;
+        big(kX + 10, y + 10.5f, 11, q.label, q.typing ? SDL_Color{90, 90, 100, 255} : kDim, 0, false);
+        if (q.words) {
+            const std::string value = q.value + (q.typing && (SDL_GetTicks() / 400) % 2 == 0 ? "_" : q.typing ? " " : "");
+            big(kX + kW - 10 - float(value.size()) * 14, y + 9, 14, value, ink, 0, true);
+            hit(EditorHit::Row, int(i), kX, y, kW, 32);
+            continue;
+        }
+        const float bx = kX + kW - 34, ax = bx - 130;  // the two ends
+        for (const float at : {ax, bx}) {
+            const bool lit = over(at, y + 2, 32, 28);
+            box(at, y + 2, 32, 28, lit ? kGold : SDL_Color{44, 53, 119, 255});
+            big(at + 9, y + 9, 14, at == ax ? "<" : ">", lit ? kBlack : kText, 0, true);
+        }
+        big((ax + 32 + bx - float(q.value.size()) * 13) / 2, y + 9.5f, 13, q.value, ink, 0, true);
+        hit(EditorHit::Less, int(i), ax, y + 2, 32, 28);
+        hit(EditorHit::More, int(i), bx, y + 2, 32, 28);
+        hit(EditorHit::Row, int(i), kX, y, kW, 32);
+    }
+
+    y = 468 + ex;
+    button(EditorHit::Undo, "UNDO", kX, y, 141, 34, v.can_undo, false);
+    button(EditorHit::Redo, "REDO", kX + 147, y, 141, 34, v.can_redo, false);
+    button(EditorHit::Save, "SAVE", kX, y + 41, 141, 34, true, false);
+    button(EditorHit::Menu, "MENU", kX + 147, y + 41, 141, 34, true, false);
+    button(EditorHit::Drive, "TEST DRIVE", kX, y + 84, 288, 44, v.ready, v.ready);
+
+    if (v.key >= 0) {  // the keyboard, over the lower half of the picture
+        constexpr float kKey = 54, kPitch = 60, kLeft = 186;
+        const auto& keys = pad_keys();
+        const float top = 268 + ex, wide = kPitch * 10 - (kPitch - kKey);
+        box(kLeft - 14, top - 8, wide + 34, 322, kKerb);
+        box(kLeft - 20, top - 14, wide + 40, 322, {10, 13, 38, 245});
+        big(kLeft, top + 6, 12, upper_text(v.typing_what), kDim, 0, true);
+        const std::string count = std::to_string(v.typing.size()) + "/" + std::to_string(v.typing_most);
+        big(kLeft + wide - float(count.size()) * 12, top + 6, 12, count, kDim, 0, true);
+        const std::string words = v.typing + ((SDL_GetTicks() / 400) % 2 == 0 ? "_" : " ");
+        big(kLeft + (wide - float(words.size()) * 20) / 2, top + 2, 20, words, kGold, 0, true);
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            const PadKey& q = keys[i];
+            const float x = kLeft + q.x * kPitch, ky = top + 36 + float(q.row) * 52, w = q.w * kPitch - (kPitch - kKey), h = 46;
+            const bool on = int(i) == v.key || over(x, ky, w, h);
+            if (on) box(x + 3, ky + 3, w, h, kKerb);
+            box(x, ky, w, h, on ? kGold : q.kind == PadKey::Letter ? SDL_Color{44, 53, 119, 255} : SDL_Color{70, 79, 150, 255});
+            const float th = q.kind == PadKey::Letter ? 20.0f : 14.0f;
+            big(x + (w - float(q.text.size()) * th) / 2, ky + (h - th) / 2, th, q.text, on ? kBlack : kText, 0, true);
+            hit(EditorHit::Key, int(i), x, ky, w, h);
+        }
+    }
+
+    kerb(ex, v.line, v.line_bad ? SDL_Color{255, 150, 140, 255} : kGold);
+    legend_strip(ex, v.legend, v.corner);
+    return hits;
+}
+
+void Overlay::tag(float x, float y, const std::string& s, SDL_Color c, const SDL_FRect& in) {
+    if (s.empty()) return;
+    begin_canvas();
+    const float h = 12 * cv_.s, w = text_cells(s) * h + 14 * cv_.s, ph = h + 10 * cv_.s;
+    x = std::clamp(x - w / 2, in.x, std::max(in.x, in.x + in.w - w));
+    y = std::clamp(y - ph, in.y, std::max(in.y, in.y + in.h - ph));
+    panel(x, y, w, ph, 215);
+    big((x + 7 * cv_.s - cv_.x) / cv_.s, (y + 5 * cv_.s - cv_.y) / cv_.s, 12, s, c, 0, true);
+}
+
+std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
+    begin_canvas();
+    const float l = -cv_.x / cv_.s;
     const float d = cv_.dy, ex = cv_.ex;
     sticker(1104, 34 + d, "NOW SHOWING", kGold, kBlack);
 
@@ -544,35 +723,8 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
         for (const auto& g : v.glance) meter_row(g.name, g.level, g.value);
     }
 
-    // The kerb: red and white stripes across the window, with the line of help on it.
-    box(l, 611 + ex, r - l, 36, kBlack);
-    for (float x = l - std::fmod(l, 68.0f) - 68; x < r; x += 68) {
-        box(x, 614 + ex, 34, 30, kKerb);
-        box(x + 34, 614 + ex, 34, 30, kChalk);
-    }
-    std::string help = sel && !sel->help.empty() ? sel->help : v.help;
-    if (!help.empty()) {
-        help = upper_text(help);
-        const float hh = std::clamp(1100.0f / text_cells(help), 9.0f, 15.0f);
-        const float hw = text_cells(help) * hh + 36;
-        const float hx = 640 - hw / 2;
-        quad({{hx + 8, 618 + ex}, {hx + hw + 8, 618 + ex}, {hx + hw, 640 + ex}, {hx, 640 + ex}}, kBlack);
-        big(hx + 18, 629 + ex - hh / 2, hh, help, kGold, 0.22f, true);
-    }
-
-    // The keys along the bottom.
-    const float ly = 674 + ex;
-    box(l, ly, r - l, b - ly, kBlack);
-    box(l, ly, r - l, 2, {44, 53, 119, 255});
-    float kx = 40;
-    for (const auto& [key, what] : v.legend) {
-        constexpr float kh = 19, mid = 23.5f;  // the symbol beside letters this tall, centred in the strip
-        const float kw = text_cells(key) * kh;
-        big(kx, ly + mid - kh / 2, kh, key, kChalk, 0, true);
-        big(kx + kw + 8, ly + mid - 6.5f, 13, what, kText, 0, false);
-        kx += kw + 8 + float(what.size()) * 13 + 28;
-    }
-    if (!v.corner.empty()) big(1240 - float(v.corner.size()) * 10, ly + 18.5f, 10, v.corner, kDim, 0, false);
+    kerb(ex, sel && !sel->help.empty() ? sel->help : v.help, kGold);
+    legend_strip(ex, v.legend, v.corner);
     return rects;
 }
 

@@ -32,6 +32,8 @@ When RecompLauncher is added to Steam as a non-Steam game, Steam Input is on for
 
 On a Steam Deck or Steam Controller the hints at the bottom of the screen name the buttons as they're printed: View, Menu, L1, R2 and so on.
 
+In the [track builder](track-builder.md) the right trackpad points, as a laptop's does, and pressing it down is A. With Steam Input on, set the right trackpad to act as a mouse instead.
+
 That works with Steam's default gamepad layout and needs no setup.
 
 **Gyro or trackpad steering.** Steam Input doesn't pass the gyro and trackpads through to games. Pick one of these:

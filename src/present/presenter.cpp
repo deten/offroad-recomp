@@ -8,7 +8,7 @@
 namespace offroad {
 
 namespace {
-constexpr int kMaxW = FrameBuffer::kWidth;
+constexpr int kMaxW = 432;  // the widest picture: a widescreen custom track, 427
 constexpr int kMaxH = FrameBuffer::kHeight;
 
 std::uint64_t settings_key(const PresentSettings& s) {
@@ -63,8 +63,8 @@ void Presenter::submit(const FrameBuffer& fb) {
     if (s.direct) {
         s.xrgb.assign(fb.xrgb.begin(), fb.xrgb.begin() + std::ptrdiff_t(s.w) * s.h);
     } else {
-        s.w = kMaxW;
-        s.h = kMaxH;
+        s.w = FrameBuffer::kWidth;
+        s.h = FrameBuffer::kHeight;
         std::copy(fb.pens.begin(), fb.pens.end(), s.pens.begin());
         s.palette = fb.palette;
     }

@@ -1,5 +1,7 @@
 #include "recomp/runtime.h"
 
+#include <algorithm>
+
 #include "recomp/translate.h"
 
 namespace offroad::recomp {
@@ -40,7 +42,27 @@ bool Runtime::build(Compiler& cc, const std::string& entries, std::string* error
                 Slot{std::uint32_t(i + 1), std::uint32_t(k)};
     fns_ = std::move(fns);
     module_ = std::move(mod);
+    apply_changed();
     return true;
+}
+
+void Runtime::set_changed_bytes(const std::vector<std::uint32_t>& offsets) {
+    changed_ = offsets;
+    apply_changed();
+}
+
+void Runtime::apply_changed() {
+    const auto& units = map_.units();
+    unit_off_.assign(units.size(), 0);
+    if (changed_.empty()) return;
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        if (units[i].place->region != 0) continue;
+        for (const Insn& in : units[i].insns) {
+            const std::uint32_t at = units[i].offset_of(in.pc);
+            for (const std::uint32_t c : changed_)
+                if (c >= at && c < at + in.len) unit_off_[i] = 1;
+        }
+    }
 }
 
 Runtime::UnitFn Runtime::lookup(const z80::Cpu& c, CodeKey* key, std::uint32_t* entry) const {
@@ -48,7 +70,7 @@ Runtime::UnitFn Runtime::lookup(const z80::Cpu& c, CodeKey* key, std::uint32_t* 
     if (unit_at_.empty()) return nullptr;
     const Slot s = unit_at_[std::size_t(key->region)][key->offset];
     *entry = s.insn;
-    return s.unit ? fns_[s.unit - 1] : nullptr;
+    return s.unit && !unit_off_[s.unit - 1] ? fns_[s.unit - 1] : nullptr;
 }
 
 void Runtime::run(z80::Cpu& c, std::uint64_t target, bool io) {
@@ -86,7 +108,9 @@ void Runtime::run(z80::Cpu& c, std::uint64_t target, bool io) {
                 if (c.cycles >= target) return;
             } else if (map_.layout().key_at(c.bus->rd, c.pc, &key)) {
                 ++stats_.misses;
-                if (last_hit_ && !map_.contains(key)) recorded_.insert(key);
+                // A custom track's own code isn't the game's: not worth compiling next time.
+                const bool changed = !changed_.empty() && key.region == 0 && std::find(changed_.begin(), changed_.end(), std::uint32_t(key.offset)) != changed_.end();
+                if (last_hit_ && !changed && !map_.contains(key)) recorded_.insert(key);
                 last_hit_ = false;
             }
         }

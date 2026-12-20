@@ -178,6 +178,7 @@ std::string cartridge_report(const std::filesystem::path& p) {
 } // namespace
 
 App::~App() {
+    builder_.reset();
     drop_ghost();
     if (net_) {
         net_->leave();
@@ -317,6 +318,7 @@ int App::run(int argc, char** argv) {
 
     last_ns_ = stats_start_ns_ = SDL_GetTicksNS();
     while (running_) tick();
+    if (builder_ && builder_->editor().changed()) save_track(true);  // closed in the middle of it: nothing is lost
 
     hd_art_.stop();
     save();
@@ -726,6 +728,7 @@ std::string App::snes_folder() const { return snes_ && !snes_->folder().empty() 
 std::string App::nes_folder() const { return nes_ && !nes_->folder().empty() ? nes_->folder() : "nes-usa"; }
 
 bool App::ranked() const {
+    if (offroad_ && offroad_->custom_track()) return false;  // the leaderboards are for the game's own tracks
     return snes_playing() ? snes_->ranked() : nes_playing() ? nes_->ranked() : romset_.version == GameVersion::Rev4;
 }
 
@@ -1041,7 +1044,11 @@ void App::handle(Action a) {
             else if (page_ != Page::Closed) close_menu();
             else if (show_pads_) show_pads_ = false;
             else if (launch_visible()) title_hover_ = int(launch_ids().size()) - 1;  // the main menu has no pause: on to Exit
-            else if (machine_) open_menu(Page::Pause);
+            else if (building()) {  // closed and opened again within a frame
+                builder_->rest();
+                build_delete_sure_ = false;
+                open_menu(Page::BuildMenu);
+            } else if (machine_) open_menu(Page::Pause);
             else running_ = false;  // nothing to pause on the romset screen
             break;
         case Action::Back:
@@ -1097,7 +1104,39 @@ void App::close_menu() {
 
 std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
     std::vector<std::pair<Item, MenuLine>> v;
-    if (page_ == Page::Pause && trial_ != TrialStage::Off) {
+    if (page_ == Page::Pause && drive_) {
+        v.push_back({Item::Resume, {"Resume"}});
+        v.push_back({Item::TrialAgain, {"Start Again"}});
+        v.push_back({Item::DriveEnd, {"Back to the Track Builder"}});
+        v.push_back({Item::Options, {"Options"}});
+        v.push_back({Item::ToHowTo, {"How to Play"}});
+        v.push_back({Item::Exit, {"Exit Game"}});
+    } else if (page_ == Page::Builder) {
+        v.push_back({Item::BuildNew, {"New Track"}});
+        v.push_back({Item::BuildNewWide, {"New Widescreen Track"}});
+        for (const int i : builder_rows()) {
+            const CustomTrack& c = custom_tracks_[std::size_t(i)];
+            v.push_back({Item::BuildOpen, {c.desc.name, c.file.empty() ? "Example" : "Yours"}});
+        }
+        v.push_back({Item::Back, {"Back"}});
+        for (const char* t : {"Draw a road, put jumps, water and rocks on it, and drive it at once.", "",
+                              "Your tracks are raced in Time Trial, after the game's own eight. Opening an example makes a copy."}) {
+            MenuLine l{t};
+            l.info = true;
+            v.push_back({Item::Info, l});
+        }
+    } else if (page_ == Page::BuildMenu && builder_) {
+        const bool changed = builder_->editor().changed() || builder_->file.empty();
+        v.push_back({Item::Resume, {"Back to the Track"}});
+        v.push_back({Item::BuildDrive, {"Test Drive"}});
+        v.push_back({Item::BuildSave, {"Save", changed ? "" : "Saved"}});
+        if (!builder_->file.empty()) {
+            v.push_back({Item::BuildCopy, {"Save as Another Track"}});
+            v.push_back({Item::BuildDelete, {build_delete_sure_ ? "Delete It for Good? Press Again" : "Delete This Track"}});
+        }
+        if (changed) v.push_back({Item::BuildSaveLeave, {"Save and Leave"}});
+        v.push_back({Item::BuildLeave, {changed ? "Leave without Saving" : "Leave the Track Builder"}});
+    } else if (page_ == Page::Pause && trial_ != TrialStage::Off) {
         v.push_back({Item::Resume, {"Resume"}});
         v.push_back({Item::TrialAgain, {"Restart Run"}});
         v.push_back({Item::Options, {"Options"}});
@@ -1137,10 +1176,15 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             l.info = true;
             v.push_back({Item::Info, l});
         };
-        const auto& times = best_times_.list(trial_track());
+        const auto& times = best_times_.list(trial_track());  // none for a test drive
         info(trial_track_name(trial_track()), trial_time_text(trial_ticks_));
         if (trial_place_ == 0) info("A new best time!", settings_.trial_ghost ? "Ghost saved" : "");
         else if (!times.empty()) info("Best", trial_time_text(times.front().ticks));
+        if (drive_) {
+            v.push_back({Item::DriveEnd, {"Back to the Track Builder"}});
+            v.push_back({Item::TrialAgain, {"Drive Again"}});
+            return v;
+        }
         if (trial_place_ > 0) info("Among your best times:", std::to_string(trial_place_ + 1) + " of " + std::to_string(times.size()));
         v.push_back({Item::TrialAgain, {"Race Again"}});
         v.push_back({Item::TrialNewTrack, {"Choose Another Track"}});
@@ -1551,7 +1595,7 @@ void App::menu_back() {
         return;
     }
     if (page_ == Page::TrialDone) {
-        end_trial(Page::TimeTrial);
+        end_trial(drive_ ? Page::Closed : Page::TimeTrial);
         return;
     }
     if (page_ == Page::BestTimes) {
@@ -1611,12 +1655,13 @@ void App::menu_activate(int dir) {
     const auto& [item, line] = items[std::size_t(menu_sel_)];
     if (!line.enabled) return;
     if (item != Item::HdArtRemove) hd_remove_sure_ = false;
+    if (item != Item::BuildDelete) build_delete_sure_ = false;
     const int step = dir == 0 ? 1 : dir;
     auto cycle = [&](int v, int n) { return ((v + step) % n + n) % n; };
     switch (item) {
         case Item::Resume: if (dir == 0) close_menu(); return;
         case Item::TrialTrack:
-            trial_layout_ = (trial_layout_ + (dir < 0 ? -1 : 1) + trial_layouts()) % trial_layouts();
+            trial_layout_ = (trial_layout_ + (dir < 0 ? -1 : 1) + trial_choices()) % trial_choices();
             return;
         case Item::TrialDirection:
             if (trial_has_reverse()) trial_reverse_ = !trial_reverse_;
@@ -1630,6 +1675,39 @@ void App::menu_activate(int dir) {
             }
             return;
         case Item::TrialAgain: if (dir == 0) restart_trial(); return;
+        case Item::DriveEnd: if (dir == 0) end_trial(Page::Closed); return;
+        case Item::BuildNew: if (dir == 0) open_builder(track::starter_track(false), {}); return;
+        case Item::BuildNewWide: if (dir == 0) open_builder(track::starter_track(true), {}); return;
+        case Item::BuildOpen:
+            if (dir == 0) {
+                const auto rows = builder_rows();
+                const int i = menu_sel_ - 2;  // after the two new ones
+                if (i >= 0 && i < int(rows.size())) {
+                    const CustomTrack c = custom_tracks_[std::size_t(rows[std::size_t(i)])];
+                    open_builder(c.desc, c.file);
+                }
+            }
+            return;
+        case Item::BuildDrive: if (dir == 0) { close_menu(); start_drive(); } return;
+        case Item::BuildSave: if (dir == 0 && save_track(false)) close_menu(); return;
+        case Item::BuildCopy: if (dir == 0 && save_track(true)) close_menu(); return;
+        case Item::BuildDelete:
+            if (dir != 0) return;
+            if (!build_delete_sure_) {
+                build_delete_sure_ = true;
+                return;
+            }
+            build_delete_sure_ = false;
+            {
+                std::error_code ec;
+                const std::string name = builder_->editor().track().name;
+                std::filesystem::remove(tracks_dir() / path_from_utf8(builder_->file), ec);
+                show_toast(ec ? "Couldn't delete the track" : name + " deleted");
+                if (!ec) leave_builder();
+            }
+            return;
+        case Item::BuildSaveLeave: if (dir == 0 && save_track(false)) leave_builder(); return;
+        case Item::BuildLeave: if (dir == 0) leave_builder(); return;
         case Item::TrialNewTrack: if (dir == 0) end_trial(Page::TimeTrial); return;
         case Item::TrialQuit: if (dir == 0) end_trial(Page::Closed); return;
         case Item::SaveState:
@@ -2771,6 +2849,10 @@ void App::load_slot(int slot) {
 // --- scripted UI checks ------------------------------------------------------------------
 
 void App::run_ui_script(std::vector<Action>& actions) {
+    if (SDL_Joystick* j = script_pad_ && script_button_ >= 0 && ui_frame_ > script_button_until_ ? SDL_GetJoystickFromID(script_pad_) : nullptr) {
+        SDL_SetJoystickVirtualButton(j, script_button_, false);  // a scripted press is let go a few frames on
+        script_button_ = -1;
+    }
     if (ui_frame_++ == 0) {
         const char* env = std::getenv("OFFROAD_UI_SCRIPT");
         if (!env) return;
@@ -2826,12 +2908,70 @@ void App::run_ui_script(std::vector<Action>& actions) {
             SDL_PushEvent(&k);
             input_.script_key(k.key.scancode, down);
         }
-        // pad=KIND plugs in a pretend controller (xbox360, xbox, ps3, ps4, ps5, switch, steam,
+        // touch=X/Y puts a finger on its right trackpad, X and Y 0 to 100, and touch=up lifts it
+        // (steam only). pad=KIND plugs in a pretend controller (xbox360, xbox, ps3, ps4, ps5, switch, steam,
         // gamecube), to check the symbols shown for it; another pad= takes its place.
         if (w.rfind("pad=", 0) == 0) script_pad(w.substr(4));
         if (w.rfind("size=", 0) == 0) {  // size=WxH: resize the window (a Steam Deck is 1280x800)
             int sw = 0, sh = 0;
             if (std::sscanf(w.c_str() + 5, "%dx%d", &sw, &sh) == 2 && sw > 0 && sh > 0) SDL_SetWindowSize(window_, sw, sh);
+        }
+        // The track builder's mouse: in render pixels, as click= is.
+        auto point = [&](const char* word, float& x, float& y) {
+            const std::size_t n = std::strlen(word);
+            if (w.rfind(word, 0) != 0 || w.find('/') == std::string::npos) return false;
+            SDL_RenderCoordinatesToWindow(renderer_, float(std::atof(w.c_str() + n)), float(std::atof(w.c_str() + w.find('/') + 1)), &x, &y);
+            return true;
+        };
+        float mx = 0, my = 0;
+        if (point("move=", mx, my)) {
+            SDL_Event m{};
+            m.type = SDL_EVENT_MOUSE_MOTION;
+            m.motion.which = kScriptMouse;
+            m.motion.x = mx, m.motion.y = my, m.motion.xrel = 1;
+            SDL_PushEvent(&m);
+        }
+        for (const auto& [word, button, down] : {std::tuple{"down=", SDL_BUTTON_LEFT, true}, std::tuple{"up=", SDL_BUTTON_LEFT, false},
+                                                 std::tuple{"rclick=", SDL_BUTTON_RIGHT, true}})
+            if (point(word, mx, my)) {
+                SDL_Event m{};
+                m.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+                m.button.which = kScriptMouse;
+                m.button.button = Uint8(button);
+                m.button.down = down;
+                m.button.x = mx, m.button.y = my;
+                SDL_PushEvent(&m);
+            }
+        if (w.rfind("wheel=", 0) == 0) {
+            SDL_Event m{};
+            m.type = SDL_EVENT_MOUSE_WHEEL;
+            m.wheel.which = kScriptMouse;
+            m.wheel.y = float(std::atof(w.c_str() + 6));
+            SDL_PushEvent(&m);
+        }
+        // The pretend controller's buttons and left stick.
+        if (SDL_Joystick* j = script_pad_ ? SDL_GetJoystickFromID(script_pad_) : nullptr) {
+            if (w.rfind("button=", 0) == 0) {
+                if (script_button_ >= 0) SDL_SetJoystickVirtualButton(j, script_button_, false);
+                script_button_ = int(SDL_GetGamepadButtonFromString(w.c_str() + 7));
+                script_button_until_ = ui_frame_ + 2;
+                SDL_SetJoystickVirtualButton(j, script_button_, true);
+            }
+            for (const bool down : {true, false})  // hold=a keeps it down until let=a
+                if (w.rfind(down ? "hold=" : "let=", 0) == 0)
+                    SDL_SetJoystickVirtualButton(j, int(SDL_GetGamepadButtonFromString(w.c_str() + (down ? 5 : 4))), down);
+            if (w.rfind("stick=", 0) == 0 && w.find('/') != std::string::npos) {
+                SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, Sint16(std::atof(w.c_str() + 6) * 327));
+                SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTY, Sint16(std::atof(w.c_str() + w.find('/') + 1) * 327));
+            }
+            if (w == "touch=up") SDL_SetJoystickVirtualTouchpad(j, 1, 0, false, 0, 0, 0);
+            else if (w.rfind("touch=", 0) == 0 && w.find('/') != std::string::npos)
+                SDL_SetJoystickVirtualTouchpad(j, 1, 0, true, float(std::atof(w.c_str() + 6) / 100),
+                                               float(std::atof(w.c_str() + w.find('/') + 1) / 100), 1);
+            if (w.rfind("rstick=", 0) == 0 && w.find('/') != std::string::npos) {
+                SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTX, Sint16(std::atof(w.c_str() + 7) * 327));
+                SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, Sint16(std::atof(w.c_str() + w.find('/') + 1) * 327));
+            }
         }
         if (w.rfind("click=", 0) == 0) {
             float x = float(std::atof(w.c_str() + 6)), y = float(std::atof(w.c_str() + w.find('/') + 1));
@@ -2861,6 +3001,8 @@ void App::script_pad(const std::string& kind) {
         d.naxes = SDL_GAMEPAD_AXIS_COUNT;
         d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
         d.name = p.kind;
+        const SDL_VirtualJoystickTouchpadDesc pads2[2] = {{1, {}}, {1, {}}};  // a Steam Controller's two
+        if (kind == "steam") d.ntouchpads = 2, d.touchpads = pads2;
         script_pad_ = SDL_AttachVirtualJoystick(&d);
         if (!script_pad_) SDL_Log("No pretend controller: %s", SDL_GetError());
     }
@@ -2877,20 +3019,22 @@ void App::ui_script_shot() {
 // --- title-screen buttons and the mouse ---------------------------------------------------
 
 bool App::launch_screen() const {
-    return machine_ && page_ == Page::Closed && !show_pads_ && !net_ && attract_mode();
+    return !builder_ && machine_ && page_ == Page::Closed && !show_pads_ && !net_ && attract_mode();
 }
 
 bool App::launch_visible() const { return launch_screen() && !launch_resting_; }
 
 bool App::board() const {
-    if (!machine_ || show_pads_ || launch_resting_ || !attract_mode()) return false;
+    if (!machine_ || builder_ || show_pads_ || launch_resting_ || !attract_mode()) return false;
     if (net_ && net_->running()) return false;
     return page_ == Page::Closed ? !net_ : options_from_title_;
 }
 
 std::vector<App::Launch> App::launch_ids() const {
     std::vector<Launch> v{Launch::Play};
-    for (Launch l : {Launch::TimeTrial, Launch::Online, Launch::HowTo, Launch::Options, Launch::Mods}) v.push_back(l);
+    v.push_back(Launch::TimeTrial);
+    if (builder_available()) v.push_back(Launch::Builder);
+    for (Launch l : {Launch::Online, Launch::HowTo, Launch::Options, Launch::Mods}) v.push_back(l);
     static constexpr Launch kTo[] = {Launch::ToArcade, Launch::ToSnes, Launch::ToNes};
     for (const Edition e : kEditions)
         if (e != edition_ && edition_machine(e)) v.push_back(kTo[int(e)]);
@@ -2918,10 +3062,16 @@ void App::launch_press(int i) {
             }
             if (offer_hd_art(Launch::TimeTrial)) break;
             best_times_.load(best_times_path());
-            trial_layout_ %= trial_layouts();
+            scan_custom_tracks();
+            trial_layout_ %= trial_choices();
             open_menu(Page::TimeTrial, true);
             launch_page_ = Page::TimeTrial;
             menu_sel_ = 3;  // Start
+            break;
+        case Launch::Builder:
+            scan_custom_tracks();
+            open_menu(Page::Builder, true);
+            launch_page_ = Page::Builder;
             break;
         case Launch::Online:
             open_menu(Page::Online, true);
@@ -2970,6 +3120,7 @@ std::vector<MenuLine> App::launch_lines() const {
         case Launch::TimeTrial:
             v.push_back(line("%", "Time Trial", "Race alone against the clock in a stock truck, on the track you choose"));
             break;
+        case Launch::Builder: v.push_back(line("#", "Track Builder", "Make a track of your own, and race it in Time Trial")); break;
         case Launch::Online: v.push_back(line("@", "Online Play", "Race friends over the internet or a home network")); break;
         case Launch::HowTo: v.push_back(line("?", "How to Play", "The controls for this version, on the keyboard and a controller")); break;
         case Launch::Options: v.push_back(line("=", "Options", "Display, sound, controls, players and gameplay")); break;
@@ -2995,6 +3146,157 @@ std::vector<MenuLine> App::launch_lines() const {
 
 // --- Time Trial ---------------------------------------------------------------------------
 
+void App::scan_custom_tracks() {
+    custom_tracks_.clear();
+    if (edition_ != Edition::Arcade || romset_.version != GameVersion::Rev4) return;
+    auto add = [&](const track::TrackDesc& d, std::string file) {
+        CustomTrack c;
+        c.desc = d;
+        c.file = std::move(file);
+        std::uint32_t h = 2166136261u;
+        for (const char ch : track::write(d)) h = (h ^ std::uint8_t(ch)) * 16777619u;
+        c.key = 1000 + int(h % 1000000u);
+        custom_tracks_.push_back(std::move(c));
+    };
+    for (const track::TrackDesc& d : track::samples()) add(d, {});
+    std::error_code ec;
+    std::vector<std::filesystem::path> files;
+    for (const auto& e : std::filesystem::directory_iterator(tracks_dir(), ec))
+        if (e.path().extension() == ".track") files.push_back(e.path());
+    std::sort(files.begin(), files.end());
+    for (const auto& f : files) {
+        std::ifstream in(f, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        track::TrackDesc d;
+        std::string why;
+        if (!track::parse(text, d, &why)) {
+            SDL_Log("Custom track %s skipped: %s", path_to_utf8(f.filename()).c_str(), why.c_str());
+            continue;
+        }
+        if (d.name.empty()) d.name = path_to_utf8(f.stem());
+        add(d, path_to_utf8(f.filename()));
+    }
+}
+
+// --- the track builder --------------------------------------------------------------------
+
+std::vector<int> App::builder_rows() const {
+    std::vector<int> v;
+    for (const bool own : {true, false})
+        for (std::size_t i = 0; i < custom_tracks_.size(); ++i)
+            if (custom_tracks_[i].file.empty() != own) v.push_back(int(i));
+    return v;
+}
+
+void App::open_builder(track::TrackDesc t, std::string file) {
+    if (!builder_available()) return;
+    close_menu();
+    if (!builder_) builder_ = std::make_unique<TrackBuilder>(window_, renderer_, *overlay_);
+    SDL_Log("Track builder: %s (%s)", t.name.c_str(), file.empty() ? "new" : file.c_str());
+    builder_->open(std::move(t), std::move(file));
+}
+
+void App::leave_builder() {
+    builder_.reset();
+    scan_custom_tracks();
+    open_menu(Page::Builder, true);
+    launch_page_ = Page::Builder;
+}
+
+// Into its own file in the tracks folder, named after the track; `as_new`: another one, and
+// the one it came from stays as it was.
+bool App::save_track(bool as_new) {
+    track::Editor& ed = builder_->editor();
+    std::string file = as_new ? std::string{} : builder_->file;
+    std::error_code ec;
+    std::filesystem::create_directories(tracks_dir(), ec);
+    if (file.empty()) {
+        // A name of its own, so the lists can tell them apart: "New Track", "New Track 2".
+        auto taken = [&](const std::string& name) {
+            return std::any_of(custom_tracks_.begin(), custom_tracks_.end(), [&](const CustomTrack& c) { return SDL_strcasecmp(c.desc.name.c_str(), name.c_str()) == 0; });
+        };
+        const std::string was = ed.track().name;
+        std::string stem = was;
+        while (!stem.empty() && std::isdigit(static_cast<unsigned char>(stem.back()))) stem.pop_back();
+        while (!stem.empty() && stem.back() == ' ') stem.pop_back();
+        if (stem.empty()) stem = "Track";
+        for (int n = 2; taken(ed.track().name) && n < 1000; ++n) {
+            const std::string number = " " + std::to_string(n);
+            ed.set_words(track::Setting::Name, stem.substr(0, track::kNameLetters - number.size()) + number);
+        }
+        std::string base;
+        for (const char c : ed.track().name) {
+            if (std::isalnum(static_cast<unsigned char>(c))) base += char(std::tolower(static_cast<unsigned char>(c)));
+            else if (!base.empty() && base.back() != '-') base += '-';
+        }
+        while (!base.empty() && base.back() == '-') base.pop_back();
+        if (base.empty()) base = "track";
+        file = base + ".track";
+        for (int n = 2; std::filesystem::exists(tracks_dir() / file, ec); ++n) file = base + "-" + std::to_string(n) + ".track";
+    }
+    const std::filesystem::path path = tracks_dir() / path_from_utf8(file);
+    std::filesystem::path part = path;
+    part += ".part";  // whole, or not at all
+    {
+        std::ofstream out(part, std::ios::binary);
+        out << track::write(ed.track());
+        if (!out.flush()) ec = std::make_error_code(std::errc::io_error);
+    }
+    if (!ec) std::filesystem::rename(part, path, ec);
+    if (ec) {
+        show_toast("Couldn't save the track");
+        return false;
+    }
+    builder_->file = file;
+    ed.mark_saved();
+    scan_custom_tracks();
+    for (std::size_t i = 0; i < custom_tracks_.size(); ++i)  // the one Time Trial offers next
+        if (custom_tracks_[i].file == file) trial_layout_ = trial_layouts() + int(i);
+    SDL_Log("Track builder: saved %s", file.c_str());
+    show_toast(ed.track().name + " saved");
+    return true;
+}
+
+void App::start_drive() {
+    std::string why;
+    auto built = builder_->built(&why);
+    if (!built) {
+        builder_->note("Not ready to race: " + why, true);
+        return;
+    }
+    builder_->rest();
+    start_trial(std::move(built));
+}
+
+void App::builder_asks() {
+    switch (builder_->take_ask()) {
+        case TrackBuilder::Ask::Menu:
+            builder_->rest();
+            build_delete_sure_ = false;
+            open_menu(Page::BuildMenu);
+            break;
+        case TrackBuilder::Ask::Save: save_track(false); break;
+        case TrackBuilder::Ask::Drive: start_drive(); break;
+        default: break;
+    }
+}
+
+int App::trial_choices() const {
+    return trial_layouts() + (edition_ == Edition::Arcade && !net_ ? int(custom_tracks_.size()) : 0);
+}
+
+const App::CustomTrack* App::trial_custom() const {
+    const int i = trial_layout_ - trial_layouts();
+    return edition_ == Edition::Arcade && i >= 0 && i < int(custom_tracks_.size()) ? &custom_tracks_[std::size_t(i)] : nullptr;
+}
+
+const App::CustomTrack* App::custom_by_key(int key) const {
+    if (key < 1000) return nullptr;
+    for (const CustomTrack& c : custom_tracks_)
+        if (c.key == key) return &c;
+    return nullptr;
+}
+
 bool App::trial_available() const {
     if (net_) return false;
     return (snes_playing() && snes_->map_known()) || (nes_playing() && nes_->trial_known()) || (arcade_playing() && arcade_map());
@@ -3005,10 +3307,12 @@ int App::trial_layouts() const {
 }
 
 bool App::trial_has_reverse() const {
+    if (drive_ || trial_custom()) return false;
     return edition_ != Edition::Snes || !snes_ || snes_->race_for(trial_layout_, true) >= 0;
 }
 
 std::string App::trial_layout_name(int layout) const {
+    if (layout >= trial_layouts() && layout < trial_choices()) return custom_tracks_[std::size_t(layout - trial_layouts())].desc.name;
     const char* name = edition_ == Edition::Snes ? snes::track_name(layout)
                      : edition_ == Edition::Nes  ? nes::track_name(layout)
                                                  : leland::layout_name(layout, arcade_map() ? *arcade_map() : leland::rev4_map());
@@ -3016,6 +3320,8 @@ std::string App::trial_layout_name(int layout) const {
 }
 
 std::string App::trial_track_name(int track) const {
+    if (track == kDriveTrack) return builder_ ? builder_->editor().track().name : "Test drive";
+    if (const CustomTrack* c = custom_by_key(track)) return c->desc.name;
     const int n = trial_layouts();
     return trial_layout_name(track % n) + (track >= n ? " (reverse)" : "");
 }
@@ -3024,15 +3330,35 @@ std::string App::trial_time_text(int time) const {
     return edition_ == Edition::Arcade ? leland::race_time_text(time) : time_text_ms(time);
 }
 
-void App::start_trial() {
+void App::start_trial(std::shared_ptr<const track::BuiltTrack> drive) {
     if (!trial_available()) return;
+    drive_ = drive != nullptr;
     if (snes_playing()) {
         snes_->trial_begin(trial_layout_, trial_reverse_ && trial_has_reverse(), env_set("OFFROAD_TRIAL_RIVAL"));
     } else if (nes_playing()) {
         nes_->trial_begin(trial_layout_, trial_reverse_, env_set("OFFROAD_TRIAL_RIVAL"));
     } else {
+        // A custom track is built the first time it is raced, and takes layout 7's place.
+        std::shared_ptr<const track::BuiltTrack> custom = std::move(drive);
+        if (const CustomTrack* c = custom ? nullptr : trial_custom()) {
+            auto& entry = custom_tracks_[std::size_t(trial_layout_ - trial_layouts())];
+            if (!entry.built) {
+                auto built = std::make_shared<track::BuiltTrack>();
+                std::string why;
+                if (!track::build(c->desc, *built, &why)) {
+                    show_toast(c->desc.name + " can't be raced: " + why);
+                    return;
+                }
+                SDL_Log("Custom track %s: lap %.1f cells, %d zones, %d bytes of ground", c->desc.name.c_str(), built->lap,
+                        built->zones, built->terrain_bytes);
+                entry.built = std::move(built);
+            }
+            custom = entry.built;
+        }
         offroad_->save_nvram(arcade_dir_);  // the records on disk are up to date before they're set aside
-        if (!offroad_->begin_trial(trial_track())) {
+        if (!offroad_->set_custom_track(custom) || !offroad_->begin_trial(custom ? track::kSlot : trial_track())) {
+            offroad_->set_custom_track(nullptr);
+            drive_ = false;
             show_toast("Time Trial couldn't start");
             return;
         }
@@ -3122,6 +3448,15 @@ void App::trial_check_finish() {
     if (ticks <= 0) return;
     trial_ticks_ = ticks;
     trial_ = TrialStage::Done;
+    if (drive_) {
+        trial_place_ = -1;
+        ghost_rec_.clear();
+        SDL_Log("Test drive: %s in %s", trial_track_name(trial_track()).c_str(), trial_time_text(ticks).c_str());
+        open_menu(Page::TrialDone);
+        menu_sel_ = -1;
+        menu_move(1);
+        return;
+    }
     trial_place_ = best_times_.add(trial_track(), ticks, today_date());
     // Every finished run goes to the track's leaderboard, in milliseconds; not one the
     // computer drove for a test.
@@ -3162,7 +3497,7 @@ void App::trial_record_frame() {
         if (!offroad_->truck_picture(rival ? 3 : 0, look, x, y, ax, ay, facing)) look = GhostLook{};
         ghost_rec_.add(look, x, y, facing, ax, ay);
         const FrameBuffer& fb = offroad_->frame();
-        ghost_rec_.count_scenery(fb.pens.data(), fb.width, fb.height, 0x3c0);
+        ghost_rec_.count_scenery(fb.pens.data(), FrameBuffer::kWidth, FrameBuffer::kHeight, 0x3c0);  // pens are the game's 320
     }
     ++trial_run_frame_;
 }
@@ -3231,12 +3566,14 @@ void App::restart_trial() {
 void App::drop_trial() {
     if (trial_ == TrialStage::Off) return;
     trial_ = TrialStage::Off;
+    drive_ = false;
     drop_ghost();
     ghost_rec_.clear();
     trial_start_.clear();
     rewind_.clear();
     if (offroad_) {
         offroad_->end_trial();
+        offroad_->set_custom_track(nullptr);
         offroad_->reset();
     }
     if (snes_) snes_->trial_reset();
@@ -3247,12 +3584,14 @@ void App::drop_trial() {
 // Back to the game as it was: the records put back, a fresh boot into attract mode.
 void App::end_trial(Page then) {
     trial_ = TrialStage::Off;
+    drive_ = false;
     drop_ghost();
     ghost_rec_.clear();
     trial_start_.clear();
     rewind_.clear();
     if (offroad_) {
         offroad_->end_trial();
+        offroad_->set_custom_track(nullptr);
         offroad_->reset();
     }
     if (snes_) snes_->trial_reset();
@@ -3363,13 +3702,18 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::BindRewind: case Item::BindView: return "Choose, then press the new key or button";
         case Item::ResetBinds: return "Put every key or button back as it was";
         case Item::TrialTrack:
-            return edition_ == Edition::Snes ? "The sixteen tracks of the home version" : "The eight tracks of the arcade game";
+            return edition_ == Edition::Snes ? "The sixteen tracks of the home version"
+                   : trial_choices() > trial_layouts() ? "The eight tracks of the arcade game, then tracks of your own"
+                                                       : "The eight tracks of the arcade game";
         case Item::TrialDirection:
             return trial_has_reverse() ? "Reverse runs the track the other way round" : "This track only runs one way";
         case Item::TrialGhost: return "A faint copy of your best run on the track races with you";
         case Item::TrialStart: return "Four laps alone in a stock truck: the clock starts at the green light";
         case Item::ToBestTimes: return "Your best time on every track, each way";
         case Item::TrialAgain: return "The same track again, from the start line";
+        case Item::BuildNew: return "A track as wide as the arcade game's own";
+        case Item::BuildNewWide: return "A bigger track that fills a 16:9 screen";
+        case Item::BuildOpen: return "Change this track";
         case Item::TrialNewTrack: return "Back to the Time Trial page";
         case Item::TrialQuit: return "Back to the main menu";
         case Item::Back: return "Back to the page before";
@@ -3408,7 +3752,7 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
         static const char* names[] = {"", "Paused", "Options", "Display", "Sound", "Controls", "Players", "Gameplay",
                                       "How to Play", "Keyboard Keys", "Controller Buttons", "Online Play", "Mods",
                                       "RetroAchievements", "Add Mods", "Time Trial", "Time Trial", "Best Times",
-                                      "HD Art", "Play It in HD?"};
+                                      "HD Art", "Play It in HD?", "Track Builder", "Track Builder"};
         v.crumb = names[int(page_)];
         if (page_ == Page::HdOffer && hd_art_state_.installed) v.crumb = "HD Art Update";
         int mod_index = 0;
@@ -3539,19 +3883,27 @@ void App::handle_mouse(const SDL_Event& e) {
 void App::tick() {
     std::vector<Action> actions;
     SDL_Event e;
+    const bool in_builder = building() && page_ == Page::Closed && !show_pads_;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_QUIT) running_ = false;
         // The Steam overlay, the Deck's Quick Access menu, alt-tab, or the system going to
         // sleep: stop the race behind the pause menu rather than play on unseen.
         else if ((e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) &&
-                 settings_.pause_unfocused && machine_ && page_ == Page::Closed && !ui_script_active())
+                 settings_.pause_unfocused && machine_ && page_ == Page::Closed && !building() && !ui_script_active())
             open_menu(Page::Pause);
-        else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) open_file(path_from_utf8(e.drop.data));
+        else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !builder_) open_file(path_from_utf8(e.drop.data));
         if (editing_address_ && (e.type == SDL_EVENT_TEXT_INPUT || e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) {
             handle_address_typing(e);
             continue;
         }
         input_.handle_event(e, &actions);
+        if (in_builder) {
+            const bool mouse = e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                               e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_MOUSE_WHEEL;
+            if (!(mouse && ui_script_active() && e.motion.which != kScriptMouse)) builder_->handle_event(e);
+            if (builder_->asking()) break;  // what follows is for the page it opens
+            continue;
+        }
         if (!ui_script_active()) handle_mouse(e);  // scripted runs: the desk's pointer is not part of the test
     }
     run_ui_script(actions);
@@ -3569,6 +3921,13 @@ void App::tick() {
         capture_bind_ = -1;
     }
     if (!input_.capturing()) capture_bind_ = -1;
+    if (in_builder) {  // it has read the presses itself; these work everywhere
+        std::erase_if(actions, [](Action a) { return a != Action::ToggleFullscreen && a != Action::ToggleControllerTest; });
+        // In the background a controller's stick is left as it was: not followed.
+        const bool here = (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) || ui_script_active();
+        builder_->update(here ? input_.pads() : std::vector<PadInfo>{});
+        builder_asks();
+    }
     for (Action a : actions) handle(a);
     // The launch screen: Play is picked again whenever a game ends; a minute untouched rests it.
     if (!(machine_ && attract_mode())) {
@@ -3598,6 +3957,8 @@ void App::tick() {
     if (machine_ && net_) {
         if (net_->running()) steps = clock_.advance(std::int64_t(now - last_ns_));
         else clock_.reset();
+    } else if (building()) {
+        clock_.reset();  // the game waits behind the track builder
     } else if (machine_ && page_ == Page::Closed) {
         steps = clock_.advance(std::int64_t(now - last_ns_));
     } else if (machine_ && board()) {
@@ -3799,7 +4160,9 @@ void App::render() {
     SDL_RenderClear(renderer_);
     const bool on_board = board();
 
-    if (machine_ && trial_ != TrialStage::Loading) {
+    if (building()) {
+        builder_->draw(input_.button_symbols(), input_.first_pad_type(), std::string("v") + OFFROAD_VERSION);
+    } else if (machine_ && trial_ != TrialStage::Loading) {
         PresentSettings active = settings_.original_view ? PresentSettings::original() : settings_.enhanced;
         active.colour_filter = settings_.colour_filter;
         active.hd_tiles = !settings_.original_view && !hd_loaded_.empty();
@@ -3862,7 +4225,7 @@ void App::render() {
     // Control hints along the bottom, for the screen the game is on (none while the launch
     // screen rests: the demo plays clean).
     float hint_h = 0;
-    if (page_ == Page::Closed && !show_pads_ && settings_.control_hints && !on_board && !(launch_screen() && launch_resting_)) {
+    if (page_ == Page::Closed && !show_pads_ && settings_.control_hints && !on_board && !building() && !(launch_screen() && launch_resting_)) {
         const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
         const bool racing = nes_playing()    ? nes_watcher_.view().racing
                             : snes_playing() ? snes_watcher_.view().racing
@@ -3893,7 +4256,7 @@ void App::render() {
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
                                        "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS",
                                        "RETROACHIEVEMENTS", "ADD MODS", "TIME TRIAL", "TIME TRIAL", "BEST TIMES",
-                                       "HD ART", "PLAY IT IN HD?"};
+                                       "HD ART", "PLAY IT IN HD?", "TRACK BUILDER", "TRACK BUILDER"};
         const auto b = input_.button_symbols();
         std::string hint = b.confirm + " select   " + b.left_right + " change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)
@@ -3920,7 +4283,7 @@ void App::render() {
     if (trial_ == TrialStage::Loading) {  // the board, with the TV dark until the start line
         overlay_->board_back(0);
         BoardView v;
-        v.crumb = "Time Trial";
+        v.crumb = drive_ ? "Test Drive" : "Time Trial";
         v.look = int(edition_);
         v.version = edition_ == Edition::Arcade ? "ARCADE" : edition_name(edition_);
         MenuLine note{"Taking a stock truck to the start line of " + trial_track_name(trial_track()) + "..."};

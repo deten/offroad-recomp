@@ -2,8 +2,12 @@
 
 Notable changes, newest first.
 
-## [0.14.0] - 2026-12-18
+## [0.14.0] - 2026-12-20
 
+- A track builder, on the main menu of the arcade version (revision 4). Drag the road into shape, put jumps, dips, raised road, whoops, water, mounds, rocks, craters, pools, hills and billboards on it, and press Test Drive: a second later you are on it, with the game's own trucks and physics. It works with a mouse and keyboard, or with a controller alone: the pointer settles on what you aim at, the right stick nudges it, a Steam Controller's or Steam Deck's right trackpad points as a laptop's does, and names are typed on a keyboard on the screen. The picture you draw is the one you race
+- Widescreen tracks: a track can be as wide as the arcade game's own, or fill a 16:9 screen
+- Time Trial has your own tracks after the game's eight, and four examples: Sidewinder, Bow Tie, Quarry Run and Fish Hook. Each has its own best times and ghost. They don't count for the shared leaderboards
+- A track is a small text file in the `tracks` folder of your data folder: send it to a friend, or write one by hand. [docs/track-builder.md](docs/track-builder.md) has the guide and the file's format
 - The arcade Track-Pak in HD: its eight tracks, from Cutoff Pass to Volcano Valley, painted to the Track-Pak's own view of them, with 3D trucks driven by the game's own physics in races and in Time Trial. Pig Bog raced the other way round has a picture of its own, with its 2 and 4 swapped as the game has them. The lap board and the track's name are redrawn as on revision 4, and the dune buggy stays as the game draws it
 - The HD art download now holds the Track-Pak's tracks too, in 9 new parts. Who already has the art fetches only those
 - HD packs: [docs/hd-packs.md](docs/hd-packs.md) has the views of the Track-Pak's tracks
