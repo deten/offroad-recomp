@@ -719,6 +719,7 @@ void OffroadMachine::begin_line(int line) {
     if (line == kVblankStart) {
         if (vblank_hook) vblank_hook(vblank_hook_ctx, *this);
         snapshot_palette();
+        compose_custom_picture();
         if ((in1_ & 0x0e) != 0x0e) master_.set_nmi(true);  // coin NMI
     }
 }
@@ -788,6 +789,105 @@ void OffroadMachine::end_trial() {
     set_first_race(-1);
 }
 
+bool OffroadMachine::set_custom_track(std::shared_ptr<const track::BuiltTrack> t) {
+    if (t && version_ != GameVersion::Rev4) return false;
+    // The game's own bytes first, then the new track's over them.
+    for (auto it = custom_undo_.rbegin(); it != custom_undo_.rend(); ++it) {
+        auto& rom = it->slave ? slave_rom_ : master_rom_;
+        std::copy(it->bytes.begin(), it->bytes.end(), rom.begin() + std::ptrdiff_t(it->offset));
+    }
+    custom_undo_.clear();
+    custom_.reset();
+    if (t) {
+        for (const track::RomPatch& p : t->patches) {
+            auto& rom = p.slave ? slave_rom_ : master_rom_;
+            if (p.offset + p.bytes.size() > rom.size()) return set_custom_track(nullptr), false;
+            custom_undo_.push_back({p.slave, p.offset, {rom.begin() + std::ptrdiff_t(p.offset), rom.begin() + std::ptrdiff_t(p.offset + p.bytes.size())}});
+            std::copy(p.bytes.begin(), p.bytes.end(), rom.begin() + std::ptrdiff_t(p.offset));
+        }
+        custom_ = std::move(t);
+    }
+    if (runtime_[0]) runtime_[0]->set_changed_bytes(custom_ ? custom_->code_bytes : std::vector<std::uint32_t>{});
+    compose_custom_picture();
+    return true;
+}
+
+void OffroadMachine::set_runtime(int cpu, recomp::Runtime* r) {
+    runtime_[cpu & 1] = r;
+    if (r && (cpu & 1) == 0) r->set_changed_bytes(custom_ ? custom_->code_bytes : std::vector<std::uint32_t>{});
+}
+
+bool OffroadMachine::custom_race_shown() const {
+    if (!custom_ || !map_) return false;
+    const int routine = master_ram_[ram::kStateRoutine] | master_ram_[ram::kStateRoutine + 1] << 8;
+    return routine == map_->race_routine && (master_ram_[ram::kLayout] & 7) == track::kSlot;
+}
+
+// The custom track's picture behind the game's sprites (the foreground's pens), in place of
+// the tiles of the layout it stands in for.
+// A widescreen track's picture is wider than the screen the game draws, which stops at 320
+// pixels: the port draws the game's sprites past that itself.
+void OffroadMachine::compose_custom_picture() {
+    if (!custom_race_shown()) {
+        fb_.direct = false;
+        fb_.width = FrameBuffer::kWidth;
+        return;
+    }
+    constexpr int kW = FrameBuffer::kWidth, kH = FrameBuffer::kHeight;
+    const int width = custom_->screen_w;
+    const auto& pic = custom_->picture;
+    if (pic.size() < std::size_t(width) * kH) return;
+    // The foreground's colours are looked up without the background's pen: some of the layout's
+    // own background colours win over the sprites, and it isn't shown here. Pen 15 of the
+    // foreground is the trucks' shadow: the background, darker.
+    auto shade = [](std::uint32_t c) {
+        auto ch = [&](int s) { return ((c >> s & 255) * 3 / 5) << s; };
+        return ch(16) | ch(8) | ch(0);
+    };
+    fb_.xrgb.resize(std::size_t(width) * kH);
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < width; ++x) {
+            const std::uint32_t back = pic[std::size_t(y) * std::size_t(width) + std::size_t(x)];
+            const int pen = x < kW ? fb_.pens[std::size_t(y) * kW + std::size_t(x)] : 0;
+            fb_.xrgb[std::size_t(y) * std::size_t(width) + std::size_t(x)] =
+                pen < 64 ? back : (pen >> 6) == 15 ? shade(back) : fb_.palette[std::size_t(pen & 0x3c0)];
+        }
+    if (width > kW && sprite_list_.shown)
+        for (const FrameSprite& s : *sprite_list_.shown) {
+            const std::size_t base = 0x10000 + 0x8000 * std::size_t(s.id & 15);
+            const std::size_t limit = std::min(base + 0x8000, slave_rom_.size());
+            auto rom = [&](int a) -> std::uint8_t {  // the bank shows at 4000
+                const std::size_t at = base + std::size_t(a & 0xffff) - 0x4000;
+                return (a & 0xffff) >= 0x4000 && at < limit ? slave_rom_[at] : std::uint8_t(0);
+            };
+            const int h = s.id & 0xfff0;
+            const int x = s.x - std::int8_t(rom(h + 1));
+            const bool odd = x & 1;
+            const int data = odd ? rom(h + 5) | rom(h + 6) << 8 : rom(h + 2) | rom(h + 3) << 8;
+            const int bytes = rom(h + (odd ? 7 : 4));
+            const int left = (x >> 1) * 2, top = s.y - std::int8_t(rom(h + 8)), rows = rom(h + 9);
+            if (left + bytes * 2 <= kW || left >= width) continue;
+            // A truck's colour: the slave's table for it, byte for byte (page E0 + colour).
+            const int colour = s.flags >> 4 & 7;
+            for (int r = 0; r < rows; ++r) {
+                const int y = top + r;
+                if (y < 0 || y >= kH) continue;
+                for (int c = 0; c < bytes; ++c) {
+                    std::uint8_t v = rom(data + r * bytes + c);
+                    if (colour) v = slave_ram_[std::size_t(colour) * 256 + v];
+                    for (int k = 0; k < 2; ++k) {
+                        const int px = left + c * 2 + k, n = k ? v & 15 : v >> 4;
+                        if (!n || px < kW || px >= width) continue;
+                        std::uint32_t& out = fb_.xrgb[std::size_t(y) * std::size_t(width) + std::size_t(px)];
+                        out = n == 15 ? shade(pic[std::size_t(y) * std::size_t(width) + std::size_t(px)]) : fb_.palette[std::size_t(n) << 6];
+                    }
+                }
+            }
+        }
+    fb_.width = width;
+    fb_.direct = true;
+}
+
 bool OffroadMachine::truck_picture(int t, GhostLook& look, int& x, int& y, double& anchor_x, double& anchor_y,
                                    int& facing) const {
     const std::uint8_t* r = master_ram_.data() + leland::ram::truck(t);
@@ -804,7 +904,7 @@ bool OffroadMachine::truck_picture(int t, GhostLook& look, int& x, int& y, doubl
     constexpr int kReach = 24, kSide = 2 * kReach + 1;
     const FrameBuffer& fb = frame();
     auto fg = [&](int xx, int yy) {
-        return xx >= 0 && yy >= 0 && xx < fb.width && yy < fb.height && (fb.pens[std::size_t(yy * fb.width + xx)] & 0x3c0);
+        return xx >= 0 && yy >= 0 && xx < FrameBuffer::kWidth && yy < FrameBuffer::kHeight && (fb.pens[std::size_t(yy * FrameBuffer::kWidth + xx)] & 0x3c0);
     };
     int seed_x = -1, seed_y = -1, best = 1 << 30;
     for (int dy = -kReach / 2; dy <= kReach / 2; ++dy)
@@ -845,7 +945,7 @@ bool OffroadMachine::truck_picture(int t, GhostLook& look, int& x, int& y, doubl
         for (int xx = x0; xx <= x1; ++xx)
             if (const std::uint8_t* c = cell(xx, yy); c && *c)
                 look.argb[std::size_t((yy - y0) * look.w + (xx - x0))] =
-                    0xff000000u | fb.palette[fb.pens[std::size_t(yy * fb.width + xx)] & 0x3ff];
+                    0xff000000u | fb.palette[fb.pens[std::size_t(yy * FrameBuffer::kWidth + xx)] & 0x3ff];
     x = x0;
     y = y0;
     return true;

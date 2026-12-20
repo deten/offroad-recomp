@@ -98,7 +98,8 @@ struct RaceBoard {
 // The machine's output for one frame, exactly as the hardware composes it. The arcade
 // board: 10-bit pens (background d0-d5, VRAM foreground d6-d9) into a 1024-entry palette,
 // 320x240. A machine that makes colours directly (the SNES, 256x224) fills `xrgb` instead,
-// sets `direct` and its own size, which is at most 320x240.
+// sets `direct` and its own size, which is at most 320x240; or 427x240 for the arcade on a
+// widescreen custom track, whose pens stay the game's 320x240.
 struct FrameBuffer {
     static constexpr int kWidth = timing::kScreenWidth;
     static constexpr int kHeight = timing::kScreenHeight;

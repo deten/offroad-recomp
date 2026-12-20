@@ -17,6 +17,7 @@
 #include "core/config.h"
 #include "core/rewind.h"
 #include "core/romset.h"
+#include "app/track_builder.h"
 #include "core/sim_clock.h"
 #include "input/input.h"
 #include "machine/machine.h"
@@ -30,6 +31,7 @@
 #include "net/netplay.h"
 #include "present/presenter.h"
 #include "recomp/runtime.h"
+#include "track/custom_track.h"
 #include "recomp/m6502_runtime.h"
 #include "recomp/w65816_runtime.h"
 #include "recomp/tcc.h"
@@ -148,7 +150,7 @@ private:
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); nes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes, HdArt, HdOffer };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes, HdArt, HdOffer, Builder, BuildMenu };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
@@ -160,7 +162,8 @@ private:
                       ToMods, Mod, OpenModsFolder, AddMods, AddModSource, RescanSources,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds,
                       TrialTrack, TrialDirection, TrialGhost, TrialStart, ToBestTimes, TrialAgain, TrialNewTrack, TrialQuit,
-                      ToHdArt, HdArtGet, HdArtLater, HdArtStop, HdArtUse, HdArtRemove, Back };
+                      ToHdArt, HdArtGet, HdArtLater, HdArtStop, HdArtUse, HdArtRemove,
+                      BuildNew, BuildNewWide, BuildOpen, BuildDrive, BuildSave, BuildCopy, BuildDelete, BuildSaveLeave, BuildLeave, DriveEnd, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -180,7 +183,7 @@ private:
     bool launch_screen() const;     // attract mode, no menu, offline
     bool launch_visible() const;    // ... and not resting: the menu is shown
     bool board() const;             // the main menu or a page it opened is on screen
-    enum class Launch { Play, TimeTrial, Online, HowTo, Options, Mods, ToArcade, ToSnes, ToNes, AddVersion, Exit };
+    enum class Launch { Play, TimeTrial, Builder, Online, HowTo, Options, Mods, ToArcade, ToSnes, ToNes, AddVersion, Exit };
     std::vector<Launch> launch_ids() const;  // the main menu's lines, in order
     void launch_press(int i);
     std::vector<MenuLine> launch_lines() const;
@@ -205,7 +208,44 @@ private:
     BestTimes best_times_;
     int trial_layouts() const;     // 8 on the arcade, 16 on the SNES
     bool trial_has_reverse() const;  // the chosen layout runs the other way (not the SNES Boulder Hill)
-    int trial_track() const { return trial_layout_ + (trial_reverse_ && trial_has_reverse() ? trial_layouts() : 0); }
+    int trial_track() const {
+        if (drive_) return kDriveTrack;
+        if (const CustomTrack* c = trial_custom()) return c->key;
+        return trial_layout_ + (trial_reverse_ && trial_has_reverse() ? trial_layouts() : 0);
+    }
+    // Tracks of the player's own, after the eight on the arcade's Time Trial page (revision
+    // 4): the samples, then the .track files in the tracks folder. Each is known by a
+    // number from 1000 up for its best times and ghost, made from its text, so a changed
+    // track starts a new list.
+    struct CustomTrack {
+        std::string file;  // empty for a sample
+        track::TrackDesc desc;
+        int key = 0;
+        std::shared_ptr<const track::BuiltTrack> built;
+    };
+    std::vector<CustomTrack> custom_tracks_;
+    std::filesystem::path tracks_dir() const { return data_dir_ / "tracks"; }
+    void scan_custom_tracks();
+
+    // The track builder (arcade revision 4), opened from the main menu on a new track, one of
+    // the player's own or a copy of a sample. The game waits behind it. A test drive is a Time
+    // Trial on the track as it stands, saved or not: it keeps no best times and no ghost, and
+    // ends back in the builder.
+    static constexpr int kDriveTrack = 999;  // its number among the Time Trial's tracks
+    std::unique_ptr<TrackBuilder> builder_;
+    bool drive_ = false;
+    bool build_delete_sure_ = false;  // Delete was pressed once
+    bool building() const { return builder_ && trial_ == TrialStage::Off; }
+    bool builder_available() const { return edition_ == Edition::Arcade && !net_ && offroad_ && romset_.version == GameVersion::Rev4; }
+    std::vector<int> builder_rows() const;  // custom_tracks_ as the builder's page lists them: the player's own first
+    void open_builder(track::TrackDesc t, std::string file);
+    void leave_builder();
+    bool save_track(bool as_new);
+    void start_drive();
+    void builder_asks();
+    int trial_choices() const;  // the eight, plus the custom tracks where they can be raced
+    const CustomTrack* trial_custom() const;  // the chosen one, if it is a custom track
+    const CustomTrack* custom_by_key(int key) const;
     std::string trial_layout_name(int layout) const;
     std::string trial_track_name(int track) const;
     std::string trial_time_text(int time) const;
@@ -214,7 +254,7 @@ private:
     int trial_board(int track) const { return (edition_ == Edition::Nes ? 300 : edition_ == Edition::Snes ? 200 : 100) + track; }
     bool trial_available() const;
     std::filesystem::path best_times_path() const { return game_dir_ / "best-times.txt"; }
-    void start_trial();
+    void start_trial(std::shared_ptr<const track::BuiltTrack> drive = nullptr);
     void restart_trial();
     void end_trial(Page then);
     void drop_trial();  // before the version, the romset or the mods change, or going online
@@ -249,7 +289,8 @@ private:
     // Steps: menu back up down left right confirm quit, coin (held 10 game frames), nitro (6),
     // rewind=N (held for N displayed frames), click=X/Y (render pixels), size=WxH (window size),
     // key=NAME (a key press), text=TEXT (typed text, no commas), shot=FILE.bmp. Frames count
-    // displayed frames.
+    // displayed frames. For the track builder: move=X/Y, down=X/Y, up=X/Y (the left button),
+    // rclick=X/Y, wheel=N, and with pad=: button=NAME (as SDL names them), stick=X/Y (-100 to 100).
     void run_ui_script(std::vector<Action>& actions);
     void pace_frame(Uint64 frame_start);
     Uint64 next_frame_ns_ = 0;
@@ -263,6 +304,9 @@ private:
     long ui_frame_ = 0;
     std::string ui_shot_;
     SDL_JoystickID script_pad_ = 0;
+    static constexpr SDL_MouseID kScriptMouse = 777;  // tells scripted mouse events from the desk's
+    int script_button_ = -1;  // the pretend controller's button being pressed
+    long script_button_until_ = 0;
     std::string ui_text_;  // the text of a scripted text=... step, kept until SDL reads it
     int coin_frames_ = 0;
     // Play on the title screen: a coin (the SNES's Start) once a second until a game begins,

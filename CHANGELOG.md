@@ -2,6 +2,13 @@
 
 Notable changes, newest first.
 
+## [Unreleased]
+
+- A track builder, on the main menu of the arcade version (revision 4). Drag the road into shape, put jumps, dips, raised road, whoops, water, mounds, rocks, craters, pools, hills and billboards on it, and press Test Drive: a second later you are on it, with the game's own trucks and physics. It works with a mouse and keyboard or with a controller alone. The picture you draw is the one you race
+- Widescreen tracks: a track can be as wide as the arcade game's own, or fill a 16:9 screen
+- Time Trial has your own tracks after the game's eight, and four examples: Sidewinder, Bow Tie, Quarry Run and Fish Hook. Each has its own best times and ghost. They don't count for the shared leaderboards
+- A track is a small text file in the `tracks` folder of your data folder: send it to a friend, or write one by hand. [docs/track-builder.md](docs/track-builder.md) has the guide and the file's format
+
 ## [0.13.0] - 2026-12-17
 
 - The SNES version in HD: all sixteen tracks newly painted, each to the SNES's own view of it, with 3D trucks driven by the cartridge's own physics, for the USA, European and Japanese cartridges. Eight are the arcade's tracks; the other eight, from Cutoff Pass to Volcano Valley, are in HD for the first time. The lap board, the track's name, the starter and the rest of the game's own pictures stay as they were, the dust and splashes become soft clouds, the picture fades in and out with the console's, and Original View still flips back

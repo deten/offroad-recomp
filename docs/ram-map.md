@@ -67,6 +67,19 @@ Found in the code and checked by racing tracks made from nothing ([phase0-resear
 
 A surface is 4 bytes: the normal's X, Y and Z (its length about 127), then the height at the cell's near left corner. Bit 7 of Z is water, which splashes but does not slow a truck. A surface whose Z is below 26 (hex) is a wall.
 
+How a truck meets a wall (the fixed ROM, revision 4; all numbers hex unless said otherwise):
+
+| Code | Does |
+|---|---|
+| B5CD–B74F | Tests the truck's four wheels one by one: points about a cell out, 45 and 135 degrees to each side of the way it faces. If the surface under one is a wall, calls BC44 and tests the same wheel again, until it is clear |
+| B470 | Finds the surface under a point: B, C and A are its normal's X, Y and Z. Called from B5CD–B74F only |
+| BC44 | The truck has met a wall: marks E73E, plays sound 21 and sees to the flags |
+| BCAD | Halves the normal's X and Y and compares each with 13, which leaves one of 8 directions. Moves the truck (E688 its X, E68A its Y, in cells with 8 bits of fraction) to the cell's edge, or to its diagonal, and puts the direction's angle in B: 0 is +X, 40 is +Y, 100 to the turn |
+| BDAB | Turns the truck by the angle in B, which can be any. If its direction (E6AD) is already within 40 of B, nothing changes. A glancing hit sets the direction to B plus or minus 38, 11 degrees (decimal) off the wall's line |
+| BE55 | A hit within about 22 degrees (decimal) of square on sends the truck back instead: its speed (E6B0) becomes D800 |
+
+So the game knows walls at 8 angles only, and moves a truck out by whole cells. Its own tracks are made to suit: their slanted walls are cells cut along the diagonal, half level road and half one wall at 45 degrees. [phase0-research.md](phase0-research.md), section 20.5, has what the port does for walls at other angles.
+
 The computer trucks' line is a list of cells to steer for, 2 bytes each (X, Y), with these commands among them:
 
 | Bytes | Meaning |

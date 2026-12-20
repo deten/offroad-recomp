@@ -56,6 +56,35 @@ struct BoardView {
     std::string corner;   // small, bottom right
 };
 
+// The track builder's frame: everything round the track's picture.
+struct EditorView {
+    std::string name;
+    bool changed = false;  // since it was saved
+    std::vector<std::string> pieces;
+    int piece = 0;
+    std::string heading;  // what the settings below are of
+    struct Row {
+        std::string label, value;
+        bool words = false, typing = false;
+    };
+    std::vector<Row> rows;
+    int row = -1;  // the one the controller is on
+    bool can_undo = false, can_redo = false;
+    bool ready = false;       // it can be raced
+    std::string state;        // "Lap 114", on the sticker beside the name
+    std::string line;         // along the kerb
+    bool line_bad = false;    // a problem
+    std::vector<std::pair<std::string, std::string>> legend;
+    std::string corner;
+    SDL_FPoint pointer{-1, -1};  // the mouse, in window pixels
+};
+// Something in that frame to press.
+struct EditorHit {
+    enum Kind { None, Piece, Row, Less, More, Undo, Redo, Save, Menu, Drive } kind = None;
+    int index = 0;
+    SDL_FRect area{};
+};
+
 // Text overlays drawn on top of the game, at window resolution.
 // Uses SDL's built-in 8x8 debug font, scaled to at least 24 px at 1080p (the Steam Deck and
 // Steam Machine guidance) times the Menu Size setting. Any text can hold the symbols of keys
@@ -83,6 +112,12 @@ public:
     // lines not drawn as a bar).
     SDL_FRect board_back(int look);
     std::vector<SDL_FRect> board(const BoardView& v);
+    // The track builder: editor_back draws the background and returns where the picture goes,
+    // editor the rest over it, and returns what can be pressed.
+    SDL_FRect editor_back(float aspect);
+    std::vector<EditorHit> editor(const EditorView& v);
+    // A few words on a dark plate, its middle at x, kept inside `in` (window pixels).
+    void tag(float x, float y, const std::string& s, SDL_Color c, const SDL_FRect& in);
     // A one-line bar of control hints along the bottom (or top) edge; returns its height.
     float hint_bar(const std::string& hints, float alpha, bool top = false);
     // A short message near the bottom that fades out.
@@ -107,6 +142,8 @@ private:
     void slant(float x, float y, float w, float h, float cut, SDL_Color c);
     // Text from the 8x8 font, `h` units tall, leaning right by skew * h, thickened when bold.
     void big(float x, float y, float h, const std::string& s, SDL_Color c, float skew = 0.22f, bool bold = true);
+    void kerb(float ex, const std::string& line, SDL_Color c);
+    void legend_strip(float ex, const std::vector<std::pair<std::string, std::string>>& legend, const std::string& corner);
     void sticker(float x, float y, const std::string& s, SDL_Color bg, SDL_Color fg);
     void meter(float x, float y, float w, float level);
     SDL_Texture* glyphs(const std::string& s);

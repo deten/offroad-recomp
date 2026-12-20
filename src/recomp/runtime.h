@@ -29,6 +29,11 @@ public:
     // The scheduler's `step()` of the I/O instruction it stopped at, followed by run().
     void run_after_io(z80::Cpu& c, std::uint64_t target) { run(c, target, true); }
 
+    // ROM bytes changed since the build (a custom track's code patches, in region 0): code
+    // that has an instruction on one of them runs on the interpreter until they are set again,
+    // which reads the ROM as it is. Empty: everything compiled runs again.
+    void set_changed_bytes(const std::vector<std::uint32_t>& offsets);
+
     // Entry points met at run time that discovery had not found.
     bool has_new_entries() const { return !recorded_.empty(); }
     std::string entries_text() const;
@@ -51,6 +56,9 @@ private:
         std::uint32_t insn = 0;  // entry index within the unit
     };
     std::vector<std::vector<Slot>> unit_at_;  // per region, per offset
+    std::vector<std::uint8_t> unit_off_;      // per unit: left to the interpreter
+    std::vector<std::uint32_t> changed_;      // set_changed_bytes(), applied after a build too
+    void apply_changed();
     std::set<CodeKey> recorded_;
     bool last_hit_ = true;
     std::size_t source_size_ = 0;
