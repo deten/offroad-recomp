@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "input/input.h"
+#include "input/pad_pointer.h"
 #include "track/track_edit.h"
 #include "ui/overlay.h"
 
@@ -33,6 +34,7 @@ public:
     // What the player asked for that isn't done here.
     enum class Ask { None, Menu, Save, Drive };
     Ask take_ask();
+    bool asking() const { return ask_ != Ask::None; }
 
     void handle_event(const SDL_Event& e);
     // Once a picture: the controllers' sticks and held buttons.
@@ -67,6 +69,11 @@ private:
 
     void press(bool hold);  // the left button or A; hold: let go when the button is
     void release();
+    // A: a tap takes hold and another puts down; held, it puts down when it is let go.
+    void press_a();
+    void release_a();
+    void undo_redo(bool redo);
+    void point(const std::vector<PadInfo>& pads, double dt);  // the sticks
     void back(bool to_menu);  // the right button, B, Esc: let go, put the piece away, deselect
     void remove();
     void step_piece(int dir);
@@ -75,7 +82,8 @@ private:
     void start_typing(int row);
     void finish_typing(bool keep);
     void typed(const std::string& s);
-    void pick_letter(int dir);
+    void press_key(int key);  // of the keyboard on the screen
+    int pad_click(const SDL_GamepadButtonEvent& b);  // the button, with the trackpad pressed as A
     void follow();  // what is held, to where the pointer is
     void marks();
     void line(const std::vector<SDL_FPoint>& p, float width, SDL_Color c, bool closed);
@@ -95,9 +103,22 @@ private:
     bool pad_ = false;         // a controller was used last
     bool placed_ = false;      // the pointer has been somewhere
     bool holding_ = false;     // the button that took hold is still down
+    bool a_down_ = false, a_new_ = false;  // A is down since it took hold; of a piece it put there
+    Uint64 a_ms_ = 0;
+    SDL_FPoint a_at_{0, 0};
+    bool fine_ = false;        // the right stick is moving the selected one
+    bool fine_wait_ = false;   // and has to be let go first
+    bool settle_ = false;      // the left stick moved the pointer last: it may settle on a mark
+    PadSlide slide_;           // a thumb on the right trackpad (of a Steam Controller or Deck)
+    bool slid_ = false;        // and it moved the pointer last
+    SDL_JoystickID slide_pad_ = 0;
+    bool view_down_ = false, view_held_ = false;  // the View button: undo, and redo when held
+    Uint64 view_ms_ = 0;
     bool show_marks_ = true;
     int row_ = 0;
     int typing_ = -1;          // the row being typed in
+    bool keys_ = false;        // with the keyboard on the screen
+    int key_ = 0;
     std::string words_;
     std::string note_;
     bool note_bad_ = false;
@@ -105,7 +126,6 @@ private:
     Uint64 last_ns_ = 0;
     int held_dir_ = 0, held_row_ = 0;  // the D-pad, held
     Uint64 repeat_ns_ = 0;
-    bool trigger_[2] = {false, false};
     std::vector<EditorHit> hits_;
     SDL_FRect map_{};
 

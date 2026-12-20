@@ -4,7 +4,7 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
-- A track builder, on the main menu of the arcade version (revision 4). Drag the road into shape, put jumps, dips, raised road, whoops, water, mounds, rocks, craters, pools, hills and billboards on it, and press Test Drive: a second later you are on it, with the game's own trucks and physics. It works with a mouse and keyboard or with a controller alone. The picture you draw is the one you race
+- A track builder, on the main menu of the arcade version (revision 4). Drag the road into shape, put jumps, dips, raised road, whoops, water, mounds, rocks, craters, pools, hills and billboards on it, and press Test Drive: a second later you are on it, with the game's own trucks and physics. It works with a mouse and keyboard, or with a controller alone: the pointer settles on what you aim at, the right stick nudges it, a Steam Controller's or Steam Deck's right trackpad points as a laptop's does, and names are typed on a keyboard on the screen. The picture you draw is the one you race
 - Widescreen tracks: a track can be as wide as the arcade game's own, or fill a 16:9 screen
 - Time Trial has your own tracks after the game's eight, and four examples: Sidewinder, Bow Tie, Quarry Run and Fish Hook. Each has its own best times and ghost. They don't count for the shared leaderboards
 - A track is a small text file in the `tracks` folder of your data folder: send it to a friend, or write one by hand. [docs/track-builder.md](docs/track-builder.md) has the guide and the file's format

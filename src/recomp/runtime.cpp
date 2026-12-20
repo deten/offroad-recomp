@@ -1,5 +1,7 @@
 #include "recomp/runtime.h"
 
+#include <algorithm>
+
 #include "recomp/translate.h"
 
 namespace offroad::recomp {

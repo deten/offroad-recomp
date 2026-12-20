@@ -23,8 +23,8 @@ std::string arrow_keys_symbols();
 
 // A controller binding ("a", "righttrigger") as it looks on that kind of controller.
 std::string pad_symbol(const std::string& binding, SDL_GamepadType type);
-// The D-pad with the arms to press lit, or the left stick.
-enum class PadMove { Any, UpDown, LeftRight, Stick, StickSteer };
+// The D-pad with the arms to press lit, or a stick: the left one unless it says Right.
+enum class PadMove { Any, UpDown, LeftRight, Stick, RightStick, StickSteer };
 std::string pad_move_symbol(PadMove m, SDL_GamepadType type);
 
 // A string cut into its words and its symbols.

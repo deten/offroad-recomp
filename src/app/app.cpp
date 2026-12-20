@@ -1044,7 +1044,11 @@ void App::handle(Action a) {
             else if (page_ != Page::Closed) close_menu();
             else if (show_pads_) show_pads_ = false;
             else if (launch_visible()) title_hover_ = int(launch_ids().size()) - 1;  // the main menu has no pause: on to Exit
-            else if (machine_) open_menu(Page::Pause);
+            else if (building()) {  // closed and opened again within a frame
+                builder_->rest();
+                build_delete_sure_ = false;
+                open_menu(Page::BuildMenu);
+            } else if (machine_) open_menu(Page::Pause);
             else running_ = false;  // nothing to pause on the romset screen
             break;
         case Action::Back:
@@ -2903,7 +2907,8 @@ void App::run_ui_script(std::vector<Action>& actions) {
             SDL_PushEvent(&k);
             input_.script_key(k.key.scancode, down);
         }
-        // pad=KIND plugs in a pretend controller (xbox360, xbox, ps3, ps4, ps5, switch, steam,
+        // touch=X/Y puts a finger on its right trackpad, X and Y 0 to 100, and touch=up lifts it
+        // (steam only). pad=KIND plugs in a pretend controller (xbox360, xbox, ps3, ps4, ps5, switch, steam,
         // gamecube), to check the symbols shown for it; another pad= takes its place.
         if (w.rfind("pad=", 0) == 0) script_pad(w.substr(4));
         if (w.rfind("size=", 0) == 0) {  // size=WxH: resize the window (a Steam Deck is 1280x800)
@@ -2951,9 +2956,20 @@ void App::run_ui_script(std::vector<Action>& actions) {
                 script_button_until_ = ui_frame_ + 2;
                 SDL_SetJoystickVirtualButton(j, script_button_, true);
             }
+            for (const bool down : {true, false})  // hold=a keeps it down until let=a
+                if (w.rfind(down ? "hold=" : "let=", 0) == 0)
+                    SDL_SetJoystickVirtualButton(j, int(SDL_GetGamepadButtonFromString(w.c_str() + (down ? 5 : 4))), down);
             if (w.rfind("stick=", 0) == 0 && w.find('/') != std::string::npos) {
                 SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, Sint16(std::atof(w.c_str() + 6) * 327));
                 SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTY, Sint16(std::atof(w.c_str() + w.find('/') + 1) * 327));
+            }
+            if (w == "touch=up") SDL_SetJoystickVirtualTouchpad(j, 1, 0, false, 0, 0, 0);
+            else if (w.rfind("touch=", 0) == 0 && w.find('/') != std::string::npos)
+                SDL_SetJoystickVirtualTouchpad(j, 1, 0, true, float(std::atof(w.c_str() + 6) / 100),
+                                               float(std::atof(w.c_str() + w.find('/') + 1) / 100), 1);
+            if (w.rfind("rstick=", 0) == 0 && w.find('/') != std::string::npos) {
+                SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTX, Sint16(std::atof(w.c_str() + 7) * 327));
+                SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, Sint16(std::atof(w.c_str() + w.find('/') + 1) * 327));
             }
         }
         if (w.rfind("click=", 0) == 0) {
@@ -2984,6 +3000,8 @@ void App::script_pad(const std::string& kind) {
         d.naxes = SDL_GAMEPAD_AXIS_COUNT;
         d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
         d.name = p.kind;
+        const SDL_VirtualJoystickTouchpadDesc pads2[2] = {{1, {}}, {1, {}}};  // a Steam Controller's two
+        if (kind == "steam") d.ntouchpads = 2, d.touchpads = pads2;
         script_pad_ = SDL_AttachVirtualJoystick(&d);
         if (!script_pad_) SDL_Log("No pretend controller: %s", SDL_GetError());
     }
@@ -3882,6 +3900,7 @@ void App::tick() {
             const bool mouse = e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
                                e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_MOUSE_WHEEL;
             if (!(mouse && ui_script_active() && e.motion.which != kScriptMouse)) builder_->handle_event(e);
+            if (builder_->asking()) break;  // what follows is for the page it opens
             continue;
         }
         if (!ui_script_active()) handle_mouse(e);  // scripted runs: the desk's pointer is not part of the test

@@ -70,6 +70,8 @@
 #include "present/hd_board.h"
 #include "present/hd_scene.h"
 #include "present/image_ops.h"
+#include "input/pad_keys.h"
+#include "input/pad_pointer.h"
 #include "input/step_repeat.h"
 
 const std::filesystem::path& test_temp();  // in test_main.cpp
@@ -4562,6 +4564,102 @@ static void test_custom_track() {
 
 // The track builder's editing: taking hold, moving, adding, undo; and the pieces on the road
 // staying where they are on the map when the road or the start line moves.
+// The controller's pointer: it settles on a mark near where the stick is let go, is slower
+// beside one, and is held by none of them.
+static void test_pad_pointer() {
+    const std::vector<PadTarget> marks{{100, 100}, {130, 100}};
+    constexpr double dt = 1 / 60.0;
+    for (int a = 0; a < 16; ++a) {  // let go 10 pixels off, on any side
+        PadPointer p{100 + 10 * std::cos(a * .3927), 100 + 10 * std::sin(a * .3927)};
+        for (int i = 0; i < 30; ++i) CHECK(!p.move(.05, -.05, dt, marks));
+        CHECK(std::hypot(p.x - 100, p.y - 100) < .1);
+    }
+    PadPointer far{100, 80};
+    for (int i = 0; i < 60; ++i) far.move(0, 0, dt, marks);
+    CHECK(far.x == 100 && far.y == 80);
+    auto frames = [&](double push, const std::vector<PadTarget>& m) {  // from x 70 to x 130, over a mark
+        PadPointer p{70, 100};
+        int n = 0;
+        while (p.x < 130 && n < 5000) p.move(push, 0, dt, m), ++n;
+        return n;
+    };
+    for (const double push : {.3, .5, 1.0}) {
+        const int plain = frames(push, {}), past = frames(push, {{100, 100}});
+        CHECK(past > plain && past < plain * 2);
+    }
+    PadPointer leave{100, 100};  // a gentle push is enough to get off one
+    int n = 0;
+    while (leave.x < 109 && n < 600) leave.move(.4, 0, dt, {{100, 100}}), ++n;
+    CHECK(n < 60);
+    PadPointer across{0, 120};  // a wide track's picture in about two seconds
+    for (n = 0; across.x < 427; ++n) across.move(1, 0, dt, {});
+    CHECK(n > 100 && n < 140);
+    CHECK(PadPointer::nearest(115, 100, {{100, 100, 1.5}, {130, 100}}, 20)->x == 130);
+}
+
+// A thumb on a trackpad: resting and pressing don't move the pointer, a slow slide is precise,
+// a sweep goes further.
+static void test_pad_slide() {
+    constexpr double dt = 1 / 120.0;
+    PadSlide s;
+    s.touch(.5, .5);
+    for (int i = 0; i < 60; ++i) s.to(.5 + .006 * std::sin(i), .5 + .006 * std::cos(i * 1.3));  // resting
+    auto [x, y] = s.take(dt);
+    CHECK(x == 0 && y == 0);
+    double moved = 0;  // slowly across a tenth of the pad, a little each time
+    for (int i = 1; i <= 50; ++i) {
+        s.to(.5 + .1 * i / 50, .5);
+        moved += s.take(dt).first;
+    }
+    CHECK(moved > .088 * PadSlide::kSlow && moved < .1 * PadSlide::kSlow * 1.1);  // without a jump
+    s.press();  // pressed down: the thumb rolls a little
+    s.to(s.fx + .03, s.fy - .02);
+    CHECK(s.take(dt).first == 0);
+    PadSlide fast;  // swept across half the pad in a tenth of a second
+    fast.touch(.2, .5);
+    double far = 0;
+    for (int i = 1; i <= 12; ++i) {
+        fast.to(.2 + .5 * i / 12, .5);
+        far += fast.take(dt).first;
+    }
+    CHECK(far > moved * 5 * 1.6);
+    fast.lift();
+    fast.to(.9, .9);  // a new touch starts where the thumb lands, not where it left
+    CHECK(fast.take(dt).first == 0);
+    PadPointer p{100, 100};  // and past a mark, slower
+    p.slide(5, 0, {{103, 100}});
+    CHECK(p.x > 101 && p.x < 104);
+    PadPointer q{100, 100};
+    q.slide(5, 0, {});
+    CHECK(q.x == 105);
+}
+
+// The keyboard on the screen: every letter a name can have is on it once, and each key can be
+// got to from any other.
+static void test_pad_keys() {
+    const auto& k = pad_keys();
+    std::string letters;
+    for (const PadKey& q : k)
+        if (q.kind == PadKey::Letter) letters += q.text;
+    std::sort(letters.begin(), letters.end());
+    CHECK(letters == "!&'-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    CHECK(k[10].text == "Q");
+    std::set<int> seen{0};
+    std::vector<int> todo{0};
+    while (!todo.empty()) {
+        const int at = todo.back();
+        todo.pop_back();
+        for (const auto& [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+            const int to = pad_key_next(at, dx, dy);
+            CHECK(to >= 0 && to < int(k.size()) && to != at);
+            if (dx) CHECK(pad_key_next(to, -dx, 0) == at);
+            if (seen.insert(to).second) todo.push_back(to);
+        }
+    }
+    CHECK(seen.size() == k.size());
+    CHECK(k[std::size_t(pad_key_next(10, 0, 1))].text == "A" && k[std::size_t(pad_key_next(0, 0, -1))].text == "&");
+}
+
 static void test_track_editor() {
     using namespace track;
     auto built = [](const TrackDesc& t, std::string* why = nullptr, Point* where = nullptr) {
@@ -5723,6 +5821,9 @@ int main(int argc, char** argv) {
     test_symbols();
     test_hd_art();
     test_custom_track();
+    test_pad_pointer();
+    test_pad_slide();
+    test_pad_keys();
     test_track_editor();
     test_snes_cart();
     test_w65816_cycles();

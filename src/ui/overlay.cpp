@@ -1,3 +1,4 @@
+#include "input/pad_keys.h"
 #include "ui/overlay.h"
 
 #include <algorithm>
@@ -560,6 +561,29 @@ std::vector<EditorHit> Overlay::editor(const EditorView& v) {
     button(EditorHit::Save, "SAVE", kX, y + 41, 141, 34, true, false);
     button(EditorHit::Menu, "MENU", kX + 147, y + 41, 141, 34, true, false);
     button(EditorHit::Drive, "TEST DRIVE", kX, y + 84, 288, 44, v.ready, v.ready);
+
+    if (v.key >= 0) {  // the keyboard, over the lower half of the picture
+        constexpr float kKey = 54, kPitch = 60, kLeft = 186;
+        const auto& keys = pad_keys();
+        const float top = 268 + ex, wide = kPitch * 10 - (kPitch - kKey);
+        box(kLeft - 14, top - 8, wide + 34, 322, kKerb);
+        box(kLeft - 20, top - 14, wide + 40, 322, {10, 13, 38, 245});
+        big(kLeft, top + 6, 12, upper_text(v.typing_what), kDim, 0, true);
+        const std::string count = std::to_string(v.typing.size()) + "/" + std::to_string(v.typing_most);
+        big(kLeft + wide - float(count.size()) * 12, top + 6, 12, count, kDim, 0, true);
+        const std::string words = v.typing + ((SDL_GetTicks() / 400) % 2 == 0 ? "_" : " ");
+        big(kLeft + (wide - float(words.size()) * 20) / 2, top + 2, 20, words, kGold, 0, true);
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            const PadKey& q = keys[i];
+            const float x = kLeft + q.x * kPitch, ky = top + 36 + float(q.row) * 52, w = q.w * kPitch - (kPitch - kKey), h = 46;
+            const bool on = int(i) == v.key || over(x, ky, w, h);
+            if (on) box(x + 3, ky + 3, w, h, kKerb);
+            box(x, ky, w, h, on ? kGold : q.kind == PadKey::Letter ? SDL_Color{44, 53, 119, 255} : SDL_Color{70, 79, 150, 255});
+            const float th = q.kind == PadKey::Letter ? 20.0f : 14.0f;
+            big(x + (w - float(q.text.size()) * th) / 2, ky + (h - th) / 2, th, q.text, on ? kBlack : kText, 0, true);
+            hit(EditorHit::Key, int(i), x, ky, w, h);
+        }
+    }
 
     kerb(ex, v.line, v.line_bad ? SDL_Color{255, 150, 140, 255} : kGold);
     legend_strip(ex, v.legend, v.corner);

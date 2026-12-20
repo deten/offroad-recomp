@@ -197,6 +197,7 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
         case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
         case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
         case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+            if (e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) last_pad_ = e.gtouchpad.which;
             if (PadInfo* p = find(e.gtouchpad.which)) {
                 const int tp = e.gtouchpad.touchpad, fi = e.gtouchpad.finger;
                 if (tp >= 0 && tp < 2 && fi >= 0 && fi < 2) {

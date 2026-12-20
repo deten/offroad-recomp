@@ -77,10 +77,13 @@ struct EditorView {
     std::vector<std::pair<std::string, std::string>> legend;
     std::string corner;
     SDL_FPoint pointer{-1, -1};  // the mouse, in window pixels
+    int key = -1;                // the keyboard on the screen: the key picked; -1: not shown
+    std::string typing, typing_what;  // the words so far, and what they are
+    int typing_most = 0;         // how many letters they can have
 };
 // Something in that frame to press.
 struct EditorHit {
-    enum Kind { None, Piece, Row, Less, More, Undo, Redo, Save, Menu, Drive } kind = None;
+    enum Kind { None, Piece, Row, Less, More, Undo, Redo, Save, Menu, Drive, Key } kind = None;
     int index = 0;
     SDL_FRect area{};
 };

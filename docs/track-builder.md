@@ -20,23 +20,26 @@ What you see is what you race: the picture in the builder is the one the race us
 
 | | Mouse and keyboard | Controller |
 |---|---|---|
-| Point | Mouse | Left stick |
-| Move a corner, a piece or the start line | Drag it | A to take hold, A again to put it down |
+| Point | Mouse | Left stick, or the right trackpad on a Steam Controller or Steam Deck |
+| Move a corner, a piece or the start line | Drag it | Hold A and move it, or tap A to pick it up and again to put it down |
 | Add a corner | Drag a **+** | The same, with A |
 | Choose a piece | Click it, or Tab and Shift+Tab | LB and RB |
-| Place it | Click | A |
+| Move it a little | The arrow keys, with it selected | Right stick, with it selected |
+| Place it | Click | A. Keep it held to move the piece before you let go |
 | Take something away | Right click, Delete or Backspace | X |
 | Put the piece away | Right click on bare ground, or Esc | B |
 | Change a setting | The arrows beside it, or the wheel over it. With nothing selected, the arrow keys too | D-pad |
 | Size, height | Wheel, Shift and wheel, over the piece | D-pad |
-| Type a name or a sign | Click its row, or Enter | D-pad: up and down change the letter, right adds one, left takes one away. A keeps it, B leaves it as it was |
-| Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | Left and right trigger |
+| Type a name or a sign | Click its row, or Enter | D-pad right on its row brings up a keyboard. A types, X deletes, Y is a space, Menu keeps it and B leaves it as it was |
+| Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | View (Back) button; hold it to redo |
 | Test drive | T or F5 | Y |
-| Save | Ctrl+S | View (Back) button |
+| Save | Ctrl+S | Menu, then Save |
 | Hide the dots and lines | H | Press the right stick |
 | Menu | Esc | Menu (Start) button |
 
-With something selected, the arrow keys move it a little at a time. The buttons are named as on an Xbox controller; the bar at the bottom of the screen shows your own controller's.
+With a controller, the pointer slows down near the dots and settles on one when you let go of the stick close to it.
+
+On a Steam Controller or a Steam Deck, the right trackpad points as a laptop's does: slide your thumb to move the pointer, lift it near a dot to settle there, and press the pad down as you would A, held to drag or tapped to pick up. A thumb resting on the pad doesn't move anything. With Steam Input on, Steam keeps the trackpads to itself; set the right trackpad to act as a mouse in the controller settings instead, and it points the same way. The buttons are named as on an Xbox controller; the bar at the bottom of the screen shows your own controller's.
 
 ## The pieces
 

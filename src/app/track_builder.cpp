@@ -4,6 +4,9 @@
 #include <cctype>
 #include <cmath>
 
+#include "input/pad_keys.h"
+#include "input/pad_pointer.h"
+
 namespace offroad {
 
 using track::Piece;
@@ -16,11 +19,12 @@ namespace {
 constexpr SDL_Color kChalk{244, 241, 234, 255}, kGold{255, 210, 31, 255}, kKerb{224, 36, 42, 255}, kBlack{0, 0, 0, 255},
     kSky{120, 200, 255, 255};
 constexpr double kReach = 7;  // how near the pointer takes hold of a mark, in the picture's pixels
+constexpr Uint64 kTapMs = 220, kLongMs = 600;  // A let go sooner than this was a tap
 constexpr int kSharp = 4;     // the picture is drawn from one this many times as large
 
 SDL_FColor fc(SDL_Color c) { return {c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, c.a / 255.0f}; }
 
-// The letters a name or a sign can have, in the order the controller goes through them.
+// The letters a name or a sign can have.
 constexpr const char* kLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789-!'.&";
 
 } // namespace
@@ -67,7 +71,8 @@ TrackBuilder::Ask TrackBuilder::take_ask() {
 void TrackBuilder::rest() {
     if (typing_ >= 0) finish_typing(true);
     if (ed_) ed_->drop();
-    holding_ = false;
+    holding_ = a_down_ = fine_ = fine_wait_ = settle_ = view_down_ = slid_ = false;
+    slide_.lift();
     held_dir_ = held_row_ = 0;
     last_ns_ = 0;
     SDL_ShowCursor();
@@ -187,6 +192,7 @@ void TrackBuilder::press(bool hold) {
         holding_ = false;
         return;
     }
+    a_new_ = false;
     if (!on_map(at_)) return;
     Ref r = under(at_);
     if (!r && piece_ != Piece::Move) {
@@ -204,7 +210,7 @@ void TrackBuilder::press(bool hold) {
             return;
         }
         row_ = 0;
-        if (!hold) return;  // the controller: put down where it points, and on to the next
+        a_new_ = true;
     }
     if (!r) {
         ed_->select({});
@@ -224,7 +230,35 @@ void TrackBuilder::release() {
     ed_->drop();
 }
 
+void TrackBuilder::press_a() {
+    const bool had = ed_->dragging();
+    if (fine_) fine_ = false, fine_wait_ = true;
+    press(false);
+    a_down_ = !had && ed_->dragging();
+    a_ms_ = SDL_GetTicks();
+    a_at_ = at_;
+}
+
+void TrackBuilder::release_a() {
+    if (!a_down_) return;
+    a_down_ = false;
+    if (!ed_->dragging()) return;
+    const Uint64 ms = SDL_GetTicks() - a_ms_;
+    const double moved = std::hypot(at_.x - a_at_.x, at_.y - a_at_.y) * 240 / std::max(1.0f, map_.h);
+    if (!a_new_ && ms < (moved > 2.5 ? kTapMs : kLongMs)) return;  // a tap: it stays in hand
+    if (!a_new_ || ms >= kTapMs) follow();
+    ed_->drop();
+}
+
+void TrackBuilder::undo_redo(bool redo) {
+    if (ed_->dragging()) back(false);  // what is in hand goes back first
+    else if (redo) note(ed_->redo() ? "Put back" : "Nothing to put back");
+    else note(ed_->undo() ? "Undone. Hold the button to put it back" : "Nothing to undo");
+}
+
 void TrackBuilder::back(bool to_menu) {
+    if (fine_) fine_ = false, fine_wait_ = true;
+    a_down_ = false;
     if (ed_->dragging()) {
         ed_->cancel();
         holding_ = false;
@@ -275,13 +309,17 @@ void TrackBuilder::start_typing(int row) {
     if (row < 0 || row >= int(s.size()) || !s[std::size_t(row)].words || ed_->dragging()) return;
     typing_ = row_ = row;
     words_ = s[std::size_t(row)].value;
-    SDL_StartTextInput(window_);
+    keys_ = pad_;
+    key_ = 10;  // Q
+    // A Steam Deck would bring up a keyboard of its own over this one.
+    if (!keys_ || !SDL_HasScreenKeyboardSupport()) SDL_StartTextInput(window_);
 }
 
 void TrackBuilder::finish_typing(bool keep) {
     const auto s = ed_->settings();
     if (keep && typing_ >= 0 && typing_ < int(s.size())) ed_->set_words(s[std::size_t(typing_)].id, words_);
     typing_ = -1;
+    keys_ = false;
     SDL_StopTextInput(window_);
 }
 
@@ -295,16 +333,28 @@ void TrackBuilder::typed(const std::string& text) {
     }
 }
 
-// The controller's way to type: up and down go through the letters for the last place.
-void TrackBuilder::pick_letter(int dir) {
-    const std::string all = kLetters;
-    if (words_.empty()) {
-        words_ = "A";
-        return;
+void TrackBuilder::press_key(int key) {
+    const PadKey& k = pad_keys()[std::size_t(key)];
+    key_ = key;
+    switch (k.kind) {
+        case PadKey::Space: typed(" "); break;
+        case PadKey::Delete: if (!words_.empty()) words_.pop_back(); break;
+        case PadKey::Done: finish_typing(true); break;
+        default: {
+            // Capitals where a name has them: at the start of a word.
+            char c = k.text[0];
+            if (!words_.empty() && std::isalpha(static_cast<unsigned char>(words_.back()))) c = char(std::tolower(static_cast<unsigned char>(c)));
+            typed(std::string(1, c));
+            break;
+        }
     }
-    const std::size_t at = all.find(char(std::toupper(static_cast<unsigned char>(words_.back()))));
-    const int n = int(all.size());
-    words_.back() = all[std::size_t(((at == std::string::npos ? 0 : int(at)) + dir + n) % n)];
+}
+
+// Pressing the right trackpad down is A, on a controller that has two.
+int TrackBuilder::pad_click(const SDL_GamepadButtonEvent& b) {
+    if (b.button != SDL_GAMEPAD_BUTTON_MISC2 || SDL_GetNumGamepadTouchpads(SDL_GetGamepadFromID(b.which)) < 2) return b.button;
+    if (b.which == slide_pad_) slide_.press();
+    return SDL_GAMEPAD_BUTTON_SOUTH;
 }
 
 void TrackBuilder::handle_event(const SDL_Event& e) {
@@ -323,6 +373,12 @@ void TrackBuilder::handle_event(const SDL_Event& e) {
             return;
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             pointer(e.button.x, e.button.y);
+            if (keys_ && e.button.button == SDL_BUTTON_LEFT)
+                for (const EditorHit& h : hits_)
+                    if (h.kind == EditorHit::Key && SDL_PointInRectFloat(&at_, &h.area)) {
+                        press_key(h.index);
+                        return;
+                    }
             if (typing) finish_typing(true);
             if (e.button.button == SDL_BUTTON_RIGHT) {
                 const Ref r = under(at_);
@@ -408,44 +464,146 @@ void TrackBuilder::handle_event(const SDL_Event& e) {
             else if (k == SDLK_RETURN && !(e.key.mod & SDL_KMOD_ALT)) start_typing(row_);
             return;
         }
+        // The right trackpad of a Steam Controller or a Steam Deck points, as a laptop's does.
+        // (A PlayStation pad's one is the system's mouse on Linux already.)
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+        case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+            if (e.gtouchpad.touchpad != 1 || e.gtouchpad.finger != 0) return;
+            if (e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) {
+                if (e.gtouchpad.which == slide_pad_) slide_.lift();
+                return;
+            }
+            if (e.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN || e.gtouchpad.which != slide_pad_) {
+                slide_pad_ = e.gtouchpad.which;
+                slide_.touch(e.gtouchpad.x, e.gtouchpad.y);
+            } else {
+                slide_.to(e.gtouchpad.x, e.gtouchpad.y);
+            }
+            return;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            if (e.gdevice.which == slide_pad_) slide_.lift();
+            return;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
             if (!pad_ && !placed_) at_ = {map_.x + map_.w / 2, map_.y + map_.h / 2};
             pad_ = placed_ = true;
+            const int b = pad_click(e.gbutton);
             if (typing) {
-                switch (e.gbutton.button) {
-                    case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_START: finish_typing(true); break;
+                if (!keys_) {  // begun with the mouse or a keyboard
+                    keys_ = true;
+                    return;
+                }
+                switch (b) {
+                    case SDL_GAMEPAD_BUTTON_SOUTH: press_key(key_); break;
+                    case SDL_GAMEPAD_BUTTON_START: finish_typing(true); break;
                     case SDL_GAMEPAD_BUTTON_EAST: finish_typing(false); break;
-                    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: typed("A"); break;
-                    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: case SDL_GAMEPAD_BUTTON_WEST: if (!words_.empty()) words_.pop_back(); break;
+                    case SDL_GAMEPAD_BUTTON_WEST: if (!words_.empty()) words_.pop_back(); break;
+                    case SDL_GAMEPAD_BUTTON_NORTH: typed(" "); break;
                     default: break;
                 }
                 return;
             }
-            switch (e.gbutton.button) {
-                case SDL_GAMEPAD_BUTTON_SOUTH: press(false); break;
+            switch (b) {
+                case SDL_GAMEPAD_BUTTON_SOUTH: press_a(); break;
                 case SDL_GAMEPAD_BUTTON_EAST: back(true); break;
                 case SDL_GAMEPAD_BUTTON_WEST: remove(); break;
                 case SDL_GAMEPAD_BUTTON_NORTH: ask_ = Ask::Drive; break;
                 case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: step_piece(-1); break;
                 case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: step_piece(1); break;
                 case SDL_GAMEPAD_BUTTON_START: ask_ = Ask::Menu; break;
-                case SDL_GAMEPAD_BUTTON_BACK: ask_ = Ask::Save; break;
+                case SDL_GAMEPAD_BUTTON_BACK: view_down_ = true, view_held_ = false, view_ms_ = SDL_GetTicks(); break;
                 case SDL_GAMEPAD_BUTTON_RIGHT_STICK: show_marks_ = !show_marks_; break;
                 default: break;
             }
             return;
         }
-        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-            // The triggers: undo and redo, once a pull.
-            for (int i = 0; i < 2; ++i)
-                if (e.gaxis.axis == (i ? SDL_GAMEPAD_AXIS_RIGHT_TRIGGER : SDL_GAMEPAD_AXIS_LEFT_TRIGGER)) {
-                    const bool down = e.gaxis.value > (trigger_[i] ? 8000 : 16000);
-                    if (down && !trigger_[i] && !typing) i ? ed_->redo() : ed_->undo();
-                    trigger_[i] = down;
-                }
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            if (pad_click(e.gbutton) == SDL_GAMEPAD_BUTTON_SOUTH) release_a();
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK && view_down_) {
+                view_down_ = false;
+                if (!view_held_) undo_redo(false);
+            }
             return;
         default: return;
     }
+}
+
+// The left stick points; the right one moves what is selected, or in hand, a little.
+void TrackBuilder::point(const std::vector<PadInfo>& pads, double dt) {
+    double x = 0, y = 0, fx = 0, fy = 0;
+    for (const PadInfo& p : pads) {
+        auto axis = [&](SDL_GamepadAxis a) { return double(SDL_GetGamepadAxis(p.pad, a)) / 32767; };
+        const double px = axis(SDL_GAMEPAD_AXIS_LEFTX), py = axis(SDL_GAMEPAD_AXIS_LEFTY);
+        if (std::hypot(px, py) > std::hypot(x, y)) x = px, y = py;
+        if (SDL_GetGamepadButton(p.pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) continue;  // pressed, not pushed
+        const double qx = axis(SDL_GAMEPAD_AXIS_RIGHTX), qy = axis(SDL_GAMEPAD_AXIS_RIGHTY);
+        if (std::hypot(qx, qy) > std::hypot(fx, fy)) fx = qx, fy = qy;
+    }
+    const auto [tx, ty] = slide_.take(dt);
+    if (typing_ >= 0 || map_.h <= 0) return;
+    const double k = map_.h / 240, push = std::hypot(x, y), fine = std::hypot(fx, fy);
+    const bool slid = tx != 0 || ty != 0;
+    auto awake = [&] {
+        if (!placed_) at_ = {map_.x + map_.w / 2, map_.y + map_.h / 2};
+        if (holding_) release();  // the mouse let go of it somewhere else
+        pad_ = placed_ = true;
+    };
+    auto keep_in = [&] {
+        at_.x = std::clamp(at_.x, map_.x, map_.x + map_.w - 1);
+        at_.y = std::clamp(at_.y, map_.y, map_.y + map_.h - 1);
+    };
+
+    auto onto_selected = [&] {
+        for (const track::Handle& h : ed_->handles(heights()))
+            if (h.ref == ed_->selected()) at_ = to_window(h.sx, h.sy);
+        keep_in();
+    };
+
+    constexpr double kFineDead = .25;  // further than the other: it is pressed, too
+    if (fine <= kFineDead) fine_wait_ = false;
+    if (fine_ && (fine <= kFineDead || push > PadPointer::kDead || slid)) {  // one step to undo
+        fine_ = false;
+        ed_->drop();
+        onto_selected();  // a piece on the road goes along it, not where the stick says
+    }
+    if (push > PadPointer::kDead) {
+        awake();
+        settle_ = true;
+        slid_ = false;
+    } else if (slid) {
+        awake();
+        settle_ = slid_ = true;
+    } else if (fine > kFineDead && !fine_wait_) {
+        awake();
+        settle_ = false;
+        if (!ed_->dragging() && ed_->selected()) {  // from where it is
+            const Ref sel = ed_->selected();
+            onto_selected();
+            taken_at_ = at_;
+            fine_ = bool(ed_->grab(sel));
+        }
+        const double v = PadPointer::speed(fine, PadPointer::kFine, kFineDead) * k * dt / fine;
+        at_.x += float(fx * v), at_.y += float(fy * v);
+        keep_in();
+        follow();
+        return;
+    }
+    if (!pad_ || !placed_) return;
+    // What can be taken hold of slows the pointer down and draws it in; not with something in
+    // hand, or a new piece to put down, which may go anywhere.
+    std::vector<PadTarget> marks;
+    // A thumb still on the trackpad is still aiming: it settles once it is lifted.
+    if (settle_ && show_marks_ && !ed_->dragging() && piece_ == Piece::Move && !(slid_ && slide_.down))
+        for (const track::Handle& h : ed_->handles(heights()))
+            marks.push_back({h.sx, h.sy, h.ref.kind == Ref::Middle ? 1.5 : h.ref == ed_->selected() ? -1.5 : 0.0});
+    PadPointer p{(at_.x - map_.x) / k, (at_.y - map_.y) / k};
+    bool moved = false;
+    if (push > PadPointer::kDead) moved = p.move(x, y, dt, marks);
+    else if (slid) p.slide(tx, ty, marks), moved = true;
+    else p.settle(dt, marks);
+    at_ = to_window(p.x, p.y);
+    keep_in();
+    if (moved && !(a_down_ && a_new_ && SDL_GetTicks() - a_ms_ < kTapMs)) follow();
 }
 
 void TrackBuilder::update(const std::vector<PadInfo>& pads) {
@@ -453,26 +611,23 @@ void TrackBuilder::update(const std::vector<PadInfo>& pads) {
     const Uint64 now = SDL_GetTicksNS();
     const double dt = last_ns_ ? std::min(.1, double(now - last_ns_) / 1e9) : 0;
     last_ns_ = now;
-    double x = 0, y = 0;
+    point(pads, dt);
     int dir = 0, row = 0;
     for (const PadInfo& p : pads) {
-        auto axis = [&](SDL_GamepadAxis a) { return double(SDL_GetGamepadAxis(p.pad, a)) / 32767; };
         auto held = [&](SDL_GamepadButton b) { return int(SDL_GetGamepadButton(p.pad, b)); };
-        const double px = axis(SDL_GAMEPAD_AXIS_LEFTX), py = axis(SDL_GAMEPAD_AXIS_LEFTY);
-        if (std::hypot(px, py) > std::hypot(x, y)) x = px, y = py;
         if (!dir) dir = held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) - held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
         if (!row) row = held(SDL_GAMEPAD_BUTTON_DPAD_DOWN) - held(SDL_GAMEPAD_BUTTON_DPAD_UP);
+        if (keys_ && !dir && !row) {  // the stick goes over the keys as well
+            const int x = SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_LEFTY);
+            if (std::abs(x) > 17000 && std::abs(x) >= std::abs(y)) dir = x > 0 ? 1 : -1;
+            else if (std::abs(y) > 17000) row = y > 0 ? 1 : -1;
+        }
     }
-    // The stick moves the pointer: slowly near its middle, across the map in two seconds.
-    constexpr double kDead = .15;
-    if (const double m = std::hypot(x, y); m > kDead && typing_ < 0 && map_.w > 0) {
-        if (!placed_) at_ = {map_.x + map_.w / 2, map_.y + map_.h / 2};
-        if (holding_) release();  // the mouse let go of it somewhere else
-        pad_ = placed_ = true;
-        const double v = std::pow(std::min(1.0, (m - kDead) / (1 - kDead)), 2) * map_.h * .9 * dt / m;
-        at_.x = std::clamp(at_.x + float(x * v), map_.x, map_.x + map_.w - 1);
-        at_.y = std::clamp(at_.y + float(y * v), map_.y, map_.y + map_.h - 1);
-        follow();
+    // The View button, held: redo, again and again.
+    if (view_down_ && SDL_GetTicks() - view_ms_ >= 500) {
+        view_held_ = true;
+        view_ms_ = SDL_GetTicks() - 100;
+        undo_redo(true);
     }
     // The D-pad: the settings, again and again while held.
     if (dir != held_dir_ || row != held_row_) {
@@ -481,12 +636,12 @@ void TrackBuilder::update(const std::vector<PadInfo>& pads) {
     } else if ((!dir && !row) || now < repeat_ns_) {
         dir = row = 0;
     } else {
-        repeat_ns_ = now + 70'000'000;
+        repeat_ns_ = now + (keys_ ? 110'000'000 : 70'000'000);
     }
     if (!dir && !row) return;
     if (typing_ >= 0) {
-        if (row) pick_letter(row);
-        return;  // left and right, once a press, came as events
+        if (keys_) key_ = pad_key_next(key_, row ? 0 : dir, row);
+        return;
     }
     if (ed_->dragging()) return;
     if (row) step_row(row);
@@ -725,19 +880,27 @@ void TrackBuilder::draw(const Input::ButtonSymbols& b, SDL_GamepadType pad, cons
     const bool mouse = b.keyboard && !pad_;
     auto p = [&](const char* name) { return pad_symbol(name, pad); };
     auto k = [](SDL_Scancode c) { return key_symbol(c); };
+    if (keys_) {
+        v.key = key_;
+        v.typing = words_;
+        const bool name = settings[std::size_t(typing_)].id == Setting::Name;
+        v.typing_what = name ? "Name" : "Sign";
+        v.typing_most = int(name ? track::kNameLetters : track::kSignLetters);
+    }
     if (typing_ >= 0) {
         if (mouse) v.legend = {{"", "Type"}, {k(SDL_SCANCODE_RETURN), "Keep"}, {k(SDL_SCANCODE_ESCAPE), "Leave it"}};
-        else v.legend = {{b.up_down, "Letter"}, {b.left_right, "Fewer or more"}, {b.confirm, "Keep"}, {b.back, "Leave it"}};
+        else v.legend = {{b.arrows, "Choose"}, {b.confirm, "Type"}, {p("x"), "Delete"}, {p("y"), "Space"}, {b.menu, "Keep"}, {b.back, "Leave it"}};
     } else if (mouse) {
         v.legend = {{"Drag", "Move"}, {"Right click", "Take away"}, {"Wheel", "Size"}, {k(SDL_SCANCODE_LSHIFT) + " Wheel", "Height"},
                     {k(SDL_SCANCODE_T), "Test drive"}, {k(SDL_SCANCODE_H), "Marks"}, {k(SDL_SCANCODE_ESCAPE), "Menu"}};
     } else {
-        v.legend = {{b.stick, "Point"},
-                    {b.confirm, ed_->dragging() ? "Put down" : piece_ != Piece::Move ? "Put" : "Take hold"},
+        v.legend = {{slid_ ? p("touchpad") : b.stick, "Point"},
+                    {b.confirm, ed_->dragging() && !fine_ ? "Put down" : piece_ != Piece::Move && !under(at_) ? "Put" : "Move"},
+                    {pad_move_symbol(PadMove::RightStick, pad), "Nudge"},
                     {p("x"), "Take away"},
                     {p("leftshoulder") + p("rightshoulder"), "Piece"},
                     {b.arrows, "Settings"},
-                    {p("lefttrigger") + p("righttrigger"), "Undo, redo"},
+                    {p("back"), "Undo"},
                     {p("y"), "Test drive"},
                     {b.menu, "Menu"}};
     }
