@@ -81,6 +81,8 @@ There is no reverse in Time Trial for them: change **Direction** in the builder,
 
 A test drive is only for trying things out. It keeps no times and no ghost.
 
+With the [HD art](hd-packs.md#the-hd-art) on, your tracks are in HD too. As a track loads, the port paints it in the manner of the HD tracks: packed dirt with tyre marks, rounded red and white walls, grass with bushes, people along the walls and a stadium round the far sides. The 3D trucks drive on it, and the lap board is redrawn. The painting takes about a second and is made on your own computer from the track itself, so a track a friend sends you is in HD as well. Original View shows the arcade's look, which is the builder's picture.
+
 ## Sharing
 
 Each track is a small text file in the `tracks` folder of your data folder, the one with `config.ini` in it. Send the file to a friend; they put it in the same folder, and it is in their builder and their Time Trial from then on. If that folder isn't there yet, make it, or save any track once.
@@ -122,7 +124,6 @@ For `bump`, `table`, `whoops` and `water`, where something is means how far alon
 ## Not yet
 
 - Races against the computer trucks or friends, and online play: your tracks are for Time Trial.
-- HD pictures. Your tracks have the arcade's look, also with the HD art on.
 - Other versions. The builder is for arcade revision 4.
 - On a widescreen track, the ghost isn't drawn on the right-hand quarter of the screen.
 - Tracks larger than the screen.

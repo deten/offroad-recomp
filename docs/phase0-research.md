@@ -463,7 +463,7 @@ How it works:
 | 10 | Online play for three (§17) | The arcade version's third player online, joining and leaving at any time |
 | 11 | **NES version** as another base (§18): 6502, picture and sound cores, a recompiler front end, its own RAM map | Save states, rewind, run-ahead and online play from the start; RAM-driven features after its map |
 | 12 | **Every version** (§19): the European and Japanese cartridges, and starting from any one | 50 Hz SNES and NES, features found by the fingerprints of the game's code |
-| 13 | **Track builder** (§20): draw a track and race it on the arcade version's own code, also in widescreen | An editor for mouse and controller, test drives, your tracks in Time Trial with best times and ghosts; then HD pictures, full races and online play on them |
+| 13 | **Track builder** (§20): draw a track and race it on the arcade version's own code, also in widescreen | An editor for mouse and controller, test drives, your tracks in Time Trial with best times and ghosts, and in HD; then full races and online play on them |
 
 ---
 
@@ -844,6 +844,7 @@ A track is a description (`src/track/custom_track.h`): corners, widths, and piec
 - **Recompiled code.** The bytes of code that change are listed in the built track (`code_bytes`). Recompiled code that holds any of them is left to the interpreter while the track is in; the rest runs as before.
 - **Wide worlds** change the edges at B565 and B56B and the table of rows at A400.
 - **Save states** know their track by a hash of the bytes it puts in the ROM.
+- **HD.** `src/track/track_hd.cpp` paints the track for the HD view from the same field: each pixel of a picture six times the game's size is traced down the line of sight and lit by the sun and sky the 3D trucks are lit by, with soft shadows and the sky hidden by walls nearby. The walls stand where the game has them, from the road's edge out, a little thicker so their round tops show, and run level over rows of logs instead of going up and down with each. It takes about a second, on threads of its own, and becomes a scene made in memory (`HdScenes::make`) with the trucks of the pack's Wipeout scene. The machine names it by the track's hash and gives the game's own pixels over the whole picture, with the lap board where the track put it.
 
 Walls before and after the routine, with scripted trucks driven into them on six tracks:
 
@@ -857,6 +858,7 @@ Then 600 random tracks, many of them folded back on themselves: 115 were refused
 ### 20.6 Stages
 1. **In the port** (done): a track file raced in Time Trial, recompiled, with the picture drawn by the port, 4:3 or widescreen. The original tracks come back untouched.
 2. **The editor** (done): `src/track/track_edit.cpp` holds what can be done to a track, with undo, and `src/app/track_builder.cpp` the page, the mouse and the controller.
-3. **Next**: HD pictures, full races against the computer trucks, and online play, which needs the same track on every computer. A world of 64 by 64, larger than the screen, would need a picture that follows the truck.
+3. **HD pictures** (done): painted by the port as a track loads.
+4. **Next**: full races against the computer trucks, and online play, which needs the same track on every computer. A world of 64 by 64, larger than the screen, would need a picture that follows the truck.
 
 Open question: whether the SNES and NES versions could take a track; their formats have not been looked at.

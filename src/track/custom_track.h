@@ -90,6 +90,7 @@ struct RomPatch {
 
 struct BuiltTrack {
     std::string name;
+    TrackDesc desc;           // what it was built from
     std::vector<RomPatch> patches;
     int world = kCells;
     int screen_w = 320;       // the picture's width: 427 for a wide world

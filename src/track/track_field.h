@@ -2,6 +2,8 @@
 // A custom track worked out on a fine grid: where the road is, how high the ground is, and
 // the walls. The game's ground (custom_track.cpp) and the picture (track_picture.cpp) both
 // come from it, so what is drawn is what the trucks drive on.
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -51,6 +53,12 @@ void each_row(int n, const std::function<void(int)>& row);
 
 // Capitals, figures and a few marks, 5 by 7: seven rows, the left pixel in bit 4.
 const std::uint8_t* glyph(char c);
+
+// The walls' middle lines, each a closed loop; and how many red and white blocks one of this
+// length has (an even number, about 4.2 cells long each).
+constexpr double kWallHeight = 9, kWallThick = .24;  // in units, and cells
+std::vector<Pts> wall_loops(const Field& f);
+inline int wall_block_count(double length) { return std::max(2, 2 * int(std::nearbyint(length / 4.2))); }
 
 // The picture in the arcade's colours, and what each pixel shows (0 the stadium, 1 land,
 // 2 road, 3 water, 4 a wall) for placing the lap board.

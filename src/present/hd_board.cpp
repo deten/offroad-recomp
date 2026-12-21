@@ -26,17 +26,27 @@ const BoardPlace kBoardPlace[kBoards] = {
     {98, 122, 108, 158, 57, 19, 273}, // Volcano Valley
 };
 
-void BoardFinder::update(const std::uint16_t* pens) {
-    auto is = [&](int x, int y, int colour) { return x < 320 && (pens[y * 320 + x] >> 6) == colour; };
+void BoardFinder::update(const std::uint16_t* pens, int stride, const BoardPlace* own) {
+    auto is = [&](int x, int y, int colour) { return x >= 0 && y >= 0 && x < 320 && y < 240 && (pens[y * stride + x] >> 6) == colour; };
     // The board: three lines of its panel that nothing is written on.
     constexpr int kPanel = 4, kRed = 9, kLines = 157;
     auto board = [&](int i) {
-        const BoardPlace& p = kBoardPlace[i];
+        const BoardPlace& p = place(i);
         int n = 0;
         for (int x = 1; x < kBoardW - 1; ++x) n += is(p.x + x, p.y + 9, kPanel) + is(p.x + x, p.y + 29, kPanel) + (x < 20 && is(p.x + x, p.y + 19, kPanel));
         return n;
     };
+    if (own) {
+        own_ = *own;
+        if (board_ != kBoards) board_ = name_ = -1;
+    } else if (board_ == kBoards) {
+        board_ = name_ = -1;
+    }
     if (board_ >= 0 && board(board_) < kLines / 7) board_ = -1;
+    if (own) {
+        if (board_ < 0 && board(kBoards) >= kLines / 2) board_ = kBoards;
+        return;
+    }
     // Where two places overlap, the one that fits best.
     int most = board_ >= 0 ? std::max(board(board_), kLines / 2) : kLines / 2 - 1;
     for (int i = 0; i < kBoards; ++i)

@@ -13,6 +13,7 @@ The arcade version (revisions 4 and 3) and the SNES and NES versions offer their
 - It comes from this project's GitHub releases, in 42 parts, about 960 MB in all, and only when you ask for it. Nothing is asked of GitHub otherwise: each version of the port knows which art it goes with.
 - It downloads while you play, can be stopped and carries on where it was, also after the port was closed. Every part is checked against its fingerprint (SHA-256) before it is used. It switches on by itself when it is complete.
 - It is installed as a pack, `hd-packs/Super Off Road HD` in the data folder, so updating the port leaves it alone. When a newer port has newer art, it offers the update, and only the parts that changed download.
+- Tracks you make in the [track builder](track-builder.md) are in HD with it too. No pack has their pictures: the port paints each one as it loads, in the same manner, and the trucks and their colours come from the pack's scene of Wipeout, the layout a custom track stands in for.
 - **Remove** on the same page deletes it. Changes you make inside that folder are lost with the next update of the art; copy the folder under another name to change it.
 
 ## Using a pack

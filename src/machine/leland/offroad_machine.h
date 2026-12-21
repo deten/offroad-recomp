@@ -102,6 +102,9 @@ public:
     // only; nullptr puts the game's own back. It is data the race loader reads, so recompiled
     // code is unaffected. Save states made with one load only while the same one is in.
     bool set_custom_track(std::shared_ptr<const track::BuiltTrack> t);
+    // The HD scene of a custom track, while HD views are recorded: kCustomView | its id. The
+    // picture comes from no pack: the app draws one (track/track_hd.h).
+    static constexpr std::uint64_t kCustomView = 0x4355535400000000ull;
     const track::BuiltTrack* custom_track() const { return custom_.get(); }
     // A race on the custom track is on screen.
     bool custom_race_shown() const;
