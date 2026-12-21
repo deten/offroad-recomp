@@ -2,7 +2,7 @@
 
 Notable changes, newest first.
 
-## [Unreleased]
+## [0.15.0] - 2026-12-21
 
 - Your own tracks in HD. With the HD art on, a track from the track builder is painted in the manner of the HD tracks as it loads, in about a second on your own computer, and the 3D trucks drive on it in test drives and Time Trial: packed dirt with tyre marks, rounded red and white walls, grass with bushes, people along the walls and a stadium round the far sides. Nothing is downloaded for it, so a track a friend sends you is in HD too, and Original View still shows the arcade's look
 - On your own tracks, the lap board is redrawn in HD as on the game's own
