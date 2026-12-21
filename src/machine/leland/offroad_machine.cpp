@@ -649,6 +649,9 @@ void OffroadMachine::sprite_list_recall() {
 void OffroadMachine::build_sprites() {
     fb_.sprites.clear();
     fb_.sprite_at.assign(std::size_t(FrameBuffer::kWidth) * FrameBuffer::kHeight, 0);
+    fb_.scene = 0;
+    fb_.scene_pens.clear();
+    fb_.board_x = fb_.board_y = -1;
     fb_.has_sprites = sprite_list_.shown != nullptr;
     if (!fb_.has_sprites) return;
     for (int t = 0; t < ram::kTrucks; ++t) {
@@ -724,6 +727,26 @@ void OffroadMachine::build_sprites() {
                 }
             }
         }
+    }
+    // A custom track's scene has the whole picture, as wide as it is. The game's own pixels in
+    // front of it keep only their foreground's colour: the background behind them is layout 7's,
+    // whose colours would win over some of them, and it isn't what's shown.
+    if (custom_race_shown()) {
+        constexpr int kW = FrameBuffer::kWidth, kH = FrameBuffer::kHeight;
+        const int width = std::max(custom_->screen_w, kW);
+        fb_.scene = kCustomView | custom_->id;
+        fb_.board_x = custom_->board_x;
+        fb_.board_y = custom_->board_y;
+        fb_.scene_pens.assign(std::size_t(width) * kH, 0);
+        std::vector<std::uint8_t> owner(fb_.scene_pens.size(), 0);
+        for (int y = 0; y < kH; ++y)
+            for (int x = 0; x < kW; ++x) {
+                const std::size_t from = std::size_t(y) * kW + std::size_t(x), to = std::size_t(y) * std::size_t(width) + std::size_t(x);
+                const std::uint16_t pen = fb_.pens[from];
+                fb_.scene_pens[to] = pen >= 64 ? std::uint16_t(pen & 0x3c0) : 0;
+                owner[to] = fb_.sprite_at[from];
+            }
+        fb_.sprite_at = std::move(owner);
     }
 }
 

@@ -26,13 +26,17 @@ constexpr int kBoardW = 71, kBoardH = 31;
 // nearly all of it is gone.
 class BoardFinder {
 public:
-    void update(const std::uint16_t* pens);  // 320x240
+    // pens: 240 lines of `stride`, of which the game's 320 columns. `own`: a custom track's
+    // board, which is looked for in its place alone, as kBoards; it has no name.
+    void update(const std::uint16_t* pens, int stride = 320, const BoardPlace* own = nullptr);
     void reset() { board_ = name_ = -1; }
     int board() const { return board_; }  // which track's, or -1
     int name() const { return name_; }
+    const BoardPlace& place(int i) const { return i == kBoards ? own_ : kBoardPlace[i]; }
 
 private:
     int board_ = -1, name_ = -1;
+    BoardPlace own_{};
 };
 
 // Around the pictures, in the game's pixels: room for their soft shadow.

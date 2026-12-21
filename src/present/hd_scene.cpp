@@ -417,10 +417,11 @@ struct HdScenes::Scene {
     Patch draw_mesh(const Placed& p, const ShadowMap& shadow, float k, int out_w, int out_h) const;
     Patch draw_shadow(const ShadowMap& shadow, float ground, float contact, const M3& turn, float k, int out_w, int out_h) const;
 
-    static std::shared_ptr<Scene> load(const std::filesystem::path& dir);
+    // Without its pictures: nothing hides a truck, and the sun is out everywhere.
+    static std::shared_ptr<Scene> load(const std::filesystem::path& dir, bool pictures = true);
 };
 
-std::shared_ptr<HdScenes::Scene> HdScenes::Scene::load(const std::filesystem::path& dir) {
+std::shared_ptr<HdScenes::Scene> HdScenes::Scene::load(const std::filesystem::path& dir, bool pictures) {
     std::map<std::string, std::string> v;
     for (auto& [name, value] : read_settings(dir / "scene.txt")) v[name] = value;
     auto s = std::make_shared<Scene>();
@@ -466,13 +467,13 @@ std::shared_ptr<HdScenes::Scene> HdScenes::Scene::load(const std::filesystem::pa
     number("y_scale", s->cam.depth);
     number("settle", s->settle);
 
-    Picture back = load_picture(file("background"));
-    if (back.empty() || back.w < s->cam.w || back.h < s->cam.h) {
+    Picture back = pictures ? load_picture(file("background")) : Picture{};
+    if (pictures && (back.empty() || back.w < s->cam.w || back.h < s->cam.h)) {
         SDL_Log("HD scene %s: no background picture", path_to_utf8(dir).c_str());
         return nullptr;
     }
-    s->back = with_halves(std::move(back), int(s->cam.width()) * 2);
-    const Picture depth = load_picture(file("depth"));
+    if (pictures) s->back = with_halves(std::move(back), int(s->cam.width()) * 2);
+    const Picture depth = pictures ? load_picture(file("depth")) : Picture{};
     if (depth.empty()) {  // nothing hides a truck, and the sun is out everywhere
         s->dw = s->dh = 1;
         s->height = {-100.0f};
@@ -762,6 +763,7 @@ HdScenes::Scene* HdScenes::scene_for(std::uint64_t view) {
 
 void HdScenes::expect(const std::array<std::uint64_t, 3>& views) {
     for (Entry& e : entries_) {
+        if (e.made) continue;
         if (std::find(views.begin(), views.end(), e.view) != views.end()) {
             start(e);
             collect(e);
@@ -769,6 +771,42 @@ void HdScenes::expect(const std::array<std::uint64_t, 3>& views) {
             e.scene.reset();  // scene_ keeps it while it is on screen
         }
     }
+}
+
+bool HdScenes::make(std::uint64_t view, std::uint64_t like, std::function<bool(Made&)> draw) {
+    std::filesystem::path dir;
+    for (const Entry& e : entries_)
+        if (e.view == like && !e.made) dir = e.dir;
+    if (dir.empty()) return false;
+    std::erase_if(entries_, [](const Entry& e) { return e.made; });  // waits for one still being made
+    Entry e;
+    e.view = view;
+    e.dir = dir;
+    e.made = true;
+    e.loading = std::async(std::launch::async, [dir, draw = std::move(draw)]() -> std::shared_ptr<Scene> {
+        Made m;
+        if (!draw(m) || m.back.empty() || m.dw < 1 || m.dh < 1 || m.height.size() != std::size_t(m.dw) * std::size_t(m.dh) ||
+            m.sunlit.size() != m.height.size())
+            return nullptr;
+        auto s = Scene::load(dir, false);
+        if (!s) return nullptr;
+        s->cam = Camera{};
+        s->cam.w = m.width;
+        s->settle = kSettle;
+        s->light = 0;  // the picture is the port's, not the palette's: it doesn't fade with it
+        s->back = with_halves(std::move(m.back), int(s->cam.width()) * 2);
+        s->dw = m.dw;
+        s->dh = m.dh;
+        s->height = std::move(m.height);
+        s->sunlit = std::move(m.sunlit);
+        return s;
+    });
+    entries_.push_back(std::move(e));
+    return true;
+}
+
+bool HdScenes::has(std::uint64_t view) const {
+    return std::any_of(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.view == view; });
 }
 
 bool HdScenes::ready(std::uint64_t view) {
@@ -1174,7 +1212,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
         }
 
         if (f.board) {
-            found_.update(f.pens);
+            found_.update(f.pens, f.width, f.board_at);
             make_board(r, *f.board, k, adjust_key, tune);
         } else {
             found_.reset();
@@ -1189,11 +1227,11 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
             }
             const int x = i % sw, y = i / sw;
             if (board >= 0) {
-                const BoardPlace& p = kBoardPlace[board];
+                const BoardPlace& p = found_.place(board);
                 if (x >= p.x && x < p.x + kBoardW && y >= p.y && y < p.y + kBoardH) return true;
             }
             if (name >= 0 && (colour == 1 || colour == 9)) {
-                const BoardPlace& p = kBoardPlace[name];
+                const BoardPlace& p = found_.place(name);
                 if (x >= p.name_x && x < p.name_x + p.name_w && y >= p.name_y && y < p.name_y + p.name_h) return true;
             }
             return false;
@@ -1239,8 +1277,8 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
     const auto& show = display_table();
     for (std::size_t i = 0; i <= layers_used_; ++i) {
         if (i == shadows_) {
-            if (board_tex_ && found_.board() >= 0) lay(board_tex_, kBoardPlace[found_.board()].x, kBoardPlace[found_.board()].y);
-            if (name_tex_ && found_.name() >= 0) lay(name_tex_, kBoardPlace[found_.name()].name_x, kBoardPlace[found_.name()].name_y);
+            if (board_tex_ && found_.board() >= 0) lay(board_tex_, found_.place(found_.board()).x, found_.place(found_.board()).y);
+            if (name_tex_ && found_.name() >= 0) lay(name_tex_, found_.place(found_.name()).name_x, found_.place(found_.name()).name_y);
         }
         if (i == layers_used_) break;
         Layer& l = layers_[i];

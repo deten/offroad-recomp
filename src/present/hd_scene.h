@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
@@ -76,6 +77,21 @@ public:
     // Whether this view's scene is loaded and ready to draw.
     bool ready(std::uint64_t view);
     std::size_t tracks() const { return entries_.size(); }
+
+    // A scene no pack has a picture of, made on a thread of its own: `draw` gives the picture,
+    // in the arcade's camera on a screen `width` wide and 240 high; the trucks, the pickups and
+    // their colours are those of the pack's scene of view `like`. It takes the place of the one
+    // made before, and stays until the pack is let go. False when the pack has no `like`.
+    struct Made {
+        int width = 320;
+        Picture back;                      // the picture, as large as you like
+        int dw = 0, dh = 0;
+        std::vector<float> height;         // dw x dh: what each pixel shows, in track units
+        std::vector<std::uint8_t> sunlit;  // dw x dh: how much sun falls there, 0-255
+    };
+    bool make(std::uint64_t view, std::uint64_t like, std::function<bool(Made&)> draw);
+    // Whether there is a scene of this view, or one is being made.
+    bool has(std::uint64_t view) const;
     std::size_t screens() const { return screens_.size(); }
     void wait_screens() { screens_.wait(); }
 
@@ -89,6 +105,7 @@ public:
         std::uint64_t view = 0;     // view_hash()
         std::uint64_t serial = 0;   // changes with every frame
         const RaceBoard* board = nullptr;  // null: the lap board stays the game's own
+        const BoardPlace* board_at = nullptr;  // a custom track's: where its board is
         float light = -1.0f;  // the machine's own fade (FrameBuffer::light); -1: none
     };
     // Draws the frame into dst. False when there is no scene for it (yet): nothing is drawn.
@@ -104,6 +121,7 @@ private:
         std::future<std::shared_ptr<Scene>> loading;
         std::shared_ptr<Scene> scene;  // once loaded, while it is on screen or expected
         bool failed = false;
+        bool made = false;  // by make(): kept once loaded
     };
     static void start(Entry& e);
     static bool collect(Entry& e);  // takes a finished load: true when the scene is there

@@ -57,6 +57,7 @@
 #include "track/custom_track.h"
 #include "track/track_edit.h"
 #include "track/track_field.h"
+#include "track/track_hd.h"
 #include "machine/leland/offroad_ram.h"
 #include "machine/test_machine.h"
 #include "core/paths.h"
@@ -3024,6 +3025,21 @@ static void test_hd_board() {
         CHECK(see(0, 1) == -1 && find.name() == -1);
     }
 
+    {  // A custom track's board, where the track put it, in a picture wider than the game's.
+        constexpr int kWide = 427;
+        std::vector<std::uint16_t> wide(std::size_t(kWide) * 240, 5);
+        const BoardPlace own{200, 30, 0, 0, 0, 0, 0};
+        BoardFinder find;
+        find.update(wide.data(), kWide, &own);
+        CHECK(find.board() == -1);
+        for (int y = 0; y < kBoardH; ++y)
+            for (int x = 0; x < kBoardW; ++x) wide[std::size_t((own.y + y) * kWide + own.x + x)] = 4 << 6;
+        find.update(wide.data(), kWide, &own);
+        CHECK(find.board() == kBoards && find.place(kBoards).x == 200 && find.place(kBoards).y == 30 && find.name() == -1);
+        find.update(wide.data(), kWide, nullptr);
+        CHECK(find.board() != kBoards);
+    }
+
     for (const float k : {0.5f, 1.0f, 3.37f, 6.0f}) {
         const Picture blank = draw_board(k);
         CHECK(blank.w >= int(kBoardW * k) && blank.h >= int(kBoardH * k) && blank.px.size() == std::size_t(blank.w) * std::size_t(blank.h));
@@ -4662,6 +4678,39 @@ static void test_pad_keys() {
     CHECK(k[std::size_t(pad_key_next(10, 0, 1))].text == "A" && k[std::size_t(pad_key_next(0, 0, -1))].text == "&");
 }
 
+// The HD picture of a custom track: the size of the game's screen k times over, the same each
+// time, and made of road, grass and walls where the ground has them.
+static void test_track_hd() {
+    for (const std::size_t n : {std::size_t(0), std::size_t(1)}) {  // 4:3 and widescreen
+        const track::TrackDesc& t = track::samples()[n];
+        track::HdTrack a, b;
+        CHECK(track::draw_hd(t, 1, a) && track::draw_hd(t, 2, b));
+        CHECK(a.w == track::screen_width(t.world) && a.h == 240 && b.w == a.w * 2 && b.h == 480);
+        CHECK(a.back.size() == std::size_t(a.w * a.h) && a.height.size() == a.back.size() && a.sunlit.size() == a.back.size());
+        track::HdTrack again;
+        track::draw_hd(t, 1, again);
+        CHECK(again.back == a.back && again.height == a.height && again.sunlit == a.sunlit);
+        int dirt = 0, grass = 0, red = 0, shade = 0;
+        for (std::size_t i = 0; i < a.back.size(); ++i) {
+            const int r = int(a.back[i] >> 16 & 255), g = int(a.back[i] >> 8 & 255), bl = int(a.back[i] & 255);
+            dirt += r > g + 20 && g > bl + 20;
+            grass += g > r && g > bl + 30;
+            red += r > 120 && g < 60 && bl < 60;
+            shade += a.sunlit[i] < 128;
+        }
+        const int all = a.w * a.h;
+        CHECK(dirt > all / 4 && grass > all / 10 && red > all / 200 && shade > all / 50 && shade < all / 2);
+        // At the start line: the road, on the ground.
+        double sx, sy;
+        track::screen_of(t.start.x, t.start.y, 0, sx, sy);
+        const float h = a.height[std::size_t(int(sy) * a.w + int(sx))];
+        CHECK(h > -4 && h < 4);
+    }
+    track::TrackDesc none;
+    track::HdTrack out;
+    CHECK(!track::draw_hd(none, 1, out));
+}
+
 static void test_track_editor() {
     using namespace track;
     auto built = [](const TrackDesc& t, std::string* why = nullptr, Point* where = nullptr) {
@@ -5828,6 +5877,7 @@ int main(int argc, char** argv) {
     test_pad_pointer();
     test_pad_slide();
     test_pad_keys();
+    test_track_hd();
     test_track_editor();
     test_snes_cart();
     test_w65816_cycles();

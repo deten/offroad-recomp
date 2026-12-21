@@ -132,6 +132,9 @@ struct FrameBuffer {
     // background's tiles). Its sprites then come with `pens`, `palette` and `sprite_at` for
     // the whole picture, which is direct: a pen of 64 or more is the game's own, kept in front.
     std::uint64_t scene = 0;
+    // With a scene wider than `pens` holds (a widescreen custom track's), its pens: width x height.
+    std::vector<std::uint16_t> scene_pens;
+    int board_x = -1, board_y = -1;  // and its lap board's corner, if the arcade's is in it
     // How bright the machine shows its screen now, 0-1, on a machine that fades it itself
     // (the SNES), for the scene to fade with it; -1 to go by the palette.
     float light = -1.0f;

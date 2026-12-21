@@ -278,6 +278,7 @@ bool build(const TrackDesc& t, BuiltTrack& out, Field& field, std::string* error
         return fail(why);
     };
     out = BuiltTrack{};
+    out.desc = t;
     if (t.path.size() < 3) return fail("the road needs at least three corners");
     if (t.world != kCells && t.world != kWideCells) return fail("the world is 44 or 62 cells across");
     const int WX = t.world, WY = kCells, PW = screen_width(t.world);

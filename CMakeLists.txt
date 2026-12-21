@@ -79,6 +79,7 @@ add_library(offroad_core STATIC
     src/track/track_edit.cpp
     src/track/track_field.cpp
     src/track/track_picture.cpp
+    src/track/track_hd.cpp
     src/present/image_ops.cpp
     src/machine/leland/pit8254.cpp
     src/machine/leland/leland_sound.cpp

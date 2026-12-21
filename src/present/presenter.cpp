@@ -78,7 +78,9 @@ void Presenter::submit(const FrameBuffer& fb) {
     // A machine that names the scene gives its pens for the whole picture along with it.
     s.scene = s.direct && fb.has_sprites ? fb.scene : 0;
     if (s.scene) {
-        std::copy(fb.pens.begin(), fb.pens.begin() + std::ptrdiff_t(s.w) * s.h, s.pens.begin());
+        const std::size_t n = std::size_t(s.w) * std::size_t(s.h);
+        if (fb.scene_pens.size() >= n) std::copy(fb.scene_pens.begin(), fb.scene_pens.begin() + std::ptrdiff_t(n), s.pens.begin());
+        else std::copy(fb.pens.begin(), fb.pens.begin() + std::ptrdiff_t(n), s.pens.begin());
         s.palette = fb.palette;
     }
     s.has_sprites = (s.has_spans || s.scene) && fb.has_sprites;
@@ -88,6 +90,8 @@ void Presenter::submit(const FrameBuffer& fb) {
         s.sprite_age = fb.sprite_age;
         s.sprite_period = fb.sprite_period;
         s.board = fb.board;
+        s.board_x = fb.board_x;
+        s.board_y = fb.board_y;
         s.light = fb.light;
     }
     s.serial = ++serial_;
@@ -177,7 +181,9 @@ bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL
     f.sprite_at = slot.sprite_at.data();
     f.age = slot.sprite_age;
     f.period = slot.sprite_period;
-    f.board = slot.scene ? nullptr : &slot.board;  // the arcade's lap board only
+    f.board = slot.scene && slot.board_x < 0 ? nullptr : &slot.board;  // the arcade's lap board only
+    board_at_ = BoardPlace{slot.board_x, slot.board_y, 0, 0, 0, 0, 0};
+    f.board_at = slot.board_x >= 0 ? &board_at_ : nullptr;
     f.light = slot.light;
     f.view = slot.scene ? slot.scene : view_hash(*slot.tiles, slot.spans);
     f.width = slot.w;

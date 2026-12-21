@@ -66,6 +66,7 @@ private:
         std::vector<std::uint8_t> sprite_at;
         int sprite_age = 0, sprite_period = 1;
         RaceBoard board;
+        int board_x = -1, board_y = -1;  // a custom track's
         float light = -1.0f;
         bool has_sprites = false;
         std::uint64_t scene = 0;  // the scene the machine says to show: see FrameBuffer::scene
@@ -89,6 +90,7 @@ private:
     SDL_Renderer* r_;
     const HdPack* hd_pack_ = nullptr;
     HdScenes* hd_scenes_ = nullptr;
+    BoardPlace board_at_{};  // a custom track's lap board, for the scene
     ShaderChain* shader_ = nullptr;
     std::vector<std::uint32_t> hd_pixels_;
     // Colour adjustment of HD pictures: a table of 262,144 colours (6 bits a channel).

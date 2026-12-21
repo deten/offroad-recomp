@@ -2,6 +2,11 @@
 
 Notable changes, newest first.
 
+## [Unreleased]
+
+- Your own tracks in HD. With the HD art on, a track from the track builder is painted in the manner of the HD tracks as it loads, in about a second on your own computer, and the 3D trucks drive on it in test drives and Time Trial: packed dirt with tyre marks, rounded red and white walls, grass with bushes, people along the walls and a stadium round the far sides. Nothing is downloaded for it, so a track a friend sends you is in HD too, and Original View still shows the arcade's look
+- On your own tracks, the lap board is redrawn in HD as on the game's own
+
 ## [0.14.0] - 2026-12-20
 
 - A track builder, on the main menu of the arcade version (revision 4). Drag the road into shape, put jumps, dips, raised road, whoops, water, mounds, rocks, craters, pools, hills and billboards on it, and press Test Drive: a second later you are on it, with the game's own trucks and physics. It works with a mouse and keyboard, or with a controller alone: the pointer settles on what you aim at, the right stick nudges it, a Steam Controller's or Steam Deck's right trackpad points as a laptop's does, and names are typed on a keyboard on the screen. The picture you draw is the one you race

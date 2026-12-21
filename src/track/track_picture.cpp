@@ -13,7 +13,7 @@ namespace offroad::track {
 
 namespace {
 
-constexpr double kWall = 9, kThick = .24;  // a wall's height, and how thick it is in cells
+constexpr double kWall = kWallHeight, kThick = kWallThick;
 constexpr double kStand = 24;              // the stadium wall's height
 
 // The stadium: a side wall along X 0, a back wall at the far end.
@@ -33,10 +33,11 @@ double noise(double x, double y, int seed) {
            (cell_noise(i, j + 1, seed) * (1 - a) + cell_noise(i + 1, j + 1, seed) * a) * b;
 }
 
-// Which colour the wall is at each point near one: blocks of one length all along every wall,
-// an even number of them to each closed loop. 0 or 1; the walls are the line where the
-// distance from the road's edge is half their thickness.
-std::vector<std::uint8_t> wall_blocks(const Field& f) {
+} // namespace
+
+// The walls' middle lines, each a closed loop: where the distance from the road's edge is half
+// their thickness.
+std::vector<Pts> wall_loops(const Field& f) {
     const float level = float(kThick / 2);
     struct Link { int to[2] = {-1, -1}; Point p; };
     std::unordered_map<int, Link> line;  // by the grid edge it crosses: 2 * point, + 1 for the edge away
@@ -64,8 +65,7 @@ std::vector<std::uint8_t> wall_blocks(const Field& f) {
             if (n >= 2) join(e[0], e[1]);
             if (n == 4) join(e[2], e[3]);
         }
-    std::vector<std::uint8_t> block(f.edge.size(), 0);
-    std::vector<float> near(f.edge.size(), 1e9f);
+    std::vector<Pts> loops;
     std::vector<int> keys;
     for (const auto& [k, l] : line) keys.push_back(k);
     std::sort(keys.begin(), keys.end());
@@ -81,10 +81,22 @@ std::vector<std::uint8_t> wall_blocks(const Field& f) {
             const int next = l.to[0] != from ? l.to[0] : l.to[1];
             from = k, k = next;
         }
-        if (loop.size() < 8) continue;
+        if (loop.size() >= 8) loops.push_back(std::move(loop));
+    }
+    return loops;
+}
+
+namespace {
+
+// Which colour the wall is at each point near one: blocks of one length all along every wall,
+// an even number of them to each closed loop. 0 or 1.
+std::vector<std::uint8_t> wall_blocks(const Field& f) {
+    std::vector<std::uint8_t> block(f.edge.size(), 0);
+    std::vector<float> near(f.edge.size(), 1e9f);
+    for (const Pts& loop : wall_loops(f)) {
         double length = 0;
         const Pts even = resample(loop, .1, length);
-        const int count = std::max(2, 2 * int(std::nearbyint(length / 4.2)));
+        const int count = wall_block_count(length);
         for (std::size_t i = 0; i < even.size(); ++i) {
             const std::uint8_t colour = std::uint8_t(int(double(i) / double(even.size()) * count) & 1);
             const int cx = int(even[i].x * Field::kPer + .5), cy = int(even[i].y * Field::kPer + .5);

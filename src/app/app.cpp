@@ -16,6 +16,7 @@
 #include "machine/leland/offroad_machine.h"
 #include "machine/nes/nes_machine.h"
 #include "machine/snes/snes_machine.h"
+#include "track/track_hd.h"
 
 namespace offroad {
 
@@ -2180,7 +2181,32 @@ void App::watch_game() {
         // starts in HD rather than catching up a moment later.
         const auto next = leland::coming_layouts(arcade->master_ram(), arcade->master_rom(), *arcade_map());
         const bool pak = romset_.version == GameVersion::TrackPak;
-        hd_scenes_.expect({track_view(arcade->master_ram()[leland::ram::kLayout], pak), track_view(next[0], pak), track_view(next[1], pak)});
+        const track::BuiltTrack* custom = arcade->custom_track();
+        if (custom) hd_scenes_.expect({0, 0, 0});  // it is in layout 7's place, all the while
+        else hd_scenes_.expect({track_view(arcade->master_ram()[leland::ram::kLayout], pak), track_view(next[0], pak), track_view(next[1], pak)});
+        // No pack has a custom track's picture: it is drawn here, as soon as the track is in,
+        // with the trucks of the scene of the layout it stands in for.
+        if (const std::uint64_t view = custom ? leland::OffroadMachine::kCustomView | custom->id : 0; view && !hd_scenes_.has(view))
+            hd_scenes_.make(view, track_view(track::kSlot), [desc = custom->desc](HdScenes::Made& m) {
+                const std::uint64_t start = SDL_GetTicks();
+                track::HdTrack t;
+                if (!track::draw_hd(desc, 6, t)) return false;
+                m.width = track::screen_width(desc.world);
+                m.back = {t.w, t.h, std::move(t.back)};
+                // The depth at half the size: the highest of each four, and their sun.
+                m.dw = t.w / 2;
+                m.dh = t.h / 2;
+                m.height.resize(std::size_t(m.dw) * std::size_t(m.dh));
+                m.sunlit.resize(m.height.size());
+                for (int y = 0; y < m.dh; ++y)
+                    for (int x = 0; x < m.dw; ++x) {
+                        const std::size_t a = std::size_t(y * 2) * std::size_t(t.w) + std::size_t(x * 2), b = a + std::size_t(t.w), o = std::size_t(y * m.dw + x);
+                        m.height[o] = std::max({t.height[a], t.height[a + 1], t.height[b], t.height[b + 1]});
+                        m.sunlit[o] = std::uint8_t((t.sunlit[a] + t.sunlit[a + 1] + t.sunlit[b] + t.sunlit[b + 1] + 2) / 4);
+                    }
+                SDL_Log("HD picture of %s: %dx%d in %d ms", desc.name.c_str(), t.w, t.h, int(SDL_GetTicks() - start));
+                return true;
+            });
     }
     if (trial_ != TrialStage::Off) ach_.presence("Time Trial on " + trial_track_name(trial_track()));
     else ach_.presence(leland::presence_text(watcher_.view()));
