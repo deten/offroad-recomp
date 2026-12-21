@@ -40,6 +40,7 @@
 #include "audio/post.h"
 #include "core/args.h"
 #include "input/bindings.h"
+#include "input/wheel.h"
 #include "ui/symbols.h"
 #include "machine/code_marks.h"
 #include "machine/nes/nes_machine.h"
@@ -988,6 +989,171 @@ static void test_bindings() {
     CHECK(s.pad_buttons[std::size_t(Bind::Gas)] == "righttrigger");
     bind_pad(s, Bind::Left, "dpleft");
     CHECK(s.pad_buttons[std::size_t(Bind::Left)].empty());
+}
+
+static void test_wheel() {
+    using Kind = WheelControl::Kind;
+    // The settings' text, there and back; what isn't a control is none.
+    for (const char* t : {"346e:0006/axis0+", "346e:0006/axis2-", "046d:c24f/button12", "346e:0006/hat0up", "346e:0006/hat0left"})
+        CHECK(wheel_control_text(parse_wheel_control(t)) == t);
+    for (const char* t : {"", "auto", "346e:0006", "346e:0006/axis0", "346e:0006/axis+", "346e:0006/button", "346e:0006/button3x",
+                          "346e:0006/hat0north", "346e:0006/axis999+", "zz:1/axis0+"})
+        CHECK(parse_wheel_control(t).kind == Kind::None);
+    // A control does one thing.
+    Settings s;
+    CHECK(s.wheel[std::size_t(WheelBind::Steer)] == "auto" && s.wheel[std::size_t(WheelBind::Coin)].empty());
+    bind_wheel(s, WheelBind::Coin, parse_wheel_control("346e:0006/button4"));
+    bind_wheel(s, WheelBind::Rewind, parse_wheel_control("346e:0006/button4"));
+    CHECK(s.wheel[std::size_t(WheelBind::Coin)].empty() && s.wheel[std::size_t(WheelBind::Rewind)] == "346e:0006/button4");
+    // Saved and read back.
+    {
+        const auto file = std::filesystem::temp_directory_path() / "offroad-wheel-test.ini";
+        s.wheel_lock = 35, s.wheel_force = 0, s.wheel_player = 2, s.wheel_free_spin = true;
+        CHECK(save_settings(file, s));
+        Settings t;
+        CHECK(load_settings(file, &t) && t.wheel == s.wheel);
+        CHECK(t.wheel_lock == 35 && t.wheel_force == 0 && t.wheel_player == 2 && t.wheel_free_spin);
+        std::filesystem::remove(file);
+    }
+    // Steering: still in the middle, full at the lock and past it, the same both ways.
+    CHECK(wheel_steering(0, 20) == 0 && wheel_steering(.003f, 20) == 0);
+    CHECK(wheel_steering(.2f, 20) == 1 && wheel_steering(-.9f, 20) == -1);
+    CHECK(wheel_steering(.1f, 20) > .3f && wheel_steering(.1f, 20) < .6f && wheel_steering(.1f, 20) == -wheel_steering(-.1f, 20));
+    // Pedals rest at either end; one that has said nothing, or only half, is not pressed.
+    {
+        PedalAxis up, down, quiet;
+        CHECK(up.update(-32768, true) == 0 && up.update(32767, true) == 1 && up.update(0, true) > .4f && up.update(-32000, true) == 0);
+        CHECK(down.update(32767, true) == 0 && down.update(-32768, true) == 1);
+        CHECK(quiet.update(0, false) == 0 && quiet.update(0, true) == 0 && quiet.update(12000, true) == 0);
+    }
+    // No setting asks a wheel for more than half its strength, whatever is asked of it.
+    for (int force : {-5, 0, 1, 30, 100, 900})
+        for (int lock : {0, 5, 20, 100}) {
+            const SDL_HapticEffect spring = wheel_spring(force, lock), shake = wheel_shake(force, 5, 5, 99999);
+            CHECK(spring.condition.right_sat[0] <= 32768 && spring.condition.left_sat[0] == spring.condition.right_sat[0]);
+            CHECK(spring.condition.right_coeff[0] >= 0 && spring.condition.left_coeff[0] == spring.condition.right_coeff[0]);
+            CHECK(shake.periodic.magnitude >= 0 && shake.periodic.magnitude <= 16384 && shake.periodic.length <= 1000);
+            if (force <= 0) CHECK(spring.condition.right_sat[0] == 0 && shake.periodic.magnitude == 0);
+        }
+
+    // Pretend devices, as SDL would hand over the real ones.
+    Wheel::add_known_wheels();
+    if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK)) {
+        std::printf("  no joysticks here: %s\n", SDL_GetError());
+        return;
+    }
+    auto plug = [](SDL_JoystickType type, Uint16 vendor, Uint16 product, int axes, int buttons, const char* name) {
+        SDL_VirtualJoystickDesc d;
+        SDL_INIT_INTERFACE(&d);
+        d.type = Uint16(type);
+        d.vendor_id = vendor;
+        d.product_id = product;
+        d.naxes = Uint16(axes);
+        d.nbuttons = Uint16(buttons);
+        d.nhats = 1;
+        d.name = name;
+        return SDL_AttachVirtualJoystick(&d);
+    };
+    {
+        Settings set;
+        Wheel w;
+        w.configure(set);
+        CHECK(!w.connected() && w.gas() == 0 && w.turn() == 0 && !w.held(WheelBind::Nitro));
+        const SDL_JoystickID base = plug(SDL_JOYSTICK_TYPE_WHEEL, 0x346e, 0x0016, 8, 128, "MOZA");  // the later R12
+        const SDL_JoystickID crp2 = plug(SDL_JOYSTICK_TYPE_UNKNOWN, 0x346e, 0x0abc, 3, 0, "Gudsen MOZA CRP2 Pedals");
+        CHECK(Wheel::takes(base) && Wheel::takes(crp2));
+        w.add(base);
+        CHECK(w.take_news().rfind("MOZA R12 connected", 0) == 0 && w.take_news().empty());
+        w.add(crp2);
+        CHECK(w.connected() && w.devices().size() == 2 && w.devices()[0].wheel && w.devices()[1].pedals);
+        SDL_Joystick *b = SDL_GetJoystickFromID(base), *p = SDL_GetJoystickFromID(crp2);
+        auto axis = [](SDL_Joystick* j, int a, int v) { SDL_SetJoystickVirtualAxis(j, a, Sint16(v)); SDL_UpdateJoysticks(); };
+        auto button = [](SDL_Joystick* j, int n, bool down) { SDL_SetJoystickVirtualButton(j, n, down); SDL_UpdateJoysticks(); };
+        for (int a = 1; a < 8; ++a) axis(b, a, -32768);
+        for (int a = 0; a < 3; ++a) axis(p, a, -32768);
+        // Down already when a race first asks for it: seen at rest before, so it is the gas.
+        w.update(true);
+        axis(p, 0, 32767);
+        CHECK(w.gas() == 1);
+        axis(p, 0, -32768);
+        CHECK(w.gas() == 0 && w.turn() == 0);
+        axis(b, 0, 16384);
+        CHECK(std::abs(w.turn() - .5f) < .01f && w.steering() == 1);
+        axis(b, 0, -3277);
+        CHECK(w.steering() < -.3f && w.steering() > -.7f);
+        axis(b, 0, 0);
+        // The gas on the pedals' own cable, and on the base's socket; brake and clutch are neither.
+        axis(p, 0, 32767);
+        CHECK(w.gas() == 1);
+        axis(p, 0, -32768);
+        axis(p, 1, 32767), axis(p, 2, 32767), axis(b, 5, 32767);
+        CHECK(w.gas() == 0);
+        axis(b, 2, 32767);
+        CHECK(w.gas() == 1);
+        for (int a : {2, 5}) axis(b, a, -32768);
+        axis(p, 1, -32768), axis(p, 2, -32768);
+        for (int n : {12, 13}) {
+            button(b, n, true);
+            CHECK(w.held(WheelBind::Nitro));
+            button(b, n, false);
+        }
+        button(b, 11, true);
+        CHECK(!w.held(WheelBind::Nitro));
+        button(b, 11, false);
+
+        // Set up by hand: each answer is the control moved, not what else stirs.
+        w.begin_capture(WheelBind::Steer);
+        CHECK(!w.poll_capture());
+        axis(b, 0, 9000);
+        auto got = w.poll_capture();
+        CHECK(got && wheel_control_text(*got) == "346e:0016/axis0+" && !w.capturing());
+        w.begin_capture(WheelBind::Gas);
+        axis(b, 0, -20000), axis(p, 0, -20000);
+        CHECK(!w.poll_capture());
+        axis(p, 0, 20000);
+        got = w.poll_capture();
+        CHECK(got && wheel_control_text(*got) == "346e:0abc/axis0+");
+        if (got) bind_wheel(set, WheelBind::Gas, *got);
+        w.configure(set);
+        w.begin_capture(WheelBind::Coin);  // the gas is let go meanwhile
+        axis(p, 0, -32768);
+        CHECK(!w.poll_capture());
+        button(b, 12, true);
+        got = w.poll_capture();
+        CHECK(got && wheel_control_text(*got) == "346e:0016/button12");
+        if (got) bind_wheel(set, WheelBind::Coin, *got);
+        w.configure(set);
+        CHECK(w.held(WheelBind::Coin) && !w.held(WheelBind::Nitro));  // taken off the paddles
+        button(b, 12, false);
+        // The brake can do something too: half way down is pressed.
+        w.begin_capture(WheelBind::Rewind);
+        axis(p, 1, 30000);
+        got = w.poll_capture();
+        CHECK(got && wheel_control_text(*got) == "346e:0abc/axis1+");
+        if (got) bind_wheel(set, WheelBind::Rewind, *got);
+        w.configure(set);
+        CHECK(w.held(WheelBind::Rewind));
+        axis(p, 1, -32768);
+        CHECK(!w.held(WheelBind::Rewind));
+        // Unplugged in the middle of it all.
+        SDL_DetachVirtualJoystick(crp2);
+        w.remove(crp2);
+        CHECK(w.gas() == 0 && w.connected() && w.control_text(WheelBind::Gas)== "Not connected");
+        SDL_DetachVirtualJoystick(base);
+        w.remove(base);
+        CHECK(!w.connected());
+        // Another maker's wheel: it steers, and its gas pedal has to be shown to the game.
+        const SDL_JoystickID other = plug(SDL_JOYSTICK_TYPE_WHEEL, 0x046d, 0xc24f, 4, 25, "Wheel");
+        w.configure(Settings{});
+        w.add(other);
+        CHECK(w.connected() && w.controls(WheelBind::Steer).size() == 1 && w.control_text(WheelBind::Gas) == "Not set");
+        SDL_DetachVirtualJoystick(other);
+        // A controller stays a controller.
+        const SDL_JoystickID pad = plug(SDL_JOYSTICK_TYPE_GAMEPAD, 0x045e, 0x0b12, 6, 15, "Pad");
+        CHECK(!Wheel::takes(pad));
+        SDL_DetachVirtualJoystick(pad);
+    }
+    SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
 }
 
 // --- 65816 ------------------------------------------------------------------------------
@@ -5949,6 +6115,7 @@ int main(int argc, char** argv) {
     test_z80_timing();
     test_args();
     test_bindings();
+    test_wheel();
     test_symbols();
     test_hd_art();
     test_custom_track();

@@ -4,6 +4,9 @@ Notable changes, newest first.
 
 ## [Unreleased]
 
+- Steering wheels and pedals, on every version of the game. A MOZA R12 and CRP2 pedals are recognised by name, with the pedals plugged into the base or into the computer: steering, gas and the shift paddles (nitro) work at once. So do MOZA's other bases. Any other wheel is set up in a minute under Options > Controls > Wheel and Pedals, where every button can be given an action. Turning the wheel a little turns the truck a little, on the SNES and NES too
+- Force feedback: the wheel pulls back to the middle and shakes on bumps, landings and nitros. It starts gentle, never asks for more than half of a wheel's strength, and can be switched off
+- The controller test (F3) shows wheels and pedals too
 - Fixed: RecompLauncher's backups and cloud saves left out your best times, ghosts and save states on arcade revision 4, the tracks you built, and the saves of modded games. They now hold all of them
 - Fixed: a damaged or badly written track file could crash the game or freeze it. One with numbers no track could use is now skipped, and the log says which line is wrong
 

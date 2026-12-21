@@ -157,8 +157,8 @@
 </section>
 <section id="features" class="sec" aria-labelledby="h-features">
 <h2 id="h-features">Features</h2>
-<p class="lede">What the port adds: 43 available.</p>
-<p>43 available now. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
+<p class="lede">What the port adds: 44 available.</p>
+<p>44 available now. Everything that changes how the game looks or sounds can be switched off in one press with the Original View button.</p>
 <ul class="rows">
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Start from any one version: arcade, SNES or NES, or a folder of them</b><span class="blurb">Phase 12. The kind of file is told by what is inside it. Everything loaded is remembered and offered in the main menu.</span></div><span class="area">Play</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>European and Japanese cartridges (SNES: Europe, Japan; NES: Europe)</b><span class="blurb">Phase 12. At 50 Hz for Europe. The features that read the game find their places by the fingerprints of its code, and switch off when they can&#x27;t. Tested with real dumps of all of them; Options, Gameplay changes between the releases in one folder.</span></div><span class="area">Play</span></li>
@@ -174,6 +174,7 @@
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Controllers through SDL3, up to four players</b><span class="blurb">Three on the arcade version, two on the SNES, four on the NES.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Players page: choose which controller is each player</b><span class="blurb">Press a button on the controller, or swap seats.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Steam Deck and Steam Machine: fullscreen in Gaming Mode, controller-only menus, pause in background</b><span class="blurb">See docs/steam-deck.md. Not yet tried on a Deck.</span></div><span class="area">Launcher</span></li>
+<li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Steering wheels and pedals, with force feedback</b><span class="blurb">MOZA bases and pedals are recognised by name, other wheels set up under Options &gt; Controls. See docs/wheels.md. Checked with pretend devices; not yet tried on a real wheel.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Gyro and trackpad steering for the Steam Controller</b><span class="blurb">Prototype; tuning comes in phase 5.</span></div><span class="area">Controls</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>RecompLauncher Easy Setup, settings page and saves</b></div><span class="area">Launcher</span></li>
 <li class="row"><span class="tag t-ok">Available</span><div class="rt"><b>Windows and Linux builds</b></div><span class="area">Launcher</span></li>
@@ -223,7 +224,7 @@
 <tr><td>Your game</td><td>Any one of the <a href="#games">versions it plays</a></td></tr>
 <tr><td>Windows</td><td>Windows 10 or 11, 64-bit</td></tr>
 <tr><td>Linux</td><td>64-bit, glibc 2.31 or newer (Ubuntu 20.04 and later), as an AppImage or a tarball</td></tr>
-<tr><td>Controls</td><td>Keyboard, or up to three controllers (four on the NES version); the Steam Controller's gyro and trackpads work for steering</td></tr>
+<tr><td>Controls</td><td>Keyboard, or up to three controllers (four on the NES version); the Steam Controller's gyro and trackpads work for steering, and so do steering wheels with pedals</td></tr>
 </tbody></table></div>
 <h3>What goes online</h3>
 <p>Nothing unless you choose it. There is no update check and no telemetry. The HD art downloads from GitHub when you ask for it. Online Play connects to the players you race, directly, and the optional RetroAchievements sign-in talks to retroachievements.org. This page loads nothing from other sites.</p>
@@ -267,14 +268,14 @@
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/docs/phase0-research.md">The full plan and hardware reference<span aria-hidden="true"> &gt;</span></a></p>
 <h3>Changelog</h3>
 <ul class="clog">
+<li><span class="ver">Unreleased</span><span>Steering wheels and pedals, on every version of the game. A MOZA R12 and CRP2 pedals are recognised by name, with the pedals plugged into the base or into the computer: steering, gas and the shift paddles (nitro) work at once. So do MOZA&#x27;s other bases. Any other wheel is set up in a minute under Options &gt; Controls &gt; Wheel and Pedals, where every button can be given an action. Turning the wheel a little turns the truck a little, on the SNES and NES too</span></li>
+<li><span class="ver">Unreleased</span><span>Force feedback: the wheel pulls back to the middle and shakes on bumps, landings and nitros. It starts gentle, never asks for more than half of a wheel&#x27;s strength, and can be switched off</span></li>
+<li><span class="ver">Unreleased</span><span>The controller test (F3) shows wheels and pedals too</span></li>
 <li><span class="ver">Unreleased</span><span>Fixed: RecompLauncher&#x27;s backups and cloud saves left out your best times, ghosts and save states on arcade revision 4, the tracks you built, and the saves of modded games. They now hold all of them</span></li>
 <li><span class="ver">Unreleased</span><span>Fixed: a damaged or badly written track file could crash the game or freeze it. One with numbers no track could use is now skipped, and the log says which line is wrong</span></li>
 <li><span class="ver">0.15.0</span><span>Your own tracks in HD. With the HD art on, a track from the track builder is painted in the manner of the HD tracks as it loads, in about a second on your own computer, and the 3D trucks drive on it in test drives and Time Trial: packed dirt with tyre marks, rounded red and white walls, grass with bushes, people along the walls and a stadium round the far sides. Nothing is downloaded for it, so a track a friend sends you is in HD too, and Original View still shows the arcade&#x27;s look</span></li>
 <li><span class="ver">0.15.0</span><span>On your own tracks, the lap board is redrawn in HD as on the game&#x27;s own</span></li>
 <li><span class="ver">0.15.0</span><span>The eight NES tracks are repainted in HD, much closer to the original: thinner walls, and its ruts, ramps and mounds where it has them, with more to see around the track</span></li>
-<li><span class="ver">0.15.0</span><span>The NES version&#x27;s HD trucks are as long as the original&#x27;s and cover as much of the track. They were almost twice as large</span></li>
-<li><span class="ver">0.15.0</span><span>A track has the same grass and dirt in HD on every system. The SNES&#x27;s eight tracks are painted right to the edges of the picture, and Shortcut, Rio Trio and Redoubt About have grass inside too, on the SNES and in the arcade Track-Pak</span></li>
-<li><span class="ver">0.15.0</span><span>If you have the HD art, the game offers the new parts: about 525 MB</span></li>
 </ul>
 <p class="more"><a href="https://github.com/deten/offroad-recomp/blob/main/CHANGELOG.md">The full changelog<span aria-hidden="true"> &gt;</span></a></p>
 </section>

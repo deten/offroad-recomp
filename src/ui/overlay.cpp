@@ -116,7 +116,7 @@ void Overlay::hud(const HudStats& s) {
     for (size_t i = 0; i < lines.size(); ++i) text(kGlyph * k * 1.5f, kGlyph * k + lh * float(i), lines[i]);
 }
 
-void Overlay::controller_test(const std::vector<PadInfo>& pads, SteerMode mode) {
+void Overlay::controller_test(const std::vector<PadInfo>& pads, SteerMode mode, const std::vector<std::string>& wheels) {
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(r_, &ow, &oh);
     panel(0, 0, float(ow), float(oh), 215);
@@ -128,7 +128,7 @@ void Overlay::controller_test(const std::vector<PadInfo>& pads, SteerMode mode) 
     line("CONTROLLER TEST", {255, 220, 90, 255});
     line(fmt("Steering mode: %s   (F4 / R1 to change)    Start / F3 to close", steer_mode_name(mode)));
     y += lh * 0.5f;
-    if (pads.empty()) line("No controllers detected.", {255, 140, 140, 255});
+    if (pads.empty() && wheels.empty()) line("No controllers detected.", {255, 140, 140, 255});
 
     for (size_t i = 0; i < pads.size(); ++i) {
         const auto& p = pads[i];
@@ -145,6 +145,7 @@ void Overlay::controller_test(const std::vector<PadInfo>& pads, SteerMode mode) 
         }
         y += lh * 0.3f;
     }
+    for (const auto& w : wheels) line(w, w[0] == ' ' ? SDL_Color{255, 255, 255, 255} : SDL_Color{120, 220, 255, 255});
 }
 
 std::vector<SDL_FRect> Overlay::menu(const std::string& title, const std::vector<MenuLine>& lines, int selected,

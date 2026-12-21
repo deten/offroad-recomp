@@ -456,7 +456,7 @@ def sections(root, problems, rel_json=None):
         '<tr><td>Your game</td><td>Any one of the <a href="#games">versions it plays</a></td></tr>\n'
         '<tr><td>Windows</td><td>Windows 10 or 11, 64-bit</td></tr>\n'
         '<tr><td>Linux</td><td>64-bit, glibc 2.31 or newer (Ubuntu 20.04 and later), as an AppImage or a tarball</td></tr>\n'
-        '<tr><td>Controls</td><td>Keyboard, or up to three controllers (four on the NES version); the Steam Controller\'s gyro and trackpads work for steering</td></tr>\n'
+        '<tr><td>Controls</td><td>Keyboard, or up to three controllers (four on the NES version); the Steam Controller\'s gyro and trackpads work for steering, and so do steering wheels with pedals</td></tr>\n'
         '</tbody></table></div>\n'
         '<h3>What goes online</h3>\n<p>Nothing unless you choose it. There is no update check and no telemetry. The HD art downloads from GitHub when you ask for it. Online Play connects to the '
         'players you race, directly, and the optional RetroAchievements sign-in talks to retroachievements.org. '

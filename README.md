@@ -72,6 +72,7 @@ Every version the port knows, and what works in it. The last rows are the roadma
 - **Your buttons on screen.** Menus and hints show your own controller's buttons, Xbox, PlayStation, Switch or Steam Deck, and key caps when you pick up the keyboard.
 - **Play it in HD.** The arcade, SNES and NES versions can fetch their HD art from their own menu: every track of each, the SNES's sixteen too, with 3D trucks. See [below](#then-and-now).
 - **Make it yours.** Mods and HD tile packs for all three versions, rebindable controls, colour-blind filters, separate music and effects volumes.
+- **Bring a steering wheel.** Wheels, pedals and force feedback on every version. MOZA bases such as the R12, and the CRP2 pedals, are recognised by name; [docs/wheels.md](docs/wheels.md) has the guide.
 - **Couch first.** Every menu works from a controller, full screen, including gyro and trackpad steering.
 
 <img src="site/screens/controls.png" width="100%" alt="The same menu hints on a keyboard and on Xbox, PlayStation, Switch and Steam Deck controllers">
@@ -127,7 +128,7 @@ On the SNES the coin key is Start and Select (start, then join), gas is B, nitro
 | Esc / Start (Menu) | Pause menu: resume, save and load states (four slots), options (Display, Sound, Controls, Players, Gameplay), exit |
 | Arrows or D-pad, Enter or A, Backspace or B | Move, choose and go back in menus (the mouse works too) |
 | R / left trigger (hold) | Rewind, up to about 18 seconds |
-| F3 | Controller test (gyro, trackpads, Steam Input detection) |
+| F3 | Controller test (gyro, trackpads, wheels and pedals, Steam Input detection) |
 | F4 / R1 | Steering mode: stick, gyro, trackpad |
 | F5 / F6 / F7 | Scaling, scanlines, frame blending (Enhanced view) |
 | F8 | Vsync |

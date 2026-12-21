@@ -9,6 +9,7 @@
 #include "core/config.h"
 #include "input/bindings.h"
 #include "input/step_repeat.h"
+#include "input/wheel.h"
 #include "machine/machine.h"
 
 namespace offroad {
@@ -80,6 +81,8 @@ public:
     void rumble(int player, float low, float high, int ms);
 
     const std::vector<PadInfo>& pads() const { return pads_; }
+    Wheel& wheel() { return wheel_; }
+    const Wheel& wheel() const { return wheel_; }
 
     // Seats: pad n plays player n+1. Swap a player's pad with the next or previous seat's.
     void swap_seats(int player, int dir);
@@ -116,10 +119,13 @@ public:
 
     // Rebinding: the next key (or controller button or trigger) pressed is taken for a
     // binding and does nothing else. Esc or Start cancels.
-    struct Captured { bool cancelled = false; SDL_Scancode key = SDL_SCANCODE_UNKNOWN; std::string pad; };
+    // For a wheel, the next of its controls moved; Backspace passes over it.
+    struct Captured { bool cancelled = false; SDL_Scancode key = SDL_SCANCODE_UNKNOWN; std::string pad; WheelControl wheel{}; bool skipped = false; };
     void begin_capture(bool pad) { capture_ = pad ? Capture::Pad : Capture::Key; captured_.reset(); }
+    void begin_wheel_capture(WheelBind b) { capture_ = Capture::Wheel; captured_.reset(); wheel_.begin_capture(b); }
     bool capturing() const { return capture_ != Capture::None; }
-    std::optional<Captured> take_capture() { auto c = captured_; captured_.reset(); return c; }
+    void cancel_capture() { capture_ = Capture::None; captured_.reset(); wheel_.cancel_capture(); }
+    std::optional<Captured> take_capture();
 
 private:
     const bool* keyboard();  // the keyboard's held keys, with the scripted ones
@@ -145,12 +151,19 @@ private:
     bool invert_gyro_ = false;
     float rumble_ = 0.75f;
 
+    void sample_wheel(MachineInputs& in, int (&dir)[kMaxPlayers]);
+    Wheel wheel_;
+    float wheel_owed_ = 0;      // steering a console: how much of a press of its D-pad is owed
+    bool wheel_ready_ = false;  // in a menu: it has been in the middle since the menu opened
+    float wheel_last_ = 0, wheel_spin_ = 0;  // free spin: where it was, and counts still to send
+    Uint64 wheel_last_ns_ = 0;
+
     bool key_held(const bool* k, Bind b) const;
     static bool pad_held(SDL_Gamepad* g, const PadBinding& p);
     std::vector<SDL_Scancode> keys_[kBindCount];
     PadBinding pad_[kBindCount];
     std::array<std::string, kBindCount> key_names_, pad_names_;
-    enum class Capture { None, Key, Pad };
+    enum class Capture { None, Key, Pad, Wheel };
     Capture capture_ = Capture::None;
     std::optional<Captured> captured_;
 };

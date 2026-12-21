@@ -33,6 +33,13 @@ inline bool bind_on_pad(Bind b) { return b != Bind::Left && b != Bind::Right; }
 std::array<std::string, kBindCount> default_keys();
 std::array<std::string, kBindCount> default_pad_buttons();
 
+// A steering wheel's own controls (wheel.h). "auto" is what the game knows of the wheel, "" is none.
+enum class WheelBind { Steer, Gas, Nitro, Coin, Rewind, View, Confirm, Back, Menu, Count };
+constexpr int kWheelBindCount = int(WheelBind::Count);
+const char* wheel_bind_id(WheelBind b);
+const char* wheel_bind_title(WheelBind b);
+std::array<std::string, kWheelBindCount> default_wheel();
+
 // How the original 320x240 frame is turned into what's on screen.
 // Presentation only: nothing here can change the game.
 struct PresentSettings {
@@ -91,6 +98,11 @@ struct Settings {
     bool steer_invert = false;
     std::array<std::string, kBindCount> keys = default_keys();
     std::array<std::string, kBindCount> pad_buttons = default_pad_buttons();
+    std::array<std::string, kWheelBindCount> wheel = default_wheel();
+    int wheel_lock = 20;                // percent of the wheel's travel, each way, that is full steering
+    bool wheel_free_spin = false;       // steer by how far it spins, as the cabinet's wheel, not by where it is
+    int wheel_force = 30;               // force feedback, percent; 0 leaves the wheel to itself
+    int wheel_player = 0;               // whose truck it drives, from 0
 
     int volume = 80;                    // 0..100; 0 = muted
     int music_volume = 100;             // 0..100, under the volume above

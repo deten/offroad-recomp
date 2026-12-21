@@ -259,6 +259,7 @@ int App::run(int argc, char** argv) {
         return rep.ok() || !picked.empty() ? 0 : 1;
     }
 
+    Wheel::add_known_wheels();
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return 1;
@@ -1306,6 +1307,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::Rumble, {"Rumble", settings_.rumble ? std::to_string(settings_.rumble) + "%" : "Off", true}});
         v.push_back({Item::ToKeys, {"Keyboard Keys"}});
         v.push_back({Item::ToButtons, {"Controller Buttons"}});
+        v.push_back({Item::ToWheel, {"Wheel and Pedals"}});
         v.push_back({Item::ControllerTest, {"Controller Test"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Keys || page_ == Page::Buttons) {
@@ -1321,12 +1323,27 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         }
         v.push_back({Item::ResetBinds, {"Reset to Defaults"}});
         v.push_back({Item::Back, {"Back"}});
+    } else if (page_ == Page::WheelSetup) {
+        const Wheel& wheel = input_.wheel();
+        v.push_back({Item::WheelAll, {"Set Up Every Control"}});
+        for (int i = 0; i < kWheelBindCount; ++i) {
+            const WheelBind b = WheelBind(i);
+            v.push_back({Item(int(Item::WheelSteer) + i), {wheel_bind_title(b), capture_wheel_ == i ? "Waiting..." : wheel.control_text(b)}});
+        }
+        if (!console_playing()) v.push_back({Item::WheelFeel, {"Steers Like", settings_.wheel_free_spin ? "The Cabinet" : "A Car", true}});
+        if (console_playing() || !settings_.wheel_free_spin)
+            v.push_back({Item::WheelLock, {"Full Steering At", std::to_string(settings_.wheel_lock) + "%", true}});
+        v.push_back({Item::WheelForce, {"Force Feedback", settings_.wheel_force ? std::to_string(settings_.wheel_force) + "%" : "Off", true}});
+        v.push_back({Item::WheelPlayer, {"Drives For", "Player " + std::to_string(settings_.wheel_player + 1), true}});
+        v.push_back({Item::WheelReset, {"Reset to Defaults"}});
+        v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Players) {
         const auto& pads = input_.pads();
         const int seats = machine_ ? machine_->players() : 3;
         for (int p = 0; p < seats; ++p) {
             std::string who = p < int(pads.size()) ? pads[std::size_t(p)].name : "No controller";
             if (p == 0) who += pads.empty() ? " (keyboard)" : " + keyboard";
+            if (input_.wheel().connected() && input_.wheel().player() == p) who += " + wheel";
             if (input_.claiming_seat() == p) who = "Press a button...";
             const Item seat = Item(int(Item::Seat1) + p);
             v.push_back({seat, {"Player " + std::to_string(p + 1), who, true}});
@@ -1621,9 +1638,13 @@ void App::menu_back() {
         } else {
             close_menu();  // opened from the title screen
         }
-    } else if (page_ == Page::Keys || page_ == Page::Buttons) {
-        menu_sel_ = page_ == Page::Keys ? 4 : 5;  // back on the entry just left, in Controls
+    } else if (page_ == Page::Keys || page_ == Page::Buttons || page_ == Page::WheelSetup) {
+        // Back on the entry just left, in Controls.
+        const Item from = page_ == Page::Keys ? Item::ToKeys : page_ == Page::Buttons ? Item::ToButtons : Item::ToWheel;
         page_ = Page::Controls;
+        const auto items = menu_items();
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (items[i].first == from) menu_sel_ = int(i);
     } else if (page_ == Page::Display || page_ == Page::Sound || page_ == Page::Controls || page_ == Page::Players ||
                page_ == Page::Gameplay || page_ == Page::Online || page_ == Page::Mods || page_ == Page::Ra ||
                page_ == Page::HowTo || page_ == Page::HdArt) {
@@ -2056,6 +2077,44 @@ void App::menu_activate(int dir) {
             break;
         case Item::ToKeys: if (dir == 0) { page_ = Page::Keys; menu_sel_ = 0; } return;
         case Item::ToButtons: if (dir == 0) { page_ = Page::Buttons; menu_sel_ = 0; } return;
+        case Item::ToWheel: if (dir == 0) { page_ = Page::WheelSetup; menu_sel_ = 0; } return;
+        case Item::WheelAll:
+        case Item::WheelSteer: case Item::WheelGas: case Item::WheelNitro: case Item::WheelCoin: case Item::WheelRewind:
+        case Item::WheelView: case Item::WheelConfirm: case Item::WheelBack: case Item::WheelMenu:
+            if (dir != 0) return;
+            if (input_.wheel().devices().empty()) { show_toast("No wheel or pedals found: plug them in first"); return; }
+            wheel_all_ = item == Item::WheelAll;
+            ask_wheel(wheel_all_ ? 0 : int(item) - int(Item::WheelSteer));
+            return;
+        case Item::WheelLock:
+            settings_.wheel_lock = std::clamp(settings_.wheel_lock + step * 5, 5, 100);
+            input_.configure(settings_);
+            break;
+        case Item::WheelFeel:
+            settings_.wheel_free_spin = !settings_.wheel_free_spin;
+            input_.configure(settings_);
+            break;
+        case Item::WheelForce:
+            settings_.wheel_force = std::clamp(settings_.wheel_force + step * 10, 0, 100);
+            input_.configure(settings_);
+            input_.wheel().shake(0.6f, 0.4f, 250);  // feel the new strength
+            break;
+        case Item::WheelPlayer:
+            settings_.wheel_player = cycle(settings_.wheel_player, machine_ ? machine_->players() : 3);
+            input_.configure(settings_);
+            break;
+        case Item::WheelReset: {
+            if (dir != 0) return;
+            const Settings fresh;
+            settings_.wheel = fresh.wheel;
+            settings_.wheel_lock = fresh.wheel_lock;
+            settings_.wheel_free_spin = fresh.wheel_free_spin;
+            settings_.wheel_force = fresh.wheel_force;
+            settings_.wheel_player = fresh.wheel_player;
+            input_.configure(settings_);
+            show_toast("Wheel and pedals reset");
+            break;
+        }
         case Item::BindLeft: case Item::BindRight: case Item::BindGas: case Item::BindNitro:
         case Item::BindCoin: case Item::BindRewind: case Item::BindView:
             if (dir == 0) {
@@ -2949,6 +3008,17 @@ void App::run_ui_script(std::vector<Action>& actions) {
             SDL_RenderCoordinatesToWindow(renderer_, float(std::atof(w.c_str() + n)), float(std::atof(w.c_str() + w.find('/') + 1)), &x, &y);
             return true;
         };
+        // moza=R12 plugs in a pretend MOZA wheel with its pedals on it, moza=CRP2 pedals of
+        // their own: then turn=-100 to 100, gas=0 to 100, rim=BUTTON (counted from 1), and
+        // unrim=BUTTON lets it go.
+        if (w.rfind("moza=", 0) == 0) script_wheel(w.substr(5));
+        if (SDL_Joystick* j = script_base_ && w.rfind("turn=", 0) == 0 ? SDL_GetJoystickFromID(script_base_) : nullptr)
+            SDL_SetJoystickVirtualAxis(j, 0, Sint16(std::atof(w.c_str() + 5) * 327));
+        if (SDL_Joystick* j = w.rfind("gas=", 0) == 0 ? SDL_GetJoystickFromID(script_pedals_ ? script_pedals_ : script_base_) : nullptr)
+            SDL_SetJoystickVirtualAxis(j, script_pedals_ ? 0 : 2, Sint16(std::atof(w.c_str() + 4) * 655 - 32768));
+        for (const bool down : {true, false})
+            if (SDL_Joystick* j = script_base_ && w.rfind(down ? "rim=" : "unrim=", 0) == 0 ? SDL_GetJoystickFromID(script_base_) : nullptr)
+                SDL_SetJoystickVirtualButton(j, std::atoi(w.c_str() + (down ? 4 : 6)) - 1, down);
         float mx = 0, my = 0;
         if (point("move=", mx, my)) {
             SDL_Event m{};
@@ -3032,6 +3102,24 @@ void App::script_pad(const std::string& kind) {
         script_pad_ = SDL_AttachVirtualJoystick(&d);
         if (!script_pad_) SDL_Log("No pretend controller: %s", SDL_GetError());
     }
+}
+
+void App::script_wheel(const std::string& kind) {
+    const bool base = kind == "R12";
+    SDL_VirtualJoystickDesc d;
+    SDL_INIT_INTERFACE(&d);
+    d.type = Uint16(base ? SDL_JOYSTICK_TYPE_WHEEL : SDL_JOYSTICK_TYPE_UNKNOWN);
+    d.vendor_id = 0x346e;
+    d.product_id = base ? 0x0006 : 0x0001;  // the pedals' own number isn't known
+    d.naxes = base ? 8 : 3;
+    d.nbuttons = base ? 128 : 0;
+    d.nhats = base ? 1 : 0;
+    d.name = base ? "Gudsen MOZA R12 Base" : "Gudsen MOZA CRP2 Pedals";
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
+    (base ? script_base_ : script_pedals_) = id;
+    SDL_Joystick* j = id ? SDL_OpenJoystick(id) : nullptr;
+    if (!j) SDL_Log("No pretend wheel: %s", SDL_GetError());
+    for (int a = base ? 1 : 0; j && a < d.naxes; ++a) SDL_SetJoystickVirtualAxis(j, a, -32768);
 }
 
 void App::ui_script_shot() {
@@ -3646,6 +3734,27 @@ void App::end_trial(Page then) {
     }
 }
 
+void App::ask_wheel(int bind) {
+    if (bind >= kWheelBindCount) {
+        wheel_all_ = false;
+        show_toast("Your wheel is set up");
+        return;
+    }
+    capture_wheel_ = bind;
+    input_.begin_wheel_capture(WheelBind(bind));
+    const auto items = menu_items();
+    for (std::size_t i = 0; i < items.size(); ++i)
+        if (items[i].first == Item(int(Item::WheelSteer) + bind)) menu_sel_ = int(i);
+}
+
+std::string App::wheel_question() const {
+    const WheelBind b = WheelBind(std::max(0, capture_wheel_));
+    const std::string ask = b == WheelBind::Steer ? "Turn the wheel to the right"
+                          : b == WheelBind::Gas ? "Press the gas pedal all the way down"
+                                                : std::string("Press the button for: ") + wheel_bind_title(b);
+    return ask + "   " + key_symbol(SDL_SCANCODE_BACKSPACE) + (wheel_all_ ? " skips   " : " leaves it   ") + key_symbol(SDL_SCANCODE_ESCAPE) + " cancels";
+}
+
 std::string App::item_help(Item it, int mod_index) const {
     switch (it) {
         case Item::Options: return "Display, sound, controls and more";
@@ -3699,6 +3808,17 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::Rumble: return "Shakes on bumps and crashes";
         case Item::ToKeys: return "Change which keys do what";
         case Item::ToButtons: return "Change which buttons do what";
+        case Item::ToWheel: return "Set up a steering wheel, its pedals and its force feedback";
+        case Item::WheelAll: return "Asks for each control in turn: turn it or press it";
+        case Item::WheelSteer: return "Choose, then turn the wheel to the right";
+        case Item::WheelGas: return "Choose, then press the gas pedal all the way down";
+        case Item::WheelNitro: case Item::WheelCoin: case Item::WheelRewind: case Item::WheelView: case Item::WheelConfirm:
+        case Item::WheelBack: case Item::WheelMenu: return "Choose, then press a button, paddle or pedal";
+        case Item::WheelLock: return "20% is 90 degrees each way on a 900-degree wheel";
+        case Item::WheelFeel: return "Car: turns while the wheel is turned. Cabinet: as far as you spin it";
+        case Item::WheelForce: return "Pulls to the middle, shakes on bumps. Start low on a strong wheel";
+        case Item::WheelPlayer: return "Whose truck the wheel drives";
+        case Item::WheelReset: return "Put the wheel's settings back as they were";
         case Item::Seat1: case Item::Seat2: case Item::Seat3: case Item::Seat4: return "Choose, then press a button on that player's controller";
         case Item::Speed: return "Slower or faster than the original";
         case Item::Rewind: return "Hold to go back a few seconds";
@@ -3766,6 +3886,8 @@ float App::item_level(Item it) const {
         case Item::UiScale: return f(settings_.ui_scale, 75, 200);
         case Item::SteerSens: return f(settings_.steer_sensitivity, 50, 200);
         case Item::Rumble: return f(settings_.rumble, 0, 100);
+        case Item::WheelLock: return f(settings_.wheel_lock, 0, 100);
+        case Item::WheelForce: return f(settings_.wheel_force, 0, 100);
         default: return -1;
     }
 }
@@ -3782,7 +3904,7 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
         static const char* names[] = {"", "Paused", "Options", "Display", "Sound", "Controls", "Players", "Gameplay",
                                       "How to Play", "Keyboard Keys", "Controller Buttons", "Online Play", "Mods",
                                       "RetroAchievements", "Add Mods", "Time Trial", "Time Trial", "Best Times",
-                                      "HD Art", "Play It in HD?", "Track Builder", "Track Builder"};
+                                      "HD Art", "Play It in HD?", "Track Builder", "Track Builder", "Wheel and Pedals"};
         v.crumb = names[int(page_)];
         if (page_ == Page::HdOffer && hd_art_state_.installed) v.crumb = "HD Art Update";
         int mod_index = 0;
@@ -3805,6 +3927,8 @@ BoardView App::board_view(const std::vector<std::pair<Item, MenuLine>>& items) c
             for (auto& l : v.lines)
                 if (!l.info) l.help = v.help;
         }
+        if (page_ == Page::WheelSetup && input_.capturing())
+            for (auto& l : v.lines) l.help = wheel_question();
         if ((page_ == Page::Keys || page_ == Page::Buttons) && input_.capturing())
             v.help = page_ == Page::Keys ? "Press the new key; " + key_symbol(SDL_SCANCODE_ESCAPE) + " cancels"
                                           : "Press the new button or trigger; " + pad_symbol("start", input_.first_pad_type()) + " cancels";
@@ -3940,7 +4064,17 @@ void App::tick() {
     ach_.idle();
     show_ra_notices();
     poll_hd_art();
-    if (auto c = input_.take_capture(); c && capture_bind_ >= 0) {
+    auto c = input_.take_capture();
+    if (c && capture_wheel_ >= 0) {
+        const int asked = capture_wheel_;
+        capture_wheel_ = -1;
+        if (!c->cancelled && !c->skipped) {
+            bind_wheel(settings_, WheelBind(asked), c->wheel);
+            input_.configure(settings_);
+            save();
+        }
+        if (wheel_all_ && !c->cancelled) ask_wheel(asked + 1);
+    } else if (c && capture_bind_ >= 0) {
         const Bind b = Bind(capture_bind_);
         if (!c->cancelled) {
             if (c->pad.empty()) bind_key(settings_, b, c->key);
@@ -3951,6 +4085,10 @@ void App::tick() {
         capture_bind_ = -1;
     }
     if (!input_.capturing()) capture_bind_ = -1;
+    if (capture_wheel_ >= 0 && page_ != Page::WheelSetup) input_.cancel_capture();
+    if (!input_.capturing()) capture_wheel_ = -1;
+    input_.wheel().update((SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) || ui_script_active());
+    if (const std::string news = input_.wheel().take_news(); !news.empty()) show_toast(news);
     if (in_builder) {  // it has read the presses itself; these work everywhere
         std::erase_if(actions, [](Action a) { return a != Action::ToggleFullscreen && a != Action::ToggleControllerTest; });
         // In the background a controller's stick is left as it was: not followed.
@@ -4250,7 +4388,7 @@ void App::render() {
         overlay_->message_screen("Offroad Recomp: bring your game", lines);
     }
 
-    if (show_pads_) overlay_->controller_test(input_.pads(), settings_.steer_mode);
+    if (show_pads_) overlay_->controller_test(input_.pads(), settings_.steer_mode, input_.wheel().report());
 
     // Control hints along the bottom, for the screen the game is on (none while the launch
     // screen rests: the demo plays clean).
@@ -4286,7 +4424,7 @@ void App::render() {
         static const char* titles[] = {"", "PAUSED", "OPTIONS", "DISPLAY", "SOUND", "CONTROLS", "PLAYERS", "GAMEPLAY",
                                        "HOW TO PLAY", "KEYBOARD KEYS", "CONTROLLER BUTTONS", "ONLINE PLAY", "MODS",
                                        "RETROACHIEVEMENTS", "ADD MODS", "TIME TRIAL", "TIME TRIAL", "BEST TIMES",
-                                       "HD ART", "PLAY IT IN HD?", "TRACK BUILDER", "TRACK BUILDER"};
+                                       "HD ART", "PLAY IT IN HD?", "TRACK BUILDER", "TRACK BUILDER", "WHEEL AND PEDALS"};
         const auto b = input_.button_symbols();
         std::string hint = b.confirm + " select   " + b.left_right + " change   " + b.back + " back   " + b.menu + " close";
         if (page_ == Page::HowTo)
@@ -4304,6 +4442,7 @@ void App::render() {
                                              : "Press the new button or trigger   " + pad_symbol("start", input_.first_pad_type()) + " cancels"
                        : b.confirm + " change   The menus keep " + key_symbol(SDL_SCANCODE_RETURN) + key_symbol(SDL_SCANCODE_ESCAPE) +
                              key_symbol(SDL_SCANCODE_BACKSPACE) + arrow_keys_symbols() + "   " + b.back + " back";
+        if (page_ == Page::WheelSetup && input_.capturing()) hint = wheel_question();
         if (page_ == Page::Players) hint = b.confirm + " then press any button on that player's controller   " + b.left_right + " swap   " + b.back + " back";
         menu_rects_ = overlay_->menu(titles[int(page_)], lines, menu_sel_, hint);
     } else {

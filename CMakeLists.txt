@@ -86,6 +86,7 @@ add_library(offroad_core STATIC
     src/audio/mixer.cpp
     src/audio/post.cpp
     src/input/bindings.cpp
+    src/input/wheel.cpp
     src/ui/symbols.cpp
     src/machine/nes/apu.cpp
     src/machine/nes/cart.cpp

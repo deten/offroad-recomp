@@ -65,6 +65,21 @@ const char* bind_title(Bind b) {
     return t[int(b) % kBindCount];
 }
 
+const char* wheel_bind_id(WheelBind b) {
+    static const char* ids[] = {"steer", "gas", "nitro", "coin", "rewind", "view", "select", "back", "menu"};
+    return ids[int(b) % kWheelBindCount];
+}
+
+const char* wheel_bind_title(WheelBind b) {
+    static const char* t[] = {"Steering", "Gas", "Nitro", "Insert Coin", "Rewind (hold)", "Switch View",
+                              "Select in Menus", "Back in Menus", "Open the Menu"};
+    return t[int(b) % kWheelBindCount];
+}
+
+std::array<std::string, kWheelBindCount> default_wheel() {
+    return {"auto", "auto", "auto", "", "", "", "", "", ""};
+}
+
 std::array<std::string, kBindCount> default_keys() {
     return {"Left", "Right", "Up,Z", "Space,X,Left Ctrl", "5", "R", ""};
 }
@@ -192,6 +207,12 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
         if (bind_on_pad(b))
             if (auto v = get((std::string("pad.") + bind_id(b)).c_str())) s->pad_buttons[std::size_t(i)] = *v;
     }
+    for (int i = 0; i < kWheelBindCount; ++i)
+        if (auto v = get((std::string("wheel.") + wheel_bind_id(WheelBind(i))).c_str())) s->wheel[std::size_t(i)] = *v;
+    if (auto v = get("wheel.lock")) s->wheel_lock = parse_int(*v, s->wheel_lock, 5, 100);
+    if (auto v = get("wheel.free_spin")) s->wheel_free_spin = parse_bool(*v, s->wheel_free_spin);
+    if (auto v = get("wheel.force")) s->wheel_force = parse_int(*v, s->wheel_force, 0, 100);
+    if (auto v = get("wheel.player")) s->wheel_player = parse_int(*v, s->wheel_player + 1, 1, 4) - 1;
     if (auto v = get("steer.invert")) s->steer_invert = parse_bool(*v, s->steer_invert);
     if (auto v = get("audio.volume")) s->volume = parse_int(*v, s->volume, 0, 100);
     if (auto v = get("audio.music")) s->music_volume = parse_int(*v, s->music_volume, 0, 100);
@@ -299,6 +320,17 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "# rightshoulder, lefttrigger, righttrigger, leftstick, rightstick, dpup, paddle1...; empty for none.\n";
         for (int i = 0; i < kBindCount; ++i)
             if (bind_on_pad(Bind(i))) f << "pad." << bind_id(Bind(i)) << " = " << s.pad_buttons[std::size_t(i)] << "\n";
+        f << "\n# A steering wheel and its pedals: auto, empty for none, or a control as the game writes it when set up.\n";
+        for (int i = 0; i < kWheelBindCount; ++i)
+            f << "wheel." << wheel_bind_id(WheelBind(i)) << " = " << s.wheel[std::size_t(i)] << "\n";
+        f << "# How much of the wheel's travel, each way, is full steering: 5 to 100 percent.\n"
+          << "wheel.lock = " << s.wheel_lock << "\n"
+          << "# 1: the truck turns as far as the wheel spins, like the cabinet's. 0: it turns while the wheel is turned.\n"
+          << "wheel.free_spin = " << (s.wheel_free_spin ? 1 : 0) << "\n"
+          << "# Force feedback strength, 0 to 100 percent; 0 is off.\n"
+          << "wheel.force = " << s.wheel_force << "\n"
+          << "# Whose truck it drives, 1 to 4.\n"
+          << "wheel.player = " << s.wheel_player + 1 << "\n";
         f
           << "\n# Gameplay\n"
           << "# Game speed in percent. 100 is the arcade; anything else counts as Casual for achievements.\n"

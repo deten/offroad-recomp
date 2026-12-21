@@ -102,7 +102,7 @@ public:
     // Short "ORIGINAL" / "ENHANCED" tag after the view is switched.
     void view_tag(bool original, double seconds_since_toggle);
     void hud(const HudStats& s);
-    void controller_test(const std::vector<PadInfo>& pads, SteerMode mode);
+    void controller_test(const std::vector<PadInfo>& pads, SteerMode mode, const std::vector<std::string>& wheels);
     void message_screen(const std::string& title, const std::vector<std::string>& lines);
     // A centred menu. Returns each line's rectangle in render coordinates, for the mouse.
     std::vector<SDL_FRect> menu(const std::string& title, const std::vector<MenuLine>& lines, int selected,

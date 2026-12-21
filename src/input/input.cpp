@@ -15,6 +15,10 @@ constexpr float kStickCountsPerFrame = 8.0f;     // full stick deflection
 constexpr float kDigitalCountsPerFrame = 6.0f;   // arrow keys / d-pad
 constexpr float kGyroCountsPerRadian = 40.0f;    // ~250 counts per full turn of the controller
 constexpr float kTouchCountsPerWidth = 96.0f;    // one full swipe across the trackpad
+// A wheel at full steering. The truck turns no faster for more than about this, about 40
+// degrees a second, and slower in proportion for less: all of the wheel's way counts.
+constexpr float kWheelCountsPerFrame = 5.0f;
+constexpr float kWheelCountsPerTravel = 312.0f;  // from the middle to one end of a 900-degree wheel, as kGyro
 constexpr float kDialMaxPerFrame = 31.0f;        // hardware reports at most 0x1f per read
 constexpr float kStickDeadzone = 0.12f;
 
@@ -49,6 +53,7 @@ void Input::configure(const Settings& s) {
         pad_[i] = bind_on_pad(Bind(i)) ? parse_pad(s.pad_buttons[std::size_t(i)]) : PadBinding{};
     }
     key_names_ = s.keys;
+    wheel_.configure(s);
     pad_names_ = s.pad_buttons;
 }
 
@@ -68,7 +73,20 @@ bool Input::pad_held(SDL_Gamepad* g, const PadBinding& p) {
     return SDL_GetGamepadButton(g, p.button);
 }
 
+std::optional<Input::Captured> Input::take_capture() {
+    if (capture_ == Capture::Wheel)
+        if (const auto c = wheel_.poll_capture()) {
+            captured_ = Captured{};
+            captured_->wheel = *c;
+            capture_ = Capture::None;
+        }
+    auto c = captured_;
+    captured_.reset();
+    return c;
+}
+
 void Input::rumble(int player, float low, float high, int ms) {
+    if (player == wheel_.player()) wheel_.shake(low, high, ms);
     if (player < 0 || player >= int(pads_.size()) || player >= kMaxPlayers || rumble_ <= 0.0f) return;
     auto motor = [&](float v) { return Uint16(std::clamp(v * rumble_, 0.0f, 1.0f) * 65535.0f); };
     SDL_RumbleGamepad(pads_[std::size_t(player)].pad, motor(low), motor(high), Uint32(ms));
@@ -119,9 +137,10 @@ void Input::remove_pad(SDL_JoystickID id) {
 void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
     if (capture_ != Capture::None) {
         // Rebinding: the press is the answer, and nothing else sees it.
-        auto done = [&](Captured c) { captured_ = std::move(c); capture_ = Capture::None; };
+        auto done = [&](Captured c) { captured_ = std::move(c); capture_ = Capture::None; wheel_.cancel_capture(); };
         if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
             if (e.key.scancode == SDL_SCANCODE_ESCAPE) done({true});
+            else if (capture_ == Capture::Wheel && e.key.scancode == SDL_SCANCODE_BACKSPACE) done({false, SDL_SCANCODE_UNKNOWN, {}, {}, true});
             else if (capture_ == Capture::Key && !key_reserved(e.key.scancode)) done({false, e.key.scancode, {}});
             return;
         }
@@ -129,7 +148,7 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
             const auto b = SDL_GamepadButton(e.gbutton.button);
             const char* name = SDL_GetGamepadStringForButton(b);
             if (b == SDL_GAMEPAD_BUTTON_START || b == SDL_GAMEPAD_BUTTON_GUIDE) done({true});
-            else if (capture_ == Capture::Key && b == SDL_GAMEPAD_BUTTON_EAST) done({true});
+            else if (capture_ != Capture::Pad && b == SDL_GAMEPAD_BUTTON_EAST) done({true});
             else if (capture_ == Capture::Pad && name) done({false, SDL_SCANCODE_UNKNOWN, name});
             return;
         }
@@ -139,8 +158,18 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
             return;
         }
     }
+    if (const Wheel::Pressed w = wheel_.handle_event(e); claiming_ < 0) {
+        if (w.confirm) actions->push_back(Action::Confirm);
+        if (w.back) actions->push_back(Action::Back);
+        if (w.menu) actions->push_back(Action::Menu);
+        if (w.view) actions->push_back(Action::ToggleView);
+        if (w.up_down) actions->push_back(w.up_down < 0 ? Action::Up : Action::Down);
+        if (w.left_right) actions->push_back(w.left_right < 0 ? Action::Left : Action::Right);
+    }
     switch (e.type) {
-        case SDL_EVENT_GAMEPAD_ADDED: add_pad(e.gdevice.which); break;
+        case SDL_EVENT_JOYSTICK_ADDED: if (Wheel::takes(e.jdevice.which)) wheel_.add(e.jdevice.which); break;
+        case SDL_EVENT_JOYSTICK_REMOVED: wheel_.remove(e.jdevice.which); break;
+        case SDL_EVENT_GAMEPAD_ADDED: if (!Wheel::takes(e.gdevice.which)) add_pad(e.gdevice.which); break;
         case SDL_EVENT_GAMEPAD_REMOVED: remove_pad(e.gdevice.which); break;
 
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
@@ -432,6 +461,8 @@ MachineInputs Input::sample_frame() {
         in.coin[i] = in.coin[i] || pad_held(g, pad_[int(Bind::Coin)]);
     }
 
+    if (wheel_.connected()) sample_wheel(in, dir);
+
     if (menu_steering_) {
         for (int p = 0; p < kMaxPlayers; ++p) {
             in.player[p].dial_counts += menu_step_[p].update(dir[p], now);
@@ -447,7 +478,51 @@ MachineInputs Input::sample_frame() {
     return in;
 }
 
+void Input::sample_wheel(MachineInputs& in, int (&dir)[kMaxPlayers]) {
+    const int p = wheel_.player();
+    PlayerInput& pl = in.player[p];
+    const float t = wheel_.steering();
+    const bool menus = dpad_ ? !console_race_ : menu_steering_;
+    // In the games' own menus the wheel is a push left or right, once it has been let back
+    // to the middle: a race can end with it turned.
+    if (!menus) wheel_ready_ = false;
+    else if (std::fabs(t) < 0.25f) wheel_ready_ = true;
+    const int push = wheel_ready_ && std::fabs(t) > 0.5f ? (t > 0 ? 1 : -1) : 0;
+
+    if (dpad_) {
+        // A console has left and right only: pressed for as much of the time as the wheel is turned.
+        int press = push;
+        if (!menus) {
+            wheel_owed_ = t == 0.0f ? 0.0f : wheel_owed_ + std::min(1.0f, std::fabs(t) * 1.25f);
+            if (wheel_owed_ >= 1.0f) {
+                wheel_owed_ -= 1.0f;
+                press = t > 0 ? 1 : -1;
+            }
+        }
+        if (pl.steer == 0) pl.steer = std::int8_t(press);
+    } else if (wheel_.free_spin()) {
+        const Uint64 now = SDL_GetTicksNS();
+        const float at = wheel_.turn();
+        if (now - wheel_last_ns_ < 250'000'000) wheel_spin_ += (at - wheel_last_) * kWheelCountsPerTravel * sensitivity_;
+        else wheel_spin_ = 0;  // turned while the game stood still
+        wheel_last_ = at;
+        wheel_last_ns_ = now;
+        const float now_counts = std::clamp(wheel_spin_, -kDialMaxPerFrame, kDialMaxPerFrame);
+        wheel_spin_ -= now_counts;
+        pl.dial_counts += now_counts;
+    } else if (menus) {
+        if (dir[p] == 0) dir[p] = push;
+    } else {
+        pl.dial_counts += t * kWheelCountsPerFrame * sensitivity_;
+    }
+
+    pl.pedal = std::max(pl.pedal, std::uint8_t(wheel_.gas() * 255.0f));
+    pl.nitro = pl.nitro || wheel_.held(WheelBind::Nitro);
+    in.coin[p] = in.coin[p] || wheel_.held(WheelBind::Coin);
+}
+
 bool Input::coin_held() {
+    if (wheel_.held(WheelBind::Coin)) return true;
     const bool* k = keyboard();
     if (key_held(k, Bind::Coin) || k[SDL_SCANCODE_6] || k[SDL_SCANCODE_7] || k[SDL_SCANCODE_8]) return true;
     for (const auto& p : pads_)
@@ -461,6 +536,7 @@ bool Input::enter_held() {
 }
 
 bool Input::rewind_held() {
+    if (wheel_.held(WheelBind::Rewind)) return true;
     const bool* k = keyboard();
     if (key_held(k, Bind::Rewind)) return true;
     for (const auto& p : pads_)
