@@ -89,7 +89,12 @@
   "saves": [
     "{data}/eeprom.bin",
     "{data}/battery.bin",
-    "{data}/versions"
+    "{data}/versions",
+    "{data}/best-times.txt",
+    "{data}/ghosts",
+    "{data}/states",
+    "{data}/tracks",
+    "{data}/modded"
   ],
   "config": [
     {

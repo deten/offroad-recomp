@@ -2,6 +2,14 @@
 
 Notable changes, newest first.
 
+## [Unreleased]
+
+- Steering wheels and pedals, on every version of the game. A MOZA R12 and CRP2 pedals are recognised by name, with the pedals plugged into the base or into the computer: steering, gas and the shift paddles (nitro) work at once. So do MOZA's other bases. Any other wheel is set up in a minute under Options > Controls > Wheel and Pedals, where every button can be given an action. Turning the wheel a little turns the truck a little, on the SNES and NES too
+- Force feedback: the wheel pulls back to the middle and shakes on bumps, landings and nitros. It starts gentle, never asks for more than half of a wheel's strength, and can be switched off
+- The controller test (F3) shows wheels and pedals too
+- Fixed: RecompLauncher's backups and cloud saves left out your best times, ghosts and save states on arcade revision 4, the tracks you built, and the saves of modded games. They now hold all of them
+- Fixed: a damaged or badly written track file could crash the game or freeze it. One with numbers no track could use is now skipped, and the log says which line is wrong
+
 ## [0.15.0] - 2026-12-21
 
 - Your own tracks in HD. With the HD art on, a track from the track builder is painted in the manner of the HD tracks as it loads, in about a second on your own computer, and the 3D trucks drive on it in test drives and Time Trial: packed dirt with tyre marks, rounded red and white walls, grass with bushes, people along the walls and a stadium round the far sides. Nothing is downloaded for it, so a track a friend sends you is in HD too, and Original View still shows the arcade's look

@@ -106,6 +106,8 @@ sign   = 15 14 GO!
 
 Distances are in cells. The world is 44 cells deep, and 44 or 62 across; the first number of a place runs to the right and the second away from you, up the screen. Heights are in units of an eighth of a cell.
 
+A file with numbers no track could use, such as a place far off the world, is left out of the lists, and the log says which line is wrong. A track has at most 200 corners and 300 pieces, and a heap of rocks is at most 8 cells in radius.
+
 `path` is the road's corners in driving order, with a comma between them. A third number is half the road's width at that corner, where it differs. The rest may be there any number of times:
 
 | Line | Its numbers |

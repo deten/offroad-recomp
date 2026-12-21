@@ -150,7 +150,7 @@ private:
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); nes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.
-    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes, HdArt, HdOffer, Builder, BuildMenu };
+    enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes, HdArt, HdOffer, Builder, BuildMenu, WheelSetup };
     enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
@@ -163,7 +163,9 @@ private:
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds,
                       TrialTrack, TrialDirection, TrialGhost, TrialStart, ToBestTimes, TrialAgain, TrialNewTrack, TrialQuit,
                       ToHdArt, HdArtGet, HdArtLater, HdArtStop, HdArtUse, HdArtRemove,
-                      BuildNew, BuildNewWide, BuildOpen, BuildDrive, BuildSave, BuildCopy, BuildDelete, BuildSaveLeave, BuildLeave, DriveEnd, Back };
+                      BuildNew, BuildNewWide, BuildOpen, BuildDrive, BuildSave, BuildCopy, BuildDelete, BuildSaveLeave, BuildLeave, DriveEnd,
+                      ToWheel, WheelAll, WheelSteer, WheelGas, WheelNitro, WheelCoin, WheelRewind, WheelView, WheelConfirm, WheelBack, WheelMenu,
+                      WheelLock, WheelFeel, WheelForce, WheelPlayer, WheelReset, Back };
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -299,6 +301,8 @@ private:
     bool ui_script_active() const { return !ui_script_.empty(); }
     void ui_script_shot();
     void script_pad(const std::string& kind);
+    void script_wheel(const std::string& kind);
+    SDL_JoystickID script_base_ = 0, script_pedals_ = 0;
     struct UiStep { long frame; std::string what; bool game = false; };  // game: by the machine's frame
     std::vector<UiStep> ui_script_;
     long ui_frame_ = 0;
@@ -453,6 +457,10 @@ private:
     Page page_ = Page::Closed;
     bool options_from_title_ = false;
     int capture_bind_ = -1;  // the action waiting for a key or button (Bind), or -1
+    int capture_wheel_ = -1;       // the same for a wheel (WheelBind)
+    bool wheel_all_ = false;       // ... and then the next one, to the last
+    void ask_wheel(int bind);      // wait for the control of this action; past the last: done
+    std::string wheel_question() const;
     Page howto_from_ = Page::Options;  // where Back on How to Play returns (Closed: the title screen)
     Uint64 race_start_ns_ = 0;         // when the current race began, for the race hints
     std::string control_hint() const;

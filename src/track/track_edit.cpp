@@ -291,7 +291,7 @@ Ref Editor::pick(const Field* f, double sx, double sy, double reach, bool pieces
 // --- moving -----------------------------------------------------------------------------------
 
 Ref Editor::grab(Ref r) {
-    if (!has(r) || held_) return {};
+    if (!has(r) || held_ || (r.kind == Ref::Middle && t_.path.size() >= kMostCorners)) return {};
     before_ = {t_, sel_};
     road_before_ = road_;
     moved_ = made_ = false;
@@ -391,7 +391,7 @@ void Editor::begin(const std::string& step) {
 }
 
 Ref Editor::add(Piece p, Point at) {
-    if (held_) return {};
+    if (held_ || full()) return {};
     at = {std::clamp(tidy(at.x), 0.0, double(t_.world)), std::clamp(tidy(at.y), 0.0, double(kCells))};
     Ref made;
     auto feature = [&](Feature f) {

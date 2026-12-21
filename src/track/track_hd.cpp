@@ -60,13 +60,6 @@ double fbm(double x, double y, int seed, int octaves) {
     return sum / total * 1.6;
 }
 
-// A repeatable number from 0 to 1, as make_field() picks its stones.
-double pick(int a, int b) {
-    std::uint32_t h = std::uint32_t(a) * 374761393u + std::uint32_t(b) * 668265263u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return double((h ^ (h >> 16)) & 0xffffff) / double(0x1000000);
-}
-
 class Painter {
 public:
     Painter(const TrackDesc& t, const Road& road, const Field& f, const HdLight& light) : t_(t), road_(road), f_(f) {
@@ -91,6 +84,7 @@ public:
         mud_ = paint(0x3a2c20), shallow_ = paint(0x4a90b8), deep_ = paint(0x1a4c88);
         stand_top_ = paint(0xf2f2f2), concrete_ = paint(0x9a9a9e);
         line_white_ = paint(0xf0f0ea), line_black_ = paint(0x202020);
+        for (const Object& o : t_.objects) stones_.push_back(stones_of(o));
         make_grids();
     }
 
@@ -452,17 +446,12 @@ private:
     // How much of the place is a stone of a heap of rocks, 0 to 1.
     double stones(double x, double y, bool road) const {
         double most = 0;
-        for (const Object& o : t_.objects) {
+        for (std::size_t i = 0; i < t_.objects.size() && most < 1; ++i) {
+            const Object& o = t_.objects[i];
             if (o.kind != Object::Rocks) continue;
             const double dx = x - o.at.x, dy = y - o.at.y;
             if (std::hypot(dx, dy) > o.radius * 1.4) continue;
-            const int s = int(o.at.x * 7 + o.at.y * 131), count = std::max(3, int(o.radius * o.radius * 1.6));
-            for (int k = 0; k < count; ++k) {
-                const double a = pick(s, k) * 2 * kPi, r = std::sqrt(pick(s + 1, k)) * o.radius;
-                const double size = .45 + .5 * pick(s + 2, k);
-                const double v = std::hypot(dx - std::cos(a) * r, dy - std::sin(a) * r) / size;
-                most = std::max(most, smooth(1.0, .82, v));
-            }
+            for (const Stone& stone : stones_[i]) most = std::max(most, smooth(1.0, .82, stone.away(dx, dy)));
         }
         (void)road;
         return most;
@@ -640,6 +629,7 @@ private:
     std::array<std::uint8_t, 1025> srgb_{};
     V dirt_, dirt_dark_, dirt_loose_, grass_, grass_light_, grass_dry_, red_, white_, stone_, mud_, shallow_, deep_, stand_top_, concrete_,
         line_white_, line_black_;
+    std::vector<std::vector<Stone>> stones_;  // each object's
     std::vector<float> wall_base_, solid_, ao_, phase_sin_, phase_cos_;
     double low_ = 0, ground_high_ = 0, solid_high_ = 0, high_ = 0;
 };

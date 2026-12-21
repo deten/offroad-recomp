@@ -7,6 +7,7 @@
 // raced, and the original is put back afterwards. The code is never changed, so recompiled
 // code runs it as it does the game's own tracks.
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -77,7 +78,12 @@ struct TrackDesc {
 //   pool = 20 30 2.5       x, y, radius
 //   hill = 20 30 8 20      x, y, radius, height: level on top
 //   sign = 20 30 NITRO     x, y, text: a billboard
+// A file may come from anyone, so numbers no track could use are refused. The limits are well
+// past the editor's own, and past what build() takes: a track it turns down can still be opened
+// and put right.
 bool parse(const std::string& text, TrackDesc& out, std::string* error);
+constexpr std::size_t kMostCorners = 200, kMostPieces = 300;  // pieces: features, objects and signs
+constexpr std::uintmax_t kMostFileBytes = 256 * 1024;
 std::string write(const TrackDesc& t);
 
 // Bytes for one place in a ROM copy: `offset` into the master's or the slave's ROM as the

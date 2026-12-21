@@ -23,6 +23,7 @@ port	Display	Game speed: arcade, locked to 60 Hz, half	available
 port	Controls	Controllers through SDL3, up to four players	available	Three on the arcade version, two on the SNES, four on the NES.
 port	Controls	Players page: choose which controller is each player	available	Press a button on the controller, or swap seats.
 port	Launcher	Steam Deck and Steam Machine: fullscreen in Gaming Mode, controller-only menus, pause in background	available	See docs/steam-deck.md. Not yet tried on a Deck.
+port	Controls	Steering wheels and pedals, with force feedback	available	MOZA bases and pedals are recognised by name, other wheels set up under Options > Controls. See docs/wheels.md. Checked with pretend devices; not yet tried on a real wheel.
 port	Controls	Gyro and trackpad steering for the Steam Controller	available	Prototype; tuning comes in phase 5.
 port	Launcher	RecompLauncher Easy Setup, settings page and saves	available	
 port	Launcher	Windows and Linux builds	available	

@@ -45,6 +45,18 @@ struct Field {
 };
 Field make_field(const TrackDesc& t, const Road& road);
 
+// The stones of a heap of rocks, from the heap's middle, in cells; `tall` in units. None for
+// other objects.
+struct Stone {
+    double x = 0, y = 0, size = 0, tall = 0;
+    // How far a place is from its middle: 1 at its rim, and more outside.
+    double away(double dx, double dy) const {
+        dx -= x, dy -= y;
+        return std::abs(dx) > size || std::abs(dy) > size ? 2 : std::hypot(dx, dy) / size;
+    }
+};
+std::vector<Stone> stones_of(const Object& o);
+
 // build(), keeping the field it worked out (the track builder places its marks with it).
 bool build(const TrackDesc& t, BuiltTrack& out, Field& field, std::string* error, Point* where);
 
