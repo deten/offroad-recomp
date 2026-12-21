@@ -4578,6 +4578,40 @@ static void test_custom_track() {
     track::TrackDesc bad;
     CHECK(!track::parse("name = x\nwidth = 3 4\npath = 1 2, 3 4, 5 6\n", bad, &why));
     CHECK(!track::parse("colour = red\n", bad, &why));
+    // A file from anyone: numbers no track could use are refused, not drawn.
+    const std::string good = track::write(track::samples()[0]);
+    for (const char* line : {"sign = 1e9 20 HELLO", "sign = 20 -1e300 HELLO", "rocks = 20 20 2000 4", "rocks = 20 3 5 1e300",
+                             "mound = 1e9 20 3 5", "hill = 20 20 1e6 5", "pool = 20 20 -1", "bump = 1e9 2 10", "whoops = 5 9 1e9",
+                             "table = 0 1e12 20", "water = -1e9 4", "round = 1e300", "round = 0", "width = 1e9", "width = -4",
+                             "start = 1e9 5", "path = 1e9 5, 20 5, 20 20", "path = 5 5, 20 5 900, 20 20"}) {
+        why.clear();
+        CHECK(!track::parse(good + line + "\n", bad, &why) && !why.empty());
+    }
+    std::string many = good, corners = "path = 5 5";
+    for (std::size_t i = 0; i <= track::kMostPieces; ++i) many += "mound = 20 20 2 5\n";
+    for (std::size_t i = 0; i < track::kMostCorners; ++i) corners += ", 20 20";
+    CHECK(!track::parse(many, bad, &why) && !track::parse(corners + "\n", bad, &why));
+    // The editor stops at the same number, so what it saves can always be opened again.
+    track::Editor full(track::samples()[0]);
+    for (std::size_t i = 0; i < track::kMostPieces + 10; ++i) full.add(track::Piece::Mound, {20, 20});
+    CHECK(full.full() && track::parse(track::write(full.track()), bad, &why));
+}
+
+// The launcher backs up what its file lists: everything a player would miss is there, and the
+// first three stay first, as copies are matched by their place in the list.
+static void test_launcher_saves() {
+    std::ifstream in(OFFROAD_SOURCE_DIR "/packaging/recomplauncher.json", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::size_t from = text.find("\"saves\""), to = text.find(']', from);
+    CHECK(from != std::string::npos && to != std::string::npos);
+    if (from == std::string::npos || to == std::string::npos) return;
+    const std::string list = text.substr(from, to - from);
+    std::size_t last = 0;
+    for (const char* name : {"eeprom.bin", "battery.bin", "versions", "best-times.txt", "ghosts", "states", "tracks", "modded"}) {
+        const std::size_t at = list.find("\"{data}/" + std::string(name) + "\"");
+        CHECK(at != std::string::npos && at > last);
+        last = at;
+    }
 }
 
 // The track builder's editing: taking hold, moving, adding, undo; and the pieces on the road
@@ -5918,6 +5952,7 @@ int main(int argc, char** argv) {
     test_symbols();
     test_hd_art();
     test_custom_track();
+    test_launcher_saves();
     test_pad_pointer();
     test_pad_slide();
     test_pad_keys();

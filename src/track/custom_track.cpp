@@ -619,9 +619,16 @@ bool parse(const std::string& text, TrackDesc& out, std::string* error) {
         if (error) *error = "line " + std::to_string(no) + ": " + why;
         return false;
     };
+    // Limits on what a file can ask for: a place far off the world, or a heap of a million
+    // stones, would crash the drawing or keep it busy for ever.
+    auto within = [](double v, double low, double high) { return v >= low && v <= high; };
+    auto place = [&](double x, double y) { return within(x, -20, kWideCells + 20) && within(y, -20, kCells + 20); };
+    auto pieces = [&] { return out.features.size() + out.objects.size() + out.signs.size(); };
+    const std::string off_world = "that place is far off the world";
     bool has_start = false;
     while (std::getline(in, line)) {
         ++no;
+        if (pieces() > kMostPieces) return fail("too many pieces: at most " + std::to_string(kMostPieces));
         if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
         const auto eq = line.find('=');
         if (trim(line).empty()) continue;
@@ -635,9 +642,11 @@ bool parse(const std::string& text, TrackDesc& out, std::string* error) {
             out.world = int(v[0]);
         } else if (key == "width") {
             if (v.size() != 1) return fail("width takes one number");
+            if (!within(v[0], 0, 20)) return fail("the road's half width is at most 20");
             out.half_width = v[0];
         } else if (key == "start") {
             if (v.size() != 2) return fail("start takes x and y");
+            if (!place(v[0], v[1])) return fail(off_world);
             out.start = {v[0], v[1]};
             has_start = true;
         } else if (key == "path") {
@@ -646,6 +655,9 @@ bool parse(const std::string& text, TrackDesc& out, std::string* error) {
             while (std::getline(corners, corner, ',')) {
                 const std::vector<double> c = numbers(corner);
                 if (c.size() != 2 && c.size() != 3) return fail("a corner of the path is x and y, and the half width there if it differs");
+                if (!place(c[0], c[1])) return fail(off_world);
+                if (c.size() == 3 && !within(c[2], 0, 20)) return fail("the road's half width is at most 20");
+                if (out.path.size() >= kMostCorners) return fail("too many corners: at most " + std::to_string(kMostCorners));
                 out.path.push_back({c[0], c[1]});
                 out.widths.push_back(c.size() == 3 ? c[2] : 0);
             }
@@ -662,12 +674,13 @@ bool parse(const std::string& text, TrackDesc& out, std::string* error) {
             if (v.size() != 3) return fail("whoops takes where they begin and end, and their height");
             out.features.push_back({Feature::Whoops, v[0], v[1], v[2]});
         } else if (key == "round") {
-            if (v.size() != 1 || v[0] < 1) return fail("round takes one number, 1 or more");
+            if (v.size() != 1 || !within(v[0], 1, 100)) return fail("round takes one number, from 1 to 100");
             out.round = v[0];
         } else if (key == "sign") {
             std::istringstream words(value);
             Sign q;
             if (!(words >> q.at.x >> q.at.y)) return fail("sign takes x, y and its text");
+            if (!place(q.at.x, q.at.y)) return fail(off_world);
             std::getline(words, q.text);
             q.text = trim(q.text);
             if (q.text.empty() || q.text.size() > 10) return fail("a sign's text is 1 to 10 letters");
@@ -681,7 +694,21 @@ bool parse(const std::string& text, TrackDesc& out, std::string* error) {
         } else {
             return fail("unknown key '" + key + "'");
         }
+        // What the line added, whichever kind it was.
+        if (!out.features.empty()) {
+            const Feature& f = out.features.back();
+            if (!within(f.from, -1000, 1000) || !within(f.to, -1000, 1000) || !within(f.height, -100, 100))
+                return fail(key + " has a number no track can use");
+        }
+        if (!out.objects.empty()) {
+            const Object& o = out.objects.back();
+            if (!place(o.at.x, o.at.y)) return fail(off_world);
+            const double widest = o.kind == Object::Rocks ? 8 : kCells;
+            if (!within(o.radius, 0, widest)) return fail("the radius of " + key + " is at most " + num(widest));
+            if (!within(o.height, -100, 100)) return fail(key + " has a number no track can use");
+        }
     }
+    if (pieces() > kMostPieces) return fail("too many pieces: at most " + std::to_string(kMostPieces));
     if (out.path.empty()) return fail("no path");
     if (!has_start) out.start = out.path[0];
     return true;

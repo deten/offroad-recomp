@@ -206,7 +206,7 @@ void TrackBuilder::press(bool hold) {
             }
         r = ed_->add(piece_, p);
         if (!r) {
-            note("Point at the road: that piece goes right across it", true);
+            note(ed_->full() ? "This track is full: delete a piece to add another" : "Point at the road: that piece goes right across it", true);
             return;
         }
         row_ = 0;

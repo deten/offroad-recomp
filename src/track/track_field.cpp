@@ -183,6 +183,18 @@ float Field::get(const std::vector<float>& g, double x, double y) const {
     return (p[0] * (1 - a) + p[1] * a) * (1 - b) + (p[nx] * (1 - a) + p[nx + 1] * a) * b;
 }
 
+// Strewn over the heap, a little smaller to the outside, and the same every time.
+std::vector<Stone> stones_of(const Object& o) {
+    std::vector<Stone> v;
+    if (o.kind != Object::Rocks) return v;
+    const int s = int(o.at.x * 7 + o.at.y * 131), count = std::max(3, int(o.radius * o.radius * 1.6));
+    for (int k = 0; k < count; ++k) {
+        const double a = pick(s, k) * 2 * kPi, r = std::sqrt(pick(s + 1, k)) * o.radius;
+        v.push_back({std::cos(a) * r, std::sin(a) * r, .45 + .5 * pick(s + 2, k), o.height * (.5 + .5 * pick(s + 3, k))});
+    }
+    return v;
+}
+
 Field make_field(const TrackDesc& t, const Road& road) {
     Field f;
     f.nx = t.world * Field::kPer + 1;
@@ -208,6 +220,8 @@ Field make_field(const TrackDesc& t, const Road& road) {
             }
         }
     });
+    std::vector<std::vector<Stone>> stones;
+    for (const Object& o : t.objects) stones.push_back(stones_of(o));
     f.road.assign(size, 0);
     f.land.assign(size, 0);
     f.wet.assign(size, -1);
@@ -216,19 +230,14 @@ Field make_field(const TrackDesc& t, const Road& road) {
             const std::size_t q = f.at(x, y);
             const double wx = double(x) / Field::kPer, wy = double(y) / Field::kPer;
             double land = 0, road_h = along_height(t, f.along[q]);
-            for (const Object& o : t.objects) {
+            for (std::size_t i = 0; i < t.objects.size(); ++i) {
+                const Object& o = t.objects[i];
                 const double dx = wx - o.at.x, dy = wy - o.at.y, d = std::hypot(dx, dy);
                 if (d > o.radius * 1.4) continue;
                 double h = 0;
                 if (o.kind == Object::Rocks) {
-                    // Stones strewn over it, a little smaller to the outside.
-                    const int s = int(o.at.x * 7 + o.at.y * 131), count = std::max(3, int(o.radius * o.radius * 1.6));
-                    for (int k = 0; k < count; ++k) {
-                        const double a = pick(s, k) * 2 * kPi, r = std::sqrt(pick(s + 1, k)) * o.radius;
-                        const double size_k = .45 + .5 * pick(s + 2, k);
-                        const double v = std::hypot(dx - std::cos(a) * r, dy - std::sin(a) * r) / size_k;
-                        if (v < 1) h = std::max(h, o.height * (.5 + .5 * pick(s + 3, k)) * (1 - v * v));
-                    }
+                    for (const Stone& stone : stones[i])
+                        if (const double v = stone.away(dx, dy); v < 1) h = std::max(h, stone.tall * (1 - v * v));
                 } else {
                     // An uneven rim: no two are the same shape.
                     const double a = std::atan2(dy, dx), s = o.at.x + 3 * o.at.y;
@@ -243,7 +252,7 @@ Field make_field(const TrackDesc& t, const Road& road) {
                 if (w.kind == Feature::Water && w.from < f.along[q] && f.along[q] < w.to)
                     f.wet[q] = std::max(f.wet[q], float(std::min({f.along[q] - w.from, w.to - f.along[q], -double(f.edge[q])}) * .5));
             f.road[q] = float(std::clamp(road_h, -40.0, 45.0));
-            f.land[q] = float(land);
+            f.land[q] = float(std::clamp(land, -100.0, 150.0));  // however many hills are piled up
         }
     });
     return f;

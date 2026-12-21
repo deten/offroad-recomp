@@ -3191,6 +3191,10 @@ void App::scan_custom_tracks() {
         if (e.path().extension() == ".track") files.push_back(e.path());
     std::sort(files.begin(), files.end());
     for (const auto& f : files) {
+        if (const auto size = std::filesystem::file_size(f, ec); ec || size > track::kMostFileBytes) {
+            SDL_Log("Custom track %s skipped: it can't be read, or is too large", path_to_utf8(f.filename()).c_str());
+            continue;
+        }
         std::ifstream in(f, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         track::TrackDesc d;

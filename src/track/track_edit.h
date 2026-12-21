@@ -76,6 +76,8 @@ public:
     // A new piece at a place, selected. None when a piece that goes on the road has no road
     // near.
     Ref add(Piece p, Point at);
+    // As many pieces as a track file may hold.
+    bool full() const { return t_.features.size() + t_.objects.size() + t_.signs.size() >= kMostPieces; }
     bool remove(Ref r);
 
     std::vector<Setting> settings() const;
