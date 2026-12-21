@@ -77,6 +77,12 @@ bool write_whole(const std::filesystem::path& file, const void* data, std::size_
 bool write_whole(const std::filesystem::path& file, std::string_view text) { return write_whole(file, text.data(), text.size()); }
 
 std::filesystem::path exe_dir() {
+#ifdef __ANDROID__
+    // An app has no folder beside its program. Its folder on shared storage stands in for it:
+    // {here}/roms and {here}/recompdata can be reached from a computer over USB.
+    if (const char* shared = SDL_GetAndroidExternalStoragePath(); shared && *shared) return path_from_utf8(shared);
+    if (const char* own = SDL_GetAndroidInternalStoragePath(); own && *own) return path_from_utf8(own);
+#endif
     const char* base = SDL_GetBasePath();  // UTF-8, owned by SDL, ends with a separator
     if (base) return path_from_utf8(base);
     std::error_code ec;

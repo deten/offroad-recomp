@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Offroad Recomp</string>
+    <string name="no_picker">This device has no file picker. Copy your game over USB to Android/data/com.offroadrecomp.android/files/roms</string>
+    <string name="copy_failed">Couldn\'t read %1$s</string>
+    <string name="too_big">%1$s is too big to be this game</string>
+</resources>

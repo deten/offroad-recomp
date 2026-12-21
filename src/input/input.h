@@ -29,6 +29,7 @@ enum class Action {
     Confirm,             // Enter / south button
     Menu,                // Esc / Start: open or close the pause menu
     Back,                // Backspace / east button
+    SystemBack,          // Android's back: a page back in the menus, the pause menu in the game
     Up, Down, Left, Right,  // arrow keys / D-pad (menus only; the game reads its own controls)
 };
 
@@ -116,6 +117,8 @@ public:
     // nothing else.
     void claim_seat(int player) { claiming_ = player; }
     int claiming_seat() const { return claiming_; }
+    // The touch screen's pretend controller, which takes player 1's seat when it comes.
+    void set_touch_pad(SDL_JoystickID id) { touch_pad_ = id; }
 
     // The symbols (ui/symbols.h) of what the menus and the game use, on the device used last:
     // key caps after the keyboard, or that controller's own buttons. A controller counts as
@@ -157,6 +160,7 @@ private:
     std::optional<Lost> lost_;
     bool solo_ = false;
     int claiming_ = -1;
+    SDL_JoystickID touch_pad_ = 0;
     bool menu_steering_ = false;
     int menu_held_ = 0;            // the direction held (1 up, 2 down, 3 left, 4 right)
     bool menu_let_go_ = false;     // it was let go since the menu opened: one held from a race isn't meant for it

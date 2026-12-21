@@ -7,8 +7,8 @@
 
 namespace offroad::net {
 
-// Fetches a file over HTTPS: WinHTTP on Windows, the system's libcurl on Linux (loaded when
-// first used, so the game starts without it). Plain http:// is only for this computer
+// Fetches a file over HTTPS: WinHTTP on Windows, Java's own on Android, the system's libcurl on
+// Linux (loaded when first used, so the game starts without it). Plain http:// is only for this computer
 // (127.0.0.1), for tests.
 
 struct HttpReply {

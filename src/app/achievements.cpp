@@ -7,6 +7,8 @@
 #include <rl_achievements.h>
 #include <rl_retroachievements.h>
 
+#include "platform/android.h"
+
 namespace offroad {
 
 // The port fires named events from what it reads in the game's RAM, so the library runs with no
@@ -36,6 +38,9 @@ void Achievements::start(const char* version, bool retroachievements, const std:
         this);
     rl_ra_on_log([](const char* line, void*) { SDL_Log("RetroAchievements: %s", line); }, nullptr);
     if (const char* host = std::getenv("OFFROAD_RA_HOST")) rl_ra_set_host(host);  // tests: another server
+#ifdef __ANDROID__
+    android::provide_achievements_http();
+#endif
     ra_ = rl_ra_enable("OffroadRecomp", version) != 0;
     SDL_Log("RetroAchievements: %s (%s)", ra_ ? "on" : "couldn't start", rl_ra_user_agent());
 }

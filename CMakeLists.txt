@@ -15,8 +15,17 @@ option(OFFROAD_BUILD_TESTS "Build unit tests" ON)
 include(FetchContent)
 
 # --- SDL3 (static, so releases are a single portable executable) -------------
-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-set(SDL_STATIC ON CACHE BOOL "" FORCE)
+if(ANDROID)
+    # Java loads SDL as a library of its own. See docs/android.md and android/.
+    set(SDL_SHARED ON CACHE BOOL "" FORCE)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    set(OFFROAD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    # Android 15 has devices with 16 KB memory pages.
+    add_link_options(-Wl,-z,max-page-size=16384)
+else()
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+endif()
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -43,8 +52,26 @@ FetchContent_Declare(miniz
 
 FetchContent_MakeAvailable(SDL3 miniz)
 
+if(ANDROID)
+    # SDL's Java half is kept in android/, and must be the same release as the C half.
+    file(GLOB sdl_java RELATIVE ${sdl3_SOURCE_DIR}/android-project/app/src/main/java
+        ${sdl3_SOURCE_DIR}/android-project/app/src/main/java/org/libsdl/app/*.java)
+    foreach(f IN LISTS sdl_java)
+        file(SHA256 ${sdl3_SOURCE_DIR}/android-project/app/src/main/java/${f} theirs)
+        set(ours "")
+        if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/java/${f})
+            file(SHA256 ${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/java/${f} ours)
+        endif()
+        if(NOT ours STREQUAL theirs)
+            message(FATAL_ERROR "android/app/src/main/java/${f} is not SDL's own of this release: "
+                "copy ${sdl3_SOURCE_DIR}/android-project/app/src/main/java/org over it.")
+        endif()
+    endforeach()
+endif()
+
 # --- TinyCC (shared, loaded at run time) ------------------------------------------
 add_subdirectory(third_party/tinycc)
+set(TCCDEFS_BUILT ${CMAKE_CURRENT_BINARY_DIR}/third_party/tinycc/gen/tccdefs_.h)
 # RecompLauncher's achievements library; its own tests and samples stay off. With its
 # RetroAchievements part: the player can sign in from Options (casual, SNES version only).
 set(RL_ACH_RETROACHIEVEMENTS ON CACHE BOOL "" FORCE)
@@ -86,6 +113,7 @@ add_library(offroad_core STATIC
     src/audio/mixer.cpp
     src/audio/post.cpp
     src/input/bindings.cpp
+    src/input/touch_controls.cpp
     src/input/wheel.cpp
     src/ui/symbols.cpp
     src/machine/nes/apu.cpp
@@ -167,10 +195,13 @@ if(MSVC)
     target_compile_definitions(offroad_core PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX)
 else()
     target_compile_options(offroad_core PUBLIC -Wall -Wextra -Wpedantic)
+    # A track's ID is a hash of what is worked out for it. ARM compilers join a multiply and an
+    # add into one step that rounds differently, and the same track got another ID there.
+    target_compile_options(offroad_core PUBLIC -ffp-contract=off)
 endif()
 
 # --- Executable ------------------------------------------------------------------
-add_executable(offroad-recomp
+set(OFFROAD_APP_SOURCES
     src/main.cpp
     src/app/app.cpp
     src/app/achievements.cpp
@@ -179,12 +210,24 @@ add_executable(offroad-recomp
     src/present/shader_chain.cpp
     src/ui/overlay.cpp
 )
+if(ANDROID)
+    # libmain.so, loaded by SDL's activity. libtcc.so goes in the APK beside it.
+    add_library(offroad-recomp SHARED ${OFFROAD_APP_SOURCES} src/platform/android.cpp)
+    set_target_properties(offroad-recomp PROPERTIES OUTPUT_NAME main)
+    target_link_libraries(offroad-recomp PRIVATE android log)
+else()
+    add_executable(offroad-recomp ${OFFROAD_APP_SOURCES})
+endif()
 # Slang shaders: librashader's C header only; the library is loaded at run time if present.
 target_include_directories(offroad-recomp SYSTEM PRIVATE third_party/librashader/include)
 target_link_libraries(offroad-recomp PRIVATE offroad_core rl_achievements)
 add_dependencies(offroad-recomp tcc)
 if(WIN32)
     set_target_properties(offroad-recomp PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
+
+if(ANDROID)
+    return()  # Gradle packages the libraries
 endif()
 
 # Keep the release folder layout flat: exe + recomplauncher.json + notices.
@@ -211,6 +254,8 @@ if(OFFROAD_BUILD_TESTS)
     target_compile_definitions(offroad_tests PRIVATE OFFROAD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_dependencies(offroad_tests tcc)
     add_test(NAME offroad_tests COMMAND offroad_tests)
+    add_test(NAME tccdefs_up_to_date COMMAND ${CMAKE_COMMAND} -E compare_files --ignore-eol
+        ${TCCDEFS_BUILT} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinycc/prebuilt/tccdefs_.h)
 
     add_executable(i186_tests tests/i186_tests.cpp)
     target_link_libraries(i186_tests PRIVATE offroad_core)

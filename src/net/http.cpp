@@ -10,6 +10,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winhttp.h>
+#elif defined(__ANDROID__)
+#include "platform/android.h"
 #else
 #include <dlfcn.h>
 #endif
@@ -142,6 +144,19 @@ HttpReply http_get(const std::string& url, std::uint64_t from, const HttpSink& s
         }
     }
     return r;
+}
+
+#elif defined(__ANDROID__)
+
+bool http_available() { return true; }
+
+HttpReply http_get(const std::string& url, std::uint64_t from, const HttpSink& sink, const std::atomic<bool>& stop) {
+    if (!http_url_allowed(url)) {
+        HttpReply r;
+        r.error = "not a secure address";
+        return r;
+    }
+    return android::http_request(url, nullptr, nullptr, std::string("OffroadRecomp/") + OFFROAD_VERSION, from, sink, stop);
 }
 
 #else

@@ -4,6 +4,8 @@
 zlib License. Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>.
 https://github.com/libsdl-org/SDL
 
+The Android app includes SDL's Java classes, unmodified, in `android/app/src/main/java/org/libsdl`.
+
 ## miniz
 MIT License. Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC.
 https://github.com/richgel999/miniz

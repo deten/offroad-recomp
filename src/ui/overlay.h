@@ -9,6 +9,7 @@
 #include "core/config.h"
 #include "input/input.h"
 #include "input/pad_keys.h"
+#include "input/touch_controls.h"
 #include "ui/symbols.h"
 
 namespace offroad {
@@ -124,6 +125,8 @@ public:
     void tag(float x, float y, const std::string& s, SDL_Color c, const SDL_FRect& in);
     // A one-line bar of control hints along the bottom (or top) edge; returns its height.
     float hint_bar(const std::string& hints, float alpha, bool top = false);
+    // The touch screen's controls, faint until pressed. `coin`: what its coin button says.
+    void touch_controls(const TouchLayout& t, const char* coin);
     // A short message near the bottom that fades out.
     // Longer messages stay longer.
     void toast(const std::string& msg, double seconds_since);
@@ -140,6 +143,8 @@ private:
     float text_scale() const;
     void text(float x, float y, const std::string& s, SDL_Color c = {255, 255, 255, 255});
     void panel(float x, float y, float w, float h, Uint8 alpha = 200);
+    // A disc, or with `inner` a ring, with a soft edge.
+    void disc(float x, float y, float r, float inner, SDL_Color c);
     // The board's canvas: 1280x720 units, scaled by s and centred in the window.
     // A window taller than 16:9 makes the canvas taller (ex): the content moves down by dy and
     // the list reaches further; the kerb and the keys stay at the bottom.

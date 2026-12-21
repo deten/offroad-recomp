@@ -40,6 +40,8 @@
 #include "audio/post.h"
 #include "core/args.h"
 #include "input/bindings.h"
+#include "input/input.h"
+#include "input/touch_controls.h"
 #include "input/wheel.h"
 #include "ui/symbols.h"
 #include "machine/code_marks.h"
@@ -652,6 +654,152 @@ static void test_translator() {
 }
 
 // --- Embedded compiler: z80_sem.h compiled by TinyCC must match the interpreter ------
+// The on-screen controls: which finger holds what, on a phone's wide screen with a notch.
+static void test_touch_layout() {
+    using B = TouchLayout::Button;
+    auto near = [](float a, float b) { return std::fabs(a - b) < 0.001f; };
+    for (const SDL_FRect safe : {SDL_FRect{90, 0, 2220, 1080}, SDL_FRect{0, 0, 2048, 1536}, SDL_FRect{0, 0, 1280, 720}}) {
+        TouchLayout t;
+        t.place(safe);
+        for (int i = 0; i < TouchLayout::kButtons; ++i) {  // all on the screen, and apart as drawn
+            const auto& s = t.spot(B(i));
+            CHECK(s.x - s.r >= safe.x && s.x + s.r <= safe.x + safe.w && s.y - s.r >= safe.y && s.y + s.r <= safe.y + safe.h);
+            CHECK(std::hypot(s.x - t.stick().x, s.y - t.stick().y) > s.r + t.stick().r);
+            for (int j = 0; j < i; ++j) {
+                const auto& o = t.spot(B(j));
+                CHECK(std::hypot(s.x - o.x, s.y - o.y) > s.r + o.r);
+            }
+        }
+        const auto gas = t.spot(B::Gas), nitro = t.spot(B::Nitro), menu = t.spot(B::Menu), rest = t.stick();
+        t.down(1, gas.x, gas.y);
+        CHECK(t.held(B::Gas) && !t.held(B::Nitro));
+        t.down(2, rest.x + rest.r, rest.y);  // steering with the other thumb
+        CHECK(t.held(B::Gas) && near(t.stick_x(), 1.0f) && near(t.stick_y(), 0.0f));
+        // Between gas and nitro a thumb holds both, and then nitro alone.
+        const float gap = std::hypot(gas.x - nitro.x, gas.y - nitro.y), k = (gas.r + (gap - gas.r - nitro.r) / 2) / gap;
+        t.move(1, gas.x + (nitro.x - gas.x) * k, gas.y + (nitro.y - gas.y) * k);
+        CHECK(t.held(B::Gas) && t.held(B::Nitro));
+        t.move(1, nitro.x, nitro.y);
+        CHECK(!t.held(B::Gas) && t.held(B::Nitro));
+        t.move(1, menu.x, menu.y);  // sliding never opens the menu
+        CHECK(!t.held(B::Menu) && !t.held(B::Nitro));
+        t.up(1);
+        t.down(1, menu.x, menu.y);
+        CHECK(t.held(B::Menu));
+        t.up(1);
+        CHECK(!t.held(B::Menu) && near(t.stick_x(), 1.0f));
+        // Dragged far past its edge the stick follows, so a small turn back is felt.
+        t.move(2, rest.x + rest.r * 4, rest.y);
+        CHECK(near(t.stick_x(), 1.0f));
+        t.move(2, rest.x + rest.r * 2.5f, rest.y);
+        CHECK(t.stick_x() < 0.0f);
+        t.up(2);
+        CHECK(near(t.stick_x(), 0.0f));
+        // Mostly sideways is no Up or Down; straight up is.
+        t.down(3, rest.x, rest.y);
+        t.move(3, rest.x + rest.r * 0.8f, rest.y - rest.r * 0.7f);
+        CHECK(near(t.stick_y(), 0.0f) && t.stick_x() > 0.5f);
+        t.move(3, rest.x, rest.y - rest.r);
+        CHECK(near(t.stick_y(), -1.0f) && near(t.stick_x(), 0.0f));
+        t.release_all();
+        CHECK(near(t.stick_y(), 0.0f));
+        // Away from where it rests, the stick comes to the thumb.
+        t.down(4, safe.x + safe.w * 0.4f, safe.y + safe.h * 0.4f);
+        CHECK(near(t.stick_x(), 0.0f) && t.stick().x == safe.x + safe.w * 0.4f);
+        t.up(4);
+        t.up(99);  // one it never saw
+    }
+}
+
+// The whole way: fingers to the pretend gamepad, as the game reads it.
+static void test_touch_pad() {
+    if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_EVENTS)) return;
+    SDL_Surface* picture = SDL_CreateSurface(1600, 720, SDL_PIXELFORMAT_XRGB8888);
+    SDL_Renderer* r = SDL_CreateSoftwareRenderer(picture);
+    {
+        Settings s;
+        Input in;
+        TouchControls touch;
+        in.configure(s);
+        touch.configure(s);
+        touch.plug_in();
+        CHECK(touch.pad() != 0);
+        in.set_touch_pad(touch.pad());
+        auto pump = [&] {
+            std::vector<Action> actions;
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) in.handle_event(e, &actions);
+            return actions;
+        };
+        pump();
+        CHECK(in.pads().size() == 1);
+        MachineInputs m = in.sample_frame();
+        CHECK(m.player[0].pedal == 0 && !m.player[0].nitro && m.player[0].dial_counts == 0 && !in.rewind_held());
+
+        const_cast<TouchLayout&>(touch.layout()).place({0, 0, 1600, 720});
+        auto finger = [&](Uint32 type, SDL_FingerID id, float x, float y) {
+            SDL_Event e{};
+            e.type = type;
+            e.tfinger.fingerID = id;
+            e.tfinger.x = x / 1600.0f;
+            e.tfinger.y = y / 720.0f;
+            return touch.handle_event(e, r);
+        };
+        using B = TouchLayout::Button;
+        const auto at = [&](B b) { return touch.layout().spot(b); };
+        CHECK(!finger(SDL_EVENT_FINGER_DOWN, 1, at(B::Gas).x, at(B::Gas).y));  // hidden: left to the menus
+        touch.show(true);
+        CHECK(finger(SDL_EVENT_FINGER_DOWN, 1, at(B::Gas).x, at(B::Gas).y));
+        const auto st = touch.layout().stick();
+        finger(SDL_EVENT_FINGER_DOWN, 2, st.x - st.r, st.y);
+        pump();
+        m = in.sample_frame();
+        CHECK(m.player[0].pedal == 255 && m.player[0].dial_counts < -1 && m.player[0].steer == -1 && m.player[0].vertical == 0);
+        finger(SDL_EVENT_FINGER_DOWN, 3, at(B::Rewind).x, at(B::Rewind).y);
+        pump();
+        CHECK(in.rewind_held());
+        finger(SDL_EVENT_FINGER_UP, 3, 0, 0);
+        finger(SDL_EVENT_FINGER_DOWN, 3, at(B::Menu).x, at(B::Menu).y);
+        const auto acts = pump();
+        CHECK(std::find(acts.begin(), acts.end(), Action::Menu) != acts.end());
+        // The menu opens: nothing stays held behind it.
+        touch.show(false);
+        pump();
+        m = in.sample_frame();
+        CHECK(m.player[0].pedal == 0 && m.player[0].dial_counts == 0 && !in.rewind_held());
+        // Gas bound to another button: the screen's Gas presses that.
+        bind_pad(s, Bind::Gas, "x");
+        in.configure(s);
+        touch.configure(s);
+        touch.show(true);
+        finger(SDL_EVENT_FINGER_DOWN, 1, at(B::Gas).x, at(B::Gas).y);
+        pump();
+        CHECK(in.sample_frame().player[0].pedal == 255);
+        // A real controller takes over: the pretend one goes.
+        touch.unplug();
+        pump();
+        CHECK(in.pads().empty() && touch.pad() == 0 && !in.take_lost());  // no seat kept, no "unplugged" pause
+        // And comes back into player 1's seat, whoever has it.
+        SDL_VirtualJoystickDesc d;
+        SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        d.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        const SDL_JoystickID other = SDL_AttachVirtualJoystick(&d);
+        pump();
+        touch.plug_in();
+        in.set_touch_pad(touch.pad());
+        pump();
+        CHECK(in.pads().size() == 2 && in.pads()[0].id == touch.pad());
+        touch.close();
+        SDL_DetachVirtualJoystick(other);
+        pump();
+    }
+    SDL_DestroyRenderer(r);
+    SDL_DestroySurface(picture);
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD | SDL_INIT_EVENTS);
+}
+
 static void test_tcc_semantics() {
     recomp::Compiler cc;
     CHECK(!cc.load("no-such-folder/"));
@@ -6162,6 +6310,8 @@ int main(int argc, char** argv) {
     test_z80_decode();
     test_codemap();
     test_tcc_semantics();
+    test_touch_layout();
+    test_touch_pad();
     test_translator();
     test_eeprom();
     test_pit8254();

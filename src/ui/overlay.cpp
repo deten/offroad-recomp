@@ -70,6 +70,61 @@ float Overlay::draw_symbol_at(float x, float y, float h, const std::string& name
     return cells * h;
 }
 
+void Overlay::disc(float x, float y, float r, float inner, SDL_Color c) {
+    constexpr int kSides = 48;
+    // Rings of points from the inside out: the last fades to nothing over a pixel and a half.
+    const float soft = 1.5f;
+    const float radii[4] = {std::max(0.0f, inner - soft), inner, r, r + soft};
+    const float alphas[4] = {inner > 0 ? 0.0f : 1.0f, 1.0f, 1.0f, 0.0f};
+    std::vector<SDL_Vertex> v;
+    std::vector<int> idx;
+    v.reserve(4 * (kSides + 1));
+    idx.reserve(3 * 6 * kSides);
+    for (int k = 0; k < 4; ++k)
+        for (int i = 0; i <= kSides; ++i) {
+            const float a = float(i) * 6.2831853f / float(kSides);
+            v.push_back({{x + std::cos(a) * radii[k], y + std::sin(a) * radii[k]},
+                         {float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f, float(c.a) / 255.0f * alphas[k]},
+                         {0, 0}});
+        }
+    for (int k = 0; k < 3; ++k)
+        for (int i = 0; i < kSides; ++i) {
+            const int p = k * (kSides + 1) + i, q = p + kSides + 1;
+            idx.insert(idx.end(), {p, p + 1, q, p + 1, q + 1, q});
+        }
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+}
+
+void Overlay::touch_controls(const TouchLayout& t, const char* coin) {
+    using B = TouchLayout::Button;
+    struct Look { B button; const char* label; SDL_Color colour; };
+    const Look looks[] = {{B::Gas, "GAS", {70, 200, 90, 255}},     {B::Nitro, "NITRO", {255, 170, 40, 255}},
+                          {B::Rewind, "<<", {120, 200, 255, 255}}, {B::View, "VIEW", {200, 200, 210, 255}},
+                          {B::Menu, "MENU", {200, 200, 210, 255}}, {B::Coin, coin, {255, 220, 90, 255}}};
+    const float was = fit_scale_;
+    for (const Look& l : looks) {
+        const auto& s = t.spot(l.button);
+        const bool held = t.held(l.button);
+        SDL_Color c = l.colour;
+        c.a = held ? 190 : 60;
+        disc(s.x, s.y, s.r, 0, held ? c : SDL_Color{20, 20, 28, 110});
+        c.a = held ? 255 : 150;
+        disc(s.x, s.y, s.r, s.r * 0.93f, c);
+        const float n = float(std::char_traits<char>::length(l.label));
+        // Letters no wider than the button, and none too small to read.
+        fit_scale_ = std::min(s.r * 1.45f / (n * kGlyph), s.r * 0.55f / kGlyph);
+        const float w = n * kGlyph * fit_scale_, h = kGlyph * fit_scale_;
+        text(s.x - w / 2, s.y - h / 2, l.label, {255, 255, 255, Uint8(held ? 255 : 200)});
+    }
+    const auto s = t.stick();
+    const SDL_FPoint k = t.knob();
+    disc(s.x, s.y, s.r, 0, {20, 20, 28, 90});
+    disc(s.x, s.y, s.r, s.r * 0.95f, {200, 200, 210, 130});
+    disc(k.x, k.y, s.r * 0.42f, 0, {230, 230, 240, 140});
+    fit_scale_ = was;
+}
+
 void Overlay::panel(float x, float y, float w, float h, Uint8 alpha) {
     SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r_, 0, 0, 0, alpha);
