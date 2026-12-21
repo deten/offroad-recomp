@@ -86,6 +86,9 @@ struct FrameSprite {
     bool gone = false;  // of the picture before this one, which is still being painted over
     bool truck = false; // a truck, whatever its id: from a machine without the arcade's pictures
     TruckPose pose, next;
+    // Which of a truck's pixels the game shows, and where it hides it behind its walls, when the
+    // machine can tell: 24 rows of 24, from 4 to the left of the picture's box and 4 above it.
+    std::array<std::uint32_t, 24> shown{}, hidden{};
 };
 
 // What the lap board of an arcade race says, for HD scenes to draw it themselves.

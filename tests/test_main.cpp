@@ -5524,6 +5524,50 @@ static bool nes_recompiled_check(const nes::Cartridge& cart, MachineInputs (*inp
 // The events read from the game's RAM: left alone through the title and two rounds of its
 // demo, then over a whole race, which the game's own driver runs for player 1 (its choice
 // between a pad and the computer, at 3:A983, is patched to the computer).
+// What an HD scene is told of the NES's sprites in a race: the trucks' own pixels are theirs,
+// and pickups (nitros, money) and dust are listed as such, each on pixels it shows.
+template <class Input>
+static bool nes_scene_sprites_check(const nes::Cartridge& c, const Input& input) {
+    const auto m = std::make_unique<nes::NesMachine>(c);
+    m->record_tiles(true);
+    std::vector<float> discard;
+    int frames = 0, bare = 0, pickups = 0, clouds = 0, empty = 0;
+    int seen = 0, covered = 0, torn = 0;  // trucks; those a wall hides some of; with a pixel both shown and hidden
+    for (int f = 0; f < 6000; ++f) {
+        m->run_frame(input(f));
+        m->drain_audio(discard);
+        const FrameBuffer& fb = m->frame();
+        if (!fb.scene || !fb.has_sprites) continue;
+        ++frames;
+        std::vector<int> own(fb.sprites.size() + 1, 0);
+        for (const std::uint8_t o : fb.sprite_at)
+            if (o < own.size()) ++own[o];
+        int trucks = 0;
+        for (std::size_t i = 0; i < fb.sprites.size(); ++i) {
+            if (fb.sprites[i].truck) {
+                trucks += own[i + 1];
+                bool hides = false, both = false;
+                for (std::size_t y = 0; y < 24; ++y) {
+                    hides |= fb.sprites[i].hidden[y] != 0;
+                    both |= (fb.sprites[i].hidden[y] & fb.sprites[i].shown[y]) != 0;
+                }
+                ++seen;
+                covered += hides;
+                torn += both;
+                continue;
+            }
+            const bool pickup = fb.sprites[i].id == 0x44f7 || fb.sprites[i].id == 0x4007;
+            pickups += pickup;
+            clouds += fb.sprites[i].id >= 0x4177 && fb.sprites[i].id <= 0x4287;
+            empty += pickup && own[i + 1] == 0;
+        }
+        bare += trucks < 60;
+    }
+    const bool ok = frames > 1000 && bare * 20 < frames && pickups > 100 && clouds > 100 && empty * 4 < pickups && covered * 200 > seen && covered * 2 < seen && torn == 0;
+    std::printf("NES HD sprites check: %d frames, %d without trucks, %d pickups (%d hidden), %d clouds, %.1f%% of the trucks partly behind walls (%d torn): %s\n", frames, bare, pickups, empty, clouds, 100.0 * covered / std::max(seen, 1), torn, ok ? "OK" : "FAILED");
+    return ok;
+}
+
 // Time Trial on the NES: from power-on to the start line of every track, each way. On some,
 // red on autopilot to the finish: alone on screen, its look matching the picture, the others
 // silent and out of the way, and the list of races put back.
@@ -5789,7 +5833,7 @@ static int nes_dump_check(const std::filesystem::path& file, const std::filesyst
     const bool recompiled = nes_recompiled_check(c, input, 3000);
     const bool events = nes_events_check(c, input);
     const bool split = nes_sound_split_check(c, input);
-    const bool hd = console_hd_check<nes::NesMachine>("NES", c, input);
+    const bool hd = console_hd_check<nes::NesMachine>("NES", c, input) && nes_scene_sprites_check(c, input);
     const bool trial = nes_time_trial_check(c);
     const bool region = !c.ranked || nes_other_region_check(c, input);  // made from the USA dump
     const bool state = save_state_check(*m, 0, 1200);

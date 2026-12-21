@@ -246,6 +246,24 @@ void NesMachine::update_frame() {
     }
 }
 
+namespace {
+
+// What a race's sprite that isn't a truck is, by its tile, in the arcade's pictures, which HD
+// scenes know: a nitro, a bag of money, dust and the smoke of a nitro. 0: something to keep as
+// the game draws it, as the numbers over the trucks; -1: nothing to show, as the shadows (the 3D
+// trucks have their own) and the starter (he is in the scene). The last wisps of a cloud, a
+// few dots each, go too: the soft clouds have faded by then.
+int arcade_picture(int tile) {
+    if (tile == 209) return 0x44f7;
+    if (tile == 210) return 0x4007;
+    if (tile >= 211 && tile <= 215) return 0x4177 + (tile - 211) * 16;
+    if (tile == 182 || tile == 183 || (tile >= 219 && tile <= 228)) return 0x41e7 + (tile % 8) * 16;
+    if (tile == 81 || (tile >= 192 && tile <= 199) || (tile >= 216 && tile <= 218) || (tile >= 229 && tile <= 233)) return -1;
+    return 0;
+}
+
+} // namespace
+
 // For HD scenes: the track that is up, its trucks as the physics holds them, and which pixels
 // are the game's own to keep in front: the lap boards along the top, and every sprite that
 // isn't a truck. The trucks on the screen are drawn from where the last frame left them.
@@ -290,22 +308,60 @@ void NesMachine::fill_scene() {
     }
     // Each pixel a sprite shows: the first in the table that has it is in front.
     std::vector<std::uint8_t> done(std::size_t(kW) * kH, 0);
+    std::vector<std::pair<int, int>> body;  // the trucks' pixels: in fb_.sprites, on the screen
+    std::vector<std::uint8_t> masked(std::size_t(kW) * kH, 0);
     for (int i = 0; i < 64; ++i) {
         const std::uint8_t* o = &ppu.oam[std::size_t(i) * 4];
         if (o[0] >= 239) continue;
         std::uint16_t px[64];
         ppu.sprite_pixels(i, px);
         const int d = o[2] & 3;
-        const bool truck = o[1] >= 10 + 4 * d && o[1] <= 13 + 4 * d && truck_at[d] >= 0;
+        const bool truck = o[1] >= 10 + 4 * d && o[1] <= 14 + 4 * d && truck_at[d] >= 0;
+        // Behind the background: the pieces that hide a truck where a wall stands in front of it.
+        const bool mask = !truck && (o[2] & 0x20);
+        const int picture = truck || mask || o[0] + 1 < kSceneTop ? 0 : arcade_picture(o[1]);
+        int owner = truck ? truck_at[d] + 1 : 0;
+        if (picture > 0) {
+            FrameSprite t;
+            t.id = std::uint16_t(picture);
+            t.flags = picture == 0x44f7 || picture == 0x4007 ? 0x0a : 0;
+            t.x = t.left = std::int16_t(o[3]);
+            t.top = std::int16_t(o[0] + 1);
+            t.width = t.height = 8;
+            t.y = std::int16_t(o[0] + 9);
+            t.depth = std::uint8_t(std::min(o[0] + 9, 255));
+            fb_.sprites.push_back(t);
+            owner = int(fb_.sprites.size());
+        }
         for (int k = 0; k < 64; ++k) {
             const int x = o[3] + k % 8, y = o[0] + 1 + k / 8;
             if (!px[k] || x >= kW || y >= kH) continue;
             const std::size_t at = std::size_t(y) * kW + std::size_t(x);
-            if (done[at] || f[at] != px[k]) continue;
+            if (mask) masked[at] = 1;
+            if (truck && y >= kSceneTop) body.emplace_back(truck_at[d], int(at));
+            if (done[at] || f[at] != (px[k] & 0x7fff)) continue;
             done[at] = 1;
-            if (truck) fb_.sprite_at[at] = std::uint8_t(truck_at[d] + 1);
-            else fb_.pens[at] = std::uint16_t(64 + f[at]);
+            if (owner) fb_.sprite_at[at] = std::uint8_t(owner);
+            if (!truck && !mask && picture >= 0) fb_.pens[at] = std::uint16_t(64 + f[at]);
         }
+    }
+    // What of each truck the game shows, and what it hides behind the background. Not the pieces
+    // that are missing because a line has room for eight sprites only.
+    for (const auto& [i, at] : body) {
+        FrameSprite& t = fb_.sprites[std::size_t(i)];
+        const int x = at % kW - t.left + 4, y = at / kW - t.top + 4;
+        if (x < 0 || y < 0 || x >= 24 || y >= 24) continue;
+        if (fb_.sprite_at[std::size_t(at)] == i + 1) t.shown[std::size_t(y)] |= 1u << x;
+        else if (masked[std::size_t(at)] && !done[std::size_t(at)]) t.hidden[std::size_t(y)] |= 1u << x;
+    }
+    // Where it hides some, also what it would hide around it: a model is larger than the sprites.
+    for (FrameSprite& t : fb_.sprites) {
+        if (!t.truck || std::all_of(t.hidden.begin(), t.hidden.end(), [](std::uint32_t row) { return row == 0; })) continue;
+        for (int y = std::max(t.top - 4, kSceneTop); y < std::min(t.top + 20, kH); ++y)
+            for (int x = std::max(t.left - 4, 0); x < std::min(t.left + 20, kW); ++x) {
+                const std::size_t at = std::size_t(y) * kW + std::size_t(x);
+                if (masked[at] && !done[at]) t.hidden[std::size_t(y - t.top + 4)] |= 1u << (x - t.left + 4);
+            }
     }
     // What the next frame's sprites will be drawn from.
     for (int d = 0; d < ram::kTrucks; ++d) {

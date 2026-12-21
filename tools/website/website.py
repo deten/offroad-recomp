@@ -63,7 +63,7 @@ FEATURE = ("hd.png", "Wipeout on the arcade version: the left half is the 1989 p
            ("The arcade, SNES and NES versions can now wear whole HD tracks, with 3D trucks driven by the original's own physics. "
             "Flip back to 1989 in the middle of a race: it is the same game, the same jump, the same bad landing."),
            ("The HD art covers every track of the arcade, the Track-Pak included, the SNES and the NES, and the trucks. All three offer it when you press Play: "
-            "a separate download of about 960 MB that comes while you race. The format is open, too: "))
+            "a separate download of about 980 MB that comes while you race. The format is open, too: "))
 CONTROLS = ("controls.png", "The menu's hints on a keyboard and on Xbox, PlayStation, Switch and Steam Deck controllers")
 CONSOLES = (("Arcade", "race.png", "Up to 3 players"), ("SNES", "snes.png", "Up to 2 players"), ("NES", "nes.png", "Up to 4 players"))
 VERSION_STATUS = {"tested": ("ok", "Tested"), "ready": ("part", "Try it")}

@@ -272,11 +272,19 @@ struct Patch {  // straight-alpha ARGB pixels at a place in the output, each `st
     std::vector<std::uint32_t> px;
 };
 
+// Which part of a truck the game hides, from the machine: below an edge, on the screen.
+struct Cover {
+    bool known = false;
+    float left = 0, top = 0, nearer = 0;
+    std::array<float, 24> edge{};  // from the top, for each column from the left; 99: none
+};
+
 struct Placed {  // a mesh in the world
     std::vector<Point> points;
     const Mesh* mesh = nullptr;
     V3 at, team;
     float sunlit = 1;
+    Cover cover;
 };
 
 // A truck's shadow: how near the sun the nearest part of it is, seen from the sun.
@@ -397,6 +405,60 @@ struct HdScenes::Scene {
     float height_at(float sx, float sy) const {
         const int x = std::clamp(int(sx * float(dw) / cam.width()), 0, dw - 1), y = std::clamp(int(sy * float(dh) / float(cam.h)), 0, dh - 1);
         return height[std::size_t(y) * std::size_t(dw) + std::size_t(x)];
+    }
+    // Where the game says which part of a truck it hides, the scene hides the same.
+    Cover cover(const FrameSprite& s, V3 at) const {
+        Cover c;
+        int shown = 0, hidden = 0;
+        std::vector<std::pair<float, bool>> pixels;  // how far the scene stands over it, and whether it is hidden
+        std::array<bool, 24> has{};
+        c.edge.fill(99);
+        for (int x = 0; x < 24; ++x)
+            for (int y = 0; y < 24; ++y) {
+                const bool out = s.hidden[std::size_t(y)] >> x & 1;
+                if (!out && !(s.shown[std::size_t(y)] >> x & 1)) continue;
+                ++(out ? hidden : shown);
+                has[std::size_t(x)] = true;
+                float& edge = c.edge[std::size_t(x)];
+                if (!out) edge = 99;
+                else if (edge == 99) edge = float(y);
+                const float sx = (float(s.left + x - 4) + 0.5f) * cam.aspect, sy = float(s.top + y - 4) + 0.5f;
+                const float z = std::max((cam.bottom - at.y * cam.depth - sy) / cam.up, at.z);
+                pixels.emplace_back(height_at(sx, sy) - z - 1.2f, out);
+            }
+        if (shown + hidden == 0) return c;
+        c.known = true;
+        c.left = float(s.left - 4);
+        c.top = float(s.top - 4);
+        // Beside the picture, which is smaller than the model, as at its nearest column.
+        for (int x = 0; x < 24; ++x)
+            for (int d = 1; d < 24 && !has[std::size_t(x)]; ++d) {
+                const int q = x - d >= 0 && has[std::size_t(x - d)] ? x - d : x + d < 24 && has[std::size_t(x + d)] ? x + d : -1;
+                if (q < 0) continue;
+                c.edge[std::size_t(x)] = c.edge[std::size_t(q)];
+                break;
+            }
+        // How much nearer or further to take the truck to be, for the scene to do that itself.
+        float least = 1e9f;
+        for (const float by : {0.0f, -2.0f, 2.0f, -4.0f, 4.0f, -7.0f, 7.0f, -11.0f, 11.0f, -16.0f, 16.0f, -24.0f, 24.0f, -34.0f, 34.0f}) {
+            float wrong = std::abs(by) * 0.02f;
+            for (const auto& [over, out] : pixels) wrong += (over > by) != out;
+            if (wrong < least) {
+                least = wrong;
+                c.nearer = by;
+            }
+        }
+        return c;
+    }
+    bool hides(const Cover& c, float sx, float sy, float z) const {
+        if (!c.known) return height_at(sx, sy) > z + 1.2f + settle;
+        // The game's edge is as coarse as its pixels: near it, the scene's own decides.
+        const float x = std::clamp(sx / cam.aspect - c.left - 0.5f, 0.0f, 22.999f);
+        const float a = c.edge[std::size_t(x)], b = c.edge[std::size_t(x) + 1], part = x - std::floor(x);
+        const float edge = std::abs(a - b) <= 4 ? a + (b - a) * part : part < 0.5f ? a : b;
+        const float below = sy - c.top - edge;
+        if (std::abs(below) > 2.5f) return below > 0;
+        return height_at(sx, sy) > z + 1.2f + settle + c.nearer;
     }
     float sun_at(float sx, float sy) const {
         const int x = std::clamp(int(sx * float(dw) / cam.width()), 0, dw - 1), y = std::clamp(int(sy * float(dh) / float(cam.h)), 0, dh - 1);
@@ -582,7 +644,7 @@ Patch HdScenes::Scene::draw_mesh(const Placed& p, const ShadowMap& shadow, float
                     const Sample& s = buf[std::size_t(py) * std::size_t(w) + std::size_t(px)];
                     if (s.tri < 0) continue;
                     const float gx = (float(px) + 0.5f + ox) / ks, gy = (float(py) + 0.5f + oy) / ks;
-                    if (height_at(gx, gy) > s.z + 1.2f + settle) continue;  // behind the scenery
+                    if (hides(p.cover, gx, gy, s.z)) continue;  // behind the scenery
                     ++hits;
                     const Corner* q = &corners[std::size_t(s.tri) * 3];
                     const float a = 1 - s.b - s.c;
@@ -1080,13 +1142,14 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                     spin.y = at.y;
                     spin.known = true;
                 }
-                solids.emplace_back(&s, std::async(std::launch::async, [=, angle = spin.angle, this] {
+                solids.emplace_back(&s, std::async(std::launch::async, [=, angle = spin.angle, cover = scene->cover(s, at), this] {
                     (void)this;
                     Placed p;
                     const Mesh& m = scene->truck;
                     p.mesh = &m;
                     p.at = at - V3{0, 0, scene->settle};
                     p.team = scene->team[colour % 4];
+                    p.cover = cover;
                     const M3 turn = about(2, facing) * about(1, -pitch) * about(0, -roll);
                     p.points.resize(m.points.size());
                     std::vector<M3> wheel(m.wheel.size());
@@ -1141,8 +1204,9 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                     p.sunlit = scene->sun_at(sx, sy);
                     p.points = m.points;
                     const M3 turn = about(2, seconds * 2.2f);
+                    const float size = sp.height <= 8 ? 0.65f : 1.0f;  // the NES's are half the arcade's
                     for (Point& c : p.points) {
-                        c.p = p.at + turn * c.p + V3{0, 0, 1.0f + 0.8f * std::sin(seconds * 3.0f)};
+                        c.p = p.at + turn * c.p * size + V3{0, 0, 1.0f + 0.8f * std::sin(seconds * 3.0f)};
                         c.n = turn * c.n;
                     }
                     ShadowMap shadow;

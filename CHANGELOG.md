@@ -6,6 +6,12 @@ Notable changes, newest first.
 
 - Your own tracks in HD. With the HD art on, a track from the track builder is painted in the manner of the HD tracks as it loads, in about a second on your own computer, and the 3D trucks drive on it in test drives and Time Trial: packed dirt with tyre marks, rounded red and white walls, grass with bushes, people along the walls and a stadium round the far sides. Nothing is downloaded for it, so a track a friend sends you is in HD too, and Original View still shows the arcade's look
 - On your own tracks, the lap board is redrawn in HD as on the game's own
+- The eight NES tracks are repainted in HD, much closer to the original: thinner walls, and its ruts, ramps and mounds where it has them, with more to see around the track
+- The NES version's HD trucks are as long as the original's and cover as much of the track. They were almost twice as large
+- A track has the same grass and dirt in HD on every system. The SNES's eight tracks are painted right to the edges of the picture, and Shortcut, Rio Trio and Redoubt About have grass inside too, on the SNES and in the arcade Track-Pak
+- If you have the HD art, the game offers the new parts: about 525 MB
+- Fixed: with HD art, the NES version never showed the nitros and money bags on the track, the dust, the nitro smoke or the numbers over the trucks. The pickups are now 3D models, the dust and smoke soft clouds, and the numbers as the game draws them
+- Fixed: with HD art, the NES version sometimes drew a truck in front of a wall that should hide it, or hid one that should be in sight. Walls now hide just what they hide in the original
 
 ## [0.14.0] - 2026-12-20
 
