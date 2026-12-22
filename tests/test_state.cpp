@@ -347,20 +347,25 @@ struct Pair {  // the same machine on recompiled code and on the interpreter
     }
 };
 
-// A made-up track that changes a game made up of nothing: some code to count with, at 0100.
+// A game of one loop that counts in C, and a made-up track that has it count in A and B too.
 void test_track_code() {
     recomp::Compiler cc;
     if (!cc.load()) {
         CHECK(false);
         return;
     }
+    Romset r = Romset::blank();
+    const std::uint8_t code[] = {0x00, 0x00, 0x00, 0x0c, 0x18, 0xfa};  // 0100: NOP; NOP; NOP; INC C; JR 0100
+    const std::uint8_t start[] = {0xc3, 0x00, 0x01};                   // 0000: JP 0100
+    std::copy(std::begin(code), std::end(code), r.region(Region::Master).begin() + 0x100);
+    std::copy(std::begin(start), std::end(start), r.region(Region::Master).begin());
     auto t = std::make_shared<track::BuiltTrack>();
     t->patches = {{false, 0x100, {0x3c, 0x04, 0x3c}}};  // INC A; INC B; INC A
     t->code_bytes = {0x100, 0x101, 0x102};
     t->id = 0x1234;
     const auto none = [](int) { return MachineInputs{}; };
     for (int when = 0; when < 4; ++when) {  // the build before, with, as and after the track is there
-        Pair p(Romset::blank(), cc);
+        Pair p(r, cc);
         if (when == 1 || when == 3) p.track(t);
         if (when == 3) p.track(nullptr);
         p.build(when == 2 ? std::function<void()>([&] { for (int i = 0; i < 200; ++i) p.track(i % 2 ? nullptr : t); }) : nullptr);
