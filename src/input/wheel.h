@@ -21,6 +21,7 @@ struct WheelControl {
     Kind kind = Kind::None;
     int index = 0;
     int way = 1;  // axis: +1 when it grows towards right, or pressed; hat: the SDL_HAT_ it is pushed to
+    bool half = false;  // an axis at rest in its middle: this is one way of it, the other can be another pedal
     bool operator==(const WheelControl&) const = default;
 };
 WheelControl parse_wheel_control(const std::string& s);  // Kind::None for what isn't one
@@ -46,9 +47,12 @@ private:
 };
 
 // The forces a wheel is asked for. No setting asks for more than half of what the wheel can
-// do: a direct-drive base is strong enough to hurt.
+// do: a direct-drive base is strong enough to hurt. The pull and the shake can both be on at
+// once and add up, so each has its share of that half.
 constexpr float kMostWheelForce = 0.5f;
-SDL_HapticEffect wheel_spring(int strength, int lock);                // back to the middle, for as long as it runs
+constexpr float kSpringForce = kMostWheelForce * 0.6f, kShakeForce = kMostWheelForce - kSpringForce;
+// Back to the middle, for as long as it runs. `level` 0..1: how far it has come in.
+SDL_HapticEffect wheel_spring(int strength, int lock, float level = 1);
 SDL_HapticEffect wheel_shake(int strength, float low, float high, int ms);
 
 struct WheelDevice {
@@ -75,7 +79,8 @@ public:
     void remove(SDL_JoystickID id);
     const std::vector<WheelDevice>& devices() const { return devices_; }
     bool connected() const;  // a wheel or pedals that can drive the game
-    int player() const { return player_; }
+    int player() const { return solo_ ? 0 : player_; }
+    void set_solo(bool on) { solo_ = on; }  // one player on this computer: the wheel is theirs
 
     // The actions an event starts (menus and the view), as held() has them.
     struct Pressed { bool confirm = false, back = false, menu = false, view = false; int up_down = 0, left_right = 0; };
@@ -96,6 +101,8 @@ public:
     void cancel_capture() { capturing_.reset(); }
     bool capturing() const { return capturing_.has_value(); }
     std::optional<WheelControl> poll_capture();
+    // Turning the wheel well away, while a pedal or a button is asked for, passes over it.
+    bool capture_passed();
 
     // Force feedback. Nothing is sent, and the wheel is left to its own settings, at 0.
     // Every frame: whether the game has the window. A wheel goes slack when it hasn't.
@@ -109,9 +116,10 @@ public:
     std::string take_news() { std::string s; s.swap(news_); return s; }
 
 private:
-    WheelDevice* find(const WheelControl& c);
-    const WheelDevice* find(const WheelControl& c) const { return const_cast<Wheel*>(this)->find(c); }
-    float amount(const WheelControl& c);  // 0..1: a pedal, or a button or hat held
+    const WheelDevice* find(const WheelControl& c) const;
+    // 0..1: a pedal, or a button or hat held. On two devices of the same make: on either.
+    float amount(const WheelControl& c);
+    float amount(WheelDevice& d, const WheelControl& c);
     bool starts(const SDL_Event& e, WheelBind b);
     void open_forces();
     void close_forces();
@@ -121,18 +129,21 @@ private:
     std::array<WheelControl, kWheelBindCount> set_{};  // binds_, read; none for "auto"
     bool axis_down_[kWheelBindCount] = {};
     int lock_ = 20, force_ = 0, player_ = 0;
-    bool free_spin_ = false;
+    bool free_spin_ = false, solo_ = false;
     std::string news_;
 
     std::optional<WheelBind> capturing_;
     struct Start { SDL_JoystickID id; std::vector<std::optional<Sint16>> axes; std::vector<bool> buttons; std::vector<Uint8> hats; };
     std::vector<Start> starts_;
+    float start_turn_ = 0;
 
     bool active_ = false;
     SDL_Haptic* haptic_ = nullptr;
     SDL_JoystickID haptic_of_ = 0;
     SDL_HapticEffectID spring_ = -1, shake_ = -1;
     Uint64 spring_ms_ = 0;  // when it was last started
+    float spring_level_ = 0;  // a strong pull all at once would snatch the wheel: it comes in over a second
+    Uint64 spring_step_ms_ = 0;
 };
 
 } // namespace offroad

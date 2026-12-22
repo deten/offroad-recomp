@@ -101,6 +101,7 @@ add_library(offroad_core STATIC
     src/machine/snes/snes.cpp
     src/machine/snes/snes_machine.cpp
     src/machine/snes/snes_ram.cpp
+    src/input/input.cpp
     src/recomp/tcc.cpp
     src/recomp/z80_decode.cpp
     src/recomp/codemap.cpp
@@ -168,7 +169,6 @@ add_executable(offroad-recomp
     src/app/app.cpp
     src/app/achievements.cpp
     src/app/track_builder.cpp
-    src/input/input.cpp
     src/present/presenter.cpp
     src/present/shader_chain.cpp
     src/ui/overlay.cpp
@@ -198,7 +198,7 @@ install(FILES packaging/recomplauncher.json THIRD_PARTY_NOTICES.md README.md DES
 # --- Tests -------------------------------------------------------------------------
 if(OFFROAD_BUILD_TESTS)
     enable_testing()
-    add_executable(offroad_tests tests/test_main.cpp tests/test_nes.cpp)
+    add_executable(offroad_tests tests/test_main.cpp tests/test_nes.cpp tests/test_input.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
     target_compile_definitions(offroad_tests PRIVATE OFFROAD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_dependencies(offroad_tests tcc)

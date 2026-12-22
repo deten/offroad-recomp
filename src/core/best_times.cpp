@@ -4,9 +4,10 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
-#include <system_error>
 
 #include <SDL3/SDL.h>
+
+#include "core/paths.h"
 
 namespace offroad {
 
@@ -18,7 +19,7 @@ void BestTimes::load(const std::filesystem::path& file) {
         int track = -1, ticks = 0;
         char date[16] = {};
         if (std::sscanf(line.c_str(), "%d=%d,%15s", &track, &ticks, date) < 2) continue;
-        if (track < 0 || track > 255 || ticks <= 0) continue;
+        if (track < 0 || ticks <= 0) continue;
         add(track, ticks, date);
     }
 }
@@ -27,18 +28,7 @@ bool BestTimes::save(const std::filesystem::path& file) const {
     std::ostringstream out;
     for (const auto& [track, list] : times_)
         for (const auto& e : list) out << track << '=' << e.ticks << ',' << e.date << '\n';
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    auto tmp = file;
-    tmp += ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f << out.str();
-        if (!f) return false;
-    }
-    std::filesystem::rename(tmp, file, ec);
-    return !ec;
+    return write_whole(file, out.str());
 }
 
 int BestTimes::add(int track, int ticks, const std::string& date) {

@@ -53,6 +53,8 @@ private:
     bool init_video();
     void init_audio();
     void open_audio_output();  // the chosen output device, or the default if it is gone
+    void audio_devices_changed(const SDL_Event& e);
+    SDL_AudioDeviceID audio_chosen_ = 0;  // the chosen output, while the sound goes there
     void pump_audio();
     bool load_romset_from(const std::filesystem::path& p);
     // The SNES version: a cartridge dump (.sfc, .smc, or a zip holding one).
@@ -87,6 +89,11 @@ private:
     void tick();
     void render();
     void save();
+    bool save_failed_ = false;  // said once
+    bool in_game() const { return machine_ && !attract_mode(); }  // there is a game to lose
+    // Loading files, mods and versions is for when nothing else holds the game: says so if not.
+    bool game_is_held();
+    void back_to_title();  // the playing version, from a reset into its attract mode
 
     // Recompiled code: built on a background thread, switched to between frames.
     void start_recompile();
@@ -151,7 +158,7 @@ private:
 
     // Pause menu, Options and the title-screen buttons.
     enum class Page { Closed, Pause, Options, Display, Sound, Controls, Players, Gameplay, HowTo, Keys, Buttons, Online, Mods, Ra, AddMods, TimeTrial, TrialDone, BestTimes, HdArt, HdOffer, Builder, BuildMenu, WheelSetup };
-    enum class Item { Resume, SaveState, LoadState, Options, ControllerTest, Exit,
+    enum class Item { Resume, ToMain, SaveState, LoadState, Options, ControllerTest, Exit,
                       ToDisplay, ToSound, ToControls, ToPlayers, ToGameplay, ToHowTo, Info, Hints,
                       View, Scale, Scanlines, Blend, Filter, Crt, Brightness, Contrast, Saturation, UiScale,
                       Border, FrameLimit, SoundChar, Stereo, Latency, Gamma, ColourBlind, AudioOut,
@@ -166,6 +173,14 @@ private:
                       BuildNew, BuildNewWide, BuildOpen, BuildDrive, BuildSave, BuildCopy, BuildDelete, BuildSaveLeave, BuildLeave, DriveEnd,
                       ToWheel, WheelAll, WheelSteer, WheelGas, WheelNitro, WheelCoin, WheelRewind, WheelView, WheelConfirm, WheelBack, WheelMenu,
                       WheelLock, WheelFeel, WheelForce, WheelPlayer, WheelReset, Back };
+    // What can't be undone is asked for twice: the line says so after the first press.
+    struct Sure { Item item; int row; };
+    std::optional<Sure> sure_;
+    bool sure(Item it);         // was this the second press?
+    bool asked(Item it) const { return sure_ && sure_->item == it; }
+    void select(Item it);       // the page's line for it, if there is one
+    // Options > Gameplay: the revision or cartridge looked at, not started yet.
+    std::string version_choice_;
     void open_menu(Page p, bool from_title = false);
     void close_menu();
     std::vector<std::pair<Item, MenuLine>> menu_items() const;
@@ -236,7 +251,6 @@ private:
     static constexpr int kDriveTrack = 999;  // its number among the Time Trial's tracks
     std::unique_ptr<TrackBuilder> builder_;
     bool drive_ = false;
-    bool build_delete_sure_ = false;  // Delete was pressed once
     bool building() const { return builder_ && trial_ == TrialStage::Off; }
     bool builder_available() const { return edition_ == Edition::Arcade && !net_ && offroad_ && romset_.version == GameVersion::Rev4; }
     std::vector<int> builder_rows() const;  // custom_tracks_ as the builder's page lists them: the player's own first
@@ -259,6 +273,7 @@ private:
     void start_trial(std::shared_ptr<const track::BuiltTrack> drive = nullptr);
     void restart_trial();
     void end_trial(Page then);
+    void reset_playing();
     void drop_trial();  // before the version, the romset or the mods change, or going online
     void trial_loading();
     void trial_check_finish();
@@ -352,6 +367,17 @@ private:
     bool editing_address_ = false;          // typing into a text line: typing_into_ says which
     std::string* typing_into_ = nullptr;     // the join address, or a RetroAchievements sign-in field
     bool typing_secret_ = false;             // a password: not saved, shown as *
+    Page typing_page_ = Page::Closed;        // the page it is on: leaving that ends it
+    // The keyboard on the screen, for typing with a controller.
+    bool typing_keys_ = false;
+    int typing_key_ = 0;
+    TextKeys typing_layer_ = TextKeys::Small;
+    std::vector<SDL_FRect> typing_rects_;
+    SDL_FPoint typing_pointer_{-1, -1};
+    void stop_typing();
+    void type_letter(char c);
+    void press_text_key(int key);
+    bool typing_action(Action a);
     // RetroAchievements sign-in, as typed; the password is cleared once it's sent.
     std::string ra_user_, ra_password_;
     std::string ra_loaded_sha1_;  // the dump RetroAchievements was given
@@ -407,7 +433,6 @@ private:
     HdArtState hd_art_state_;                  // as last looked up
     std::optional<Launch> hd_offer_then_;      // what the main menu was asked for before the offer
     std::string hd_art_error_;                 // why the last download failed
-    bool hd_remove_sure_ = false;              // Remove was pressed once
     void look_up_hd_art() { hd_art_state_ = hd_art_state(data_dir_, hd_art_set()); }
     bool hd_art_fetching() const { return hd_art_.progress().stage == HdArtInstaller::Stage::Working; }
     bool offer_hd_art(Launch then);
@@ -464,6 +489,7 @@ private:
     Page howto_from_ = Page::Options;  // where Back on How to Play returns (Closed: the title screen)
     Uint64 race_start_ns_ = 0;         // when the current race began, for the race hints
     std::string control_hint() const;
+    bool rewind_works() const { return settings_.rewind && !net_ && trial_ == TrialStage::Off; }
     int menu_sel_ = 0;
     int slot_ = 1;
     std::vector<SDL_FRect> menu_rects_, title_rects_;
@@ -489,6 +515,7 @@ private:
     std::mutex dialog_mutex_;
     std::optional<std::string> dialog_result_;
     bool dialog_open_ = false;
+    bool dialog_failed_ = false;
 };
 
 } // namespace offroad

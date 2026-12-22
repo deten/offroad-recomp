@@ -9,16 +9,72 @@
 
 #include "core/romset.h"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace offroad {
 
+#ifdef _WIN32
 std::filesystem::path path_from_utf8(const std::string& s) {
-    return std::filesystem::path(std::u8string(s.begin(), s.end()));
+    if (s.empty()) return {};
+    std::wstring w(std::size_t(MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), int(w.size()));
+    return std::filesystem::path(std::move(w));
 }
 
 std::string path_to_utf8(const std::filesystem::path& p) {
-    const auto u8 = p.u8string();
-    return std::string(u8.begin(), u8.end());
+    const std::wstring& w = p.native();
+    if (w.empty()) return {};
+    std::string s(std::size_t(WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), s.data(), int(s.size()), nullptr, nullptr);
+    return s;
 }
+#else
+std::filesystem::path path_from_utf8(const std::string& s) { return std::filesystem::path(s); }
+std::string path_to_utf8(const std::filesystem::path& p) { return p.native(); }
+#endif
+
+std::string lower_ext(const std::filesystem::path& p) {
+    std::string s = path_to_utf8(p.extension());
+    for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::vector<std::filesystem::directory_entry> dir_entries(const std::filesystem::path& dir) {
+    std::vector<std::filesystem::directory_entry> out;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec))
+        out.push_back(*it);
+    return out;
+}
+
+bool write_whole(const std::filesystem::path& file, const void* data, std::size_t size) {
+    std::error_code ec;
+    if (file.has_parent_path()) std::filesystem::create_directories(file.parent_path(), ec);
+    auto fresh = file;
+    fresh += ".tmp";
+    std::ofstream f(fresh, std::ios::binary | std::ios::trunc);
+    if (!f) return false;
+    if (size) f.write(static_cast<const char*>(data), std::streamsize(size));
+    f.close();  // a full disk may show only now, as the last of it goes out
+    bool ok = bool(f) && std::filesystem::file_size(fresh, ec) == size && !ec;
+    if (ok) {
+        std::filesystem::rename(fresh, file, ec);
+        ok = !ec;
+    }
+    if (!ok) std::filesystem::remove(fresh, ec);
+    return ok;
+}
+
+bool write_whole(const std::filesystem::path& file, std::string_view text) { return write_whole(file, text.data(), text.size()); }
 
 std::filesystem::path exe_dir() {
     const char* base = SDL_GetBasePath();  // UTF-8, owned by SDL, ends with a separator
@@ -90,7 +146,7 @@ std::optional<std::filesystem::path> find_dump_in(const std::filesystem::path& d
     std::vector<std::filesystem::path> bare, zipped;
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         const auto& p = it->path();
-        const std::string ext = lower(path_to_utf8(p.extension()));
+        const std::string ext = lower_ext(p);
         for (const char* e : extensions)
             if (ext == e) bare.push_back(p);
         // A zip named for the game. The versions' zips have much the same name, so what is

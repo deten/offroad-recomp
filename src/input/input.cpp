@@ -74,12 +74,17 @@ bool Input::pad_held(SDL_Gamepad* g, const PadBinding& p) {
 }
 
 std::optional<Input::Captured> Input::take_capture() {
-    if (capture_ == Capture::Wheel)
+    if (capture_ == Capture::Wheel) {
         if (const auto c = wheel_.poll_capture()) {
             captured_ = Captured{};
             captured_->wheel = *c;
             capture_ = Capture::None;
+        } else if (wheel_.capture_passed()) {
+            captured_ = Captured{};
+            captured_->skipped = true;
+            capture_ = Capture::None;
         }
+    }
     auto c = captured_;
     captured_.reset();
     return c;
@@ -87,15 +92,27 @@ std::optional<Input::Captured> Input::take_capture() {
 
 void Input::rumble(int player, float low, float high, int ms) {
     if (player == wheel_.player()) wheel_.shake(low, high, ms);
-    if (player < 0 || player >= int(pads_.size()) || player >= kMaxPlayers || rumble_ <= 0.0f) return;
+    if (solo_ && player == 0)  // whichever controller they are playing with
+        for (std::size_t i = 0; i < pads_.size(); ++i)
+            if (pads_[i].pad && pads_[i].id == last_pad_) player = int(i);
+    if (player < 0 || player >= int(pads_.size()) || player >= kMaxPlayers || rumble_ <= 0.0f || !pads_[std::size_t(player)].pad) return;
     auto motor = [&](float v) { return Uint16(std::clamp(v * rumble_, 0.0f, 1.0f) * 65535.0f); };
     SDL_RumbleGamepad(pads_[std::size_t(player)].pad, motor(low), motor(high), Uint32(ms));
 }
 
 PadInfo* Input::find(SDL_JoystickID id) {
     for (auto& p : pads_)
-        if (p.id == id) return &p;
+        if (p.pad && p.id == id) return &p;
     return nullptr;
+}
+
+bool Input::any_pad() const {
+    return std::any_of(pads_.begin(), pads_.end(), [](const PadInfo& p) { return p.pad != nullptr; });
+}
+
+void Input::close_seats() {
+    std::erase_if(pads_, [](const PadInfo& p) { return !p.pad && p.left; });
+    while (!pads_.empty() && !pads_.back().pad) pads_.pop_back();
 }
 
 void Input::add_pad(SDL_JoystickID id) {
@@ -118,20 +135,36 @@ void Input::add_pad(SDL_JoystickID id) {
     if (p.has_gyro) SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_GYRO, true);
     if (p.has_accel) SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_ACCEL, true);
     p.touchpads = SDL_GetNumGamepadTouchpads(g);
+    p.guid = SDL_GetGamepadGUIDForID(id);
+    // Back to the seat it was unplugged from; else the first empty one, else the next.
+    auto seat = std::find_if(pads_.begin(), pads_.end(), [&](const PadInfo& s) {
+        return !s.pad && s.left && std::equal(std::begin(s.guid.data), std::end(s.guid.data), std::begin(p.guid.data));
+    });
+    if (seat == pads_.end()) seat = std::find_if(pads_.begin(), pads_.end(), [](const PadInfo& s) { return !s.pad; });
     SDL_Log("Gamepad connected: %s (type %s, gyro %d, accel %d, touchpads %d, steam input %d) -> player %d",
             p.name.c_str(), p.type.c_str(), p.has_gyro, p.has_accel, p.touchpads, p.via_steam_input,
-            int(pads_.size()) + 1);
+            int(seat - pads_.begin()) + 1);
     if (!key_used_ && last_pad_ == 0) last_pad_ = id;
-    pads_.push_back(std::move(p));
+    if (seat != pads_.end()) *seat = std::move(p);
+    else pads_.push_back(std::move(p));
 }
 
 void Input::remove_pad(SDL_JoystickID id) {
-    auto it = std::find_if(pads_.begin(), pads_.end(), [&](const PadInfo& p) { return p.id == id; });
+    auto it = std::find_if(pads_.begin(), pads_.end(), [&](const PadInfo& p) { return p.pad && p.id == id; });
     if (it == pads_.end()) return;
     SDL_Log("Gamepad disconnected: %s", it->name.c_str());
     SDL_CloseGamepad(it->pad);
-    pads_.erase(it);
-    if (last_pad_ == id) last_pad_ = pads_.empty() ? 0 : pads_[0].id;
+    lost_ = Lost{int(it - pads_.begin()), it->name};
+    // The others keep their seats, and so does this one: it may only be a flat battery.
+    PadInfo gone;
+    gone.guid = it->guid;
+    gone.left = true;
+    *it = std::move(gone);
+    if (last_pad_ == id) {
+        last_pad_ = 0;
+        for (const auto& p : pads_)
+            if (p.pad) { last_pad_ = p.id; break; }
+    }
 }
 
 void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
@@ -168,7 +201,11 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
     }
     switch (e.type) {
         case SDL_EVENT_JOYSTICK_ADDED: if (Wheel::takes(e.jdevice.which)) wheel_.add(e.jdevice.which); break;
-        case SDL_EVENT_JOYSTICK_REMOVED: wheel_.remove(e.jdevice.which); break;
+        case SDL_EVENT_JOYSTICK_REMOVED:
+            for (const auto& d : wheel_.devices())
+                if (d.id == e.jdevice.which && (d.wheel || d.pedals)) lost_ = Lost{wheel_.player(), d.name};
+            wheel_.remove(e.jdevice.which);
+            break;
         case SDL_EVENT_GAMEPAD_ADDED: if (!Wheel::takes(e.gdevice.which)) add_pad(e.gdevice.which); break;
         case SDL_EVENT_GAMEPAD_REMOVED: remove_pad(e.gdevice.which); break;
 
@@ -181,10 +218,11 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
             }
             if (claiming_ >= 0) {
                 // Seat claim: move this pad to the chosen seat, swapping with whoever had it.
-                auto it = std::find_if(pads_.begin(), pads_.end(), [&](const PadInfo& p) { return p.id == e.gbutton.which; });
+                auto it = std::find_if(pads_.begin(), pads_.end(), [&](const PadInfo& p) { return p.pad && p.id == e.gbutton.which; });
                 if (it != pads_.end()) {
                     const std::size_t from = std::size_t(it - pads_.begin());
-                    const std::size_t to = std::min(std::size_t(claiming_), pads_.size() - 1);
+                    const std::size_t to = std::min(std::size_t(claiming_), std::size_t(kMaxPlayers - 1));
+                    if (to >= pads_.size()) pads_.resize(to + 1);
                     std::swap(pads_[from], pads_[to]);
                     SDL_Log("Controller %s is now player %d", pads_[to].name.c_str(), int(to) + 1);
                 }
@@ -201,7 +239,9 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
                 case SDL_GAMEPAD_BUTTON_DPAD_DOWN: actions->push_back(Action::Down); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_LEFT: actions->push_back(Action::Left); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: actions->push_back(Action::Right); break;
-                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: actions->push_back(Action::CycleSteerMode); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+                    if (!shoulder_bound()) actions->push_back(Action::CycleSteerMode);
+                    break;
                 case SDL_GAMEPAD_BUTTON_SOUTH: actions->push_back(Action::Confirm); break;
                 default: break;
             }
@@ -308,10 +348,56 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
     }
 }
 
+void Input::menu_directions(bool on, bool keyboard, bool sides, std::vector<Action>& actions) {
+    static constexpr Action kActions[] = {Action::Up, Action::Up, Action::Down, Action::Left, Action::Right};
+    int dir = 0;
+    bool stick = false;
+    for (const auto& p : pads_) {
+        if (!p.pad || dir) continue;
+        auto held = [&](SDL_GamepadButton b) { return SDL_GetGamepadButton(p.pad, b); };
+        dir = held(SDL_GAMEPAD_BUTTON_DPAD_UP) ? 1 : held(SDL_GAMEPAD_BUTTON_DPAD_DOWN) ? 2 : held(SDL_GAMEPAD_BUTTON_DPAD_LEFT) ? 3
+              : held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ? 4 : 0;
+        if (dir) break;
+        // Past two thirds, and until it is back under half.
+        const int x = SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(p.pad, SDL_GAMEPAD_AXIS_LEFTY);
+        const int need = menu_held_ ? 15000 : 22000;
+        if (std::max(std::abs(x), std::abs(y)) < need) continue;
+        dir = std::abs(y) >= std::abs(x) ? (y < 0 ? 1 : 2) : (x < 0 ? 3 : 4);
+        stick = true;
+    }
+    if (!dir && keyboard) {
+        const bool* k = this->keyboard();
+        dir = k[SDL_SCANCODE_UP] ? 1 : k[SDL_SCANCODE_DOWN] ? 2 : k[SDL_SCANCODE_LEFT] ? 3 : k[SDL_SCANCODE_RIGHT] ? 4 : 0;
+    }
+    const Uint64 now = SDL_GetTicksNS();
+    if (!on || !dir) {
+        menu_let_go_ = on && !dir;
+        menu_held_ = dir;
+        return;
+    }
+    if (dir != menu_held_) {  // the D-pad's and the arrow keys' first press has come as an event
+        menu_held_ = dir;
+        menu_next_ns_ = now + 400'000'000;
+        if (stick && menu_let_go_) actions.push_back(kActions[dir]);
+        if (!stick) menu_let_go_ = true;
+    } else if (menu_let_go_ && now >= menu_next_ns_ && (dir <= 2 || sides)) {
+        menu_next_ns_ = now + 110'000'000;
+        actions.push_back(kActions[dir]);
+    }
+}
+
 void Input::swap_seats(int player, int dir) {
     const int other = player + dir;
-    if (player < 0 || other < 0 || player >= int(pads_.size()) || other >= int(pads_.size())) return;
+    if (player < 0 || other < 0 || player >= kMaxPlayers || other >= kMaxPlayers) return;
+    if (std::max(player, other) >= int(pads_.size())) pads_.resize(std::size_t(std::max(player, other)) + 1);
     std::swap(pads_[std::size_t(player)], pads_[std::size_t(other)]);
+    while (!pads_.empty() && !pads_.back().pad && !pads_.back().left) pads_.pop_back();
+}
+
+bool Input::shoulder_bound() const {
+    return std::any_of(std::begin(pad_), std::end(pad_), [](const PadBinding& p) {
+        return p.valid && !p.trigger && p.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+    });
 }
 
 namespace {
@@ -329,13 +415,15 @@ SDL_GamepadType looks_like(SDL_Gamepad* g) {
 } // namespace
 
 SDL_GamepadType Input::first_pad_type() const {
-    return pads_.empty() ? SDL_GAMEPAD_TYPE_STANDARD : looks_like(pads_[0].pad);
+    for (const auto& p : pads_)
+        if (p.pad) return looks_like(p.pad);
+    return SDL_GAMEPAD_TYPE_STANDARD;
 }
 
 Input::ButtonSymbols Input::button_symbols() const {
     const PadInfo* p = nullptr;
     for (const auto& pi : pads_)
-        if (pi.id == last_pad_) p = &pi;
+        if (pi.pad && pi.id == last_pad_) p = &pi;
     ButtonSymbols n;
     if (!p) {
         auto first = [&](Bind b) { return first_key_symbol(key_names_[std::size_t(b)]); };
@@ -366,7 +454,7 @@ Input::ButtonSymbols Input::button_symbols() const {
     n.steer = pad_move_symbol(PadMove::StickSteer, t);
     n.nitro = bound(Bind::Nitro);
     n.view = bound(Bind::View);
-    n.steer_mode = pad_symbol("rightshoulder", t);
+    if (!shoulder_bound()) n.steer_mode = pad_symbol("rightshoulder", t);
     n.arrows = pad_move_symbol(PadMove::Any, t);
     n.up_down = pad_move_symbol(PadMove::UpDown, t);
     n.left_right = pad_move_symbol(PadMove::LeftRight, t);
@@ -382,6 +470,10 @@ void Input::begin_frames(int n) {
         p.pending_roll = 0.0;
         p.pending_touch_dx = 0.0;
     }
+}
+
+void Input::drop_motion() {
+    for (auto& p : pads_) p.pending_roll = p.pending_touch_dx = 0.0;
 }
 
 const bool* Input::keyboard() {
@@ -421,8 +513,10 @@ MachineInputs Input::sample_frame() {
     in.service = k[SDL_SCANCODE_9];
 
     // Pads: the first four are players 1-4 (the machine takes as many as it has seats for).
-    for (size_t i = 0; i < pads_.size() && i < std::size_t(kMaxPlayers); ++i) {
-        auto& pad = pads_[i];
+    for (size_t seat = 0; seat < pads_.size() && seat < std::size_t(kMaxPlayers); ++seat) {
+        auto& pad = pads_[seat];
+        if (!pad.pad) continue;
+        const std::size_t i = solo_ ? 0 : seat;
         auto& pl = in.player[i];
         SDL_Gamepad* g = pad.pad;
 
@@ -526,7 +620,7 @@ bool Input::coin_held() {
     const bool* k = keyboard();
     if (key_held(k, Bind::Coin) || k[SDL_SCANCODE_6] || k[SDL_SCANCODE_7] || k[SDL_SCANCODE_8]) return true;
     for (const auto& p : pads_)
-        if (pad_held(p.pad, pad_[int(Bind::Coin)])) return true;
+        if (p.pad && pad_held(p.pad, pad_[int(Bind::Coin)])) return true;
     return false;
 }
 
@@ -540,7 +634,7 @@ bool Input::rewind_held() {
     const bool* k = keyboard();
     if (key_held(k, Bind::Rewind)) return true;
     for (const auto& p : pads_)
-        if (pad_held(p.pad, pad_[int(Bind::Rewind)])) return true;
+        if (p.pad && pad_held(p.pad, pad_[int(Bind::Rewind)])) return true;
     return false;
 }
 

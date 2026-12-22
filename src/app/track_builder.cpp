@@ -532,6 +532,7 @@ void TrackBuilder::handle_event(const SDL_Event& e) {
 void TrackBuilder::point(const std::vector<PadInfo>& pads, double dt) {
     double x = 0, y = 0, fx = 0, fy = 0;
     for (const PadInfo& p : pads) {
+        if (!p.pad) continue;
         auto axis = [&](SDL_GamepadAxis a) { return double(SDL_GetGamepadAxis(p.pad, a)) / 32767; };
         const double px = axis(SDL_GAMEPAD_AXIS_LEFTX), py = axis(SDL_GAMEPAD_AXIS_LEFTY);
         if (std::hypot(px, py) > std::hypot(x, y)) x = px, y = py;
@@ -614,6 +615,7 @@ void TrackBuilder::update(const std::vector<PadInfo>& pads) {
     point(pads, dt);
     int dir = 0, row = 0;
     for (const PadInfo& p : pads) {
+        if (!p.pad) continue;
         auto held = [&](SDL_GamepadButton b) { return int(SDL_GetGamepadButton(p.pad, b)); };
         if (!dir) dir = held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) - held(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
         if (!row) row = held(SDL_GAMEPAD_BUTTON_DPAD_DOWN) - held(SDL_GAMEPAD_BUTTON_DPAD_UP);

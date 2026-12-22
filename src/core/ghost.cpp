@@ -4,8 +4,8 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
-#include <system_error>
 
+#include "core/paths.h"
 #include "miniz.h"
 
 namespace offroad {
@@ -245,23 +245,12 @@ bool Ghost::save(const std::filesystem::path& file) const {
     std::vector<std::uint8_t> packed(packed_size);
     if (mz_compress2(packed.data(), &packed_size, w.b.data(), mz_ulong(w.b.size()), MZ_BEST_COMPRESSION) != MZ_OK)
         return false;
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    std::filesystem::path tmp = file;
-    tmp += ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
-        Writer head;
-        head.b.assign(kMagic, kMagic + 8);
-        head.u32(kVersion);
-        head.u32(std::uint32_t(w.b.size()));
-        out.write(reinterpret_cast<const char*>(head.b.data()), std::streamsize(head.b.size()));
-        out.write(reinterpret_cast<const char*>(packed.data()), std::streamsize(packed_size));
-        if (!out) return false;
-    }
-    std::filesystem::rename(tmp, file, ec);
-    return !ec;
+    Writer all;
+    all.b.assign(kMagic, kMagic + 8);
+    all.u32(kVersion);
+    all.u32(std::uint32_t(w.b.size()));
+    all.b.insert(all.b.end(), packed.begin(), packed.begin() + std::ptrdiff_t(packed_size));
+    return write_whole(file, all.b.data(), all.b.size());
 }
 
 bool Ghost::load(const std::filesystem::path& file) {

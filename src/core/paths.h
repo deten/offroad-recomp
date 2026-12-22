@@ -3,11 +3,24 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace offroad {
 
+// Any text and any file name will do: what can't be put in the other form becomes a mark in its
+// place. path::string() and u8string() throw for some names on Windows, so nothing here uses them.
 std::filesystem::path path_from_utf8(const std::string& s);
 std::string path_to_utf8(const std::filesystem::path& p);
+std::string lower_ext(const std::filesystem::path& p);  // ".zip", in small letters
+
+// What a folder holds now; empty when it can't be read. A drive pulled out half way ends the list.
+std::vector<std::filesystem::directory_entry> dir_entries(const std::filesystem::path& dir);
+
+// Writes a file whole or not at all: beside it first, then in its place once every byte is
+// down. On a full disk the old file stays as it was. Makes the folder when it isn't there.
+bool write_whole(const std::filesystem::path& file, const void* data, std::size_t size);
+bool write_whole(const std::filesystem::path& file, std::string_view text);
 
 // Folder containing the executable.
 std::filesystem::path exe_dir();

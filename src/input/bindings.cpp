@@ -25,12 +25,19 @@ std::string join(const std::vector<std::string>& v) {
     return out;
 }
 
+// SDL's name for the comma key is the comma that parts the names in a list.
+constexpr const char* kComma = "Comma";
+SDL_Scancode key_named(const std::string& n) {
+    return SDL_strcasecmp(n.c_str(), kComma) == 0 ? SDL_SCANCODE_COMMA : SDL_GetScancodeFromName(n.c_str());
+}
+
 } // namespace
 
 std::vector<SDL_Scancode> parse_keys(const std::string& list) {
     std::vector<SDL_Scancode> out;
+    if (list == ",") return {SDL_SCANCODE_COMMA};
     for (const auto& n : split(list)) {
-        const SDL_Scancode k = SDL_GetScancodeFromName(n.c_str());
+        const SDL_Scancode k = key_named(n);
         if (k != SDL_SCANCODE_UNKNOWN) out.push_back(k);
     }
     return out;
@@ -64,12 +71,12 @@ bool pad_reserved(const std::string& name) {
 }
 
 void bind_key(Settings& s, Bind b, SDL_Scancode key) {
-    const char* name = SDL_GetScancodeName(key);
+    const char* name = key == SDL_SCANCODE_COMMA ? kComma : SDL_GetScancodeName(key);
     if (!name || !*name || key_reserved(key) || !bind_on_keyboard(b)) return;
     for (int i = 0; i < kBindCount; ++i) {
         auto list = split(s.keys[std::size_t(i)]);
         list.erase(std::remove_if(list.begin(), list.end(),
-                                  [&](const std::string& n) { return SDL_GetScancodeFromName(n.c_str()) == key; }),
+                                  [&](const std::string& n) { return key_named(n) == key; }),
                    list.end());
         s.keys[std::size_t(i)] = join(list);
     }

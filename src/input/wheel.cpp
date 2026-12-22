@@ -59,9 +59,10 @@ WheelControl parse_wheel_control(const std::string& s) {
         c.index = int(v);
         return v < 256;
     };
-    if (number("axis") && (std::strcmp(end, "+") == 0 || std::strcmp(end, "-") == 0)) {
+    if (number("axis") && (*end == '+' || *end == '-') && (end[1] == 0 || std::strcmp(end + 1, "half") == 0)) {
         c.kind = WheelControl::Kind::Axis;
         c.way = *end == '+' ? 1 : -1;
+        c.half = end[1] != 0;
         return c;
     }
     if (number("button") && *end == 0) {
@@ -90,7 +91,7 @@ std::string wheel_control_text(const WheelControl& c) {
     char s[64];
     std::snprintf(s, sizeof s, "%04x:%04x/", unsigned(c.vendor), unsigned(c.product));
     std::string t = s;
-    if (c.kind == WheelControl::Kind::Axis) return t + "axis" + std::to_string(c.index) + (c.way < 0 ? "-" : "+");
+    if (c.kind == WheelControl::Kind::Axis) return t + "axis" + std::to_string(c.index) + (c.way < 0 ? "-" : "+") + (c.half ? "half" : "");
     if (c.kind == WheelControl::Kind::Button) return t + "button" + std::to_string(c.index);
     return t + "hat" + std::to_string(c.index) + hat_way(c.way);
 }
@@ -105,11 +106,11 @@ std::string wheel_control_name(const WheelControl& c) {
 
 void bind_wheel(Settings& s, WheelBind b, const WheelControl& c) {
     if (c.kind == WheelControl::Kind::None) return;
-    WheelControl other = c;
-    if (other.kind == WheelControl::Kind::Axis) other.way = -other.way;
     for (auto& w : s.wheel) {
         const WheelControl had = parse_wheel_control(w);
-        if (had == c || had == other) w.clear();
+        if (had.kind != c.kind || had.vendor != c.vendor || had.product != c.product || had.index != c.index) continue;
+        // A whole axis is one control whichever way it goes; two halves are two.
+        if (had.way == c.way || (c.kind == WheelControl::Kind::Axis && !(had.half && c.half))) w.clear();
     }
     s.wheel[std::size_t(b)] = wheel_control_text(c);
 }
@@ -147,10 +148,10 @@ static SDL_HapticDirection along_the_wheel() {
     return d;
 }
 
-SDL_HapticEffect wheel_spring(int strength, int lock) {
+SDL_HapticEffect wheel_spring(int strength, int lock, float level) {
     SDL_HapticEffect e;
     SDL_zero(e);
-    const float most = float(std::clamp(strength, 0, 100)) / 100.0f * kMostWheelForce;
+    const float most = float(std::clamp(strength, 0, 100)) / 100.0f * kSpringForce * std::clamp(level, 0.0f, 1.0f);
     e.type = SDL_HAPTIC_SPRING;
     e.condition.direction = along_the_wheel();
     e.condition.length = SDL_HAPTIC_INFINITY;
@@ -166,7 +167,7 @@ SDL_HapticEffect wheel_spring(int strength, int lock) {
 SDL_HapticEffect wheel_shake(int strength, float low, float high, int ms) {
     SDL_HapticEffect e;
     SDL_zero(e);
-    const float k = std::clamp(std::max(low, high), 0.0f, 1.0f) * float(std::clamp(strength, 0, 100)) / 100.0f * kMostWheelForce;
+    const float k = std::clamp(std::max(low, high), 0.0f, 1.0f) * float(std::clamp(strength, 0, 100)) / 100.0f * kShakeForce;
     e.type = SDL_HAPTIC_SINE;
     e.periodic.direction = along_the_wheel();
     e.periodic.period = low >= high ? 50 : 30;  // a thud, or a buzz
@@ -257,10 +258,13 @@ bool Wheel::connected() const {
     return std::any_of(set_.begin(), set_.end(), [&](const WheelControl& c) { return find(c) != nullptr; });
 }
 
-WheelDevice* Wheel::find(const WheelControl& c) {
-    if (c.kind == WheelControl::Kind::None) return nullptr;
-    for (auto& d : devices_)
-        if (d.vendor == c.vendor && d.product == c.product) return &d;
+static bool is_on(const WheelControl& c, const WheelDevice& d) {
+    return c.kind != WheelControl::Kind::None && d.vendor == c.vendor && d.product == c.product;
+}
+
+const WheelDevice* Wheel::find(const WheelControl& c) const {
+    for (const auto& d : devices_)
+        if (is_on(c, d)) return &d;
     return nullptr;
 }
 
@@ -275,7 +279,8 @@ std::vector<WheelControl> Wheel::controls(WheelBind b) const {
         if (kind == WheelControl::Kind::Axis ? index >= SDL_GetNumJoystickAxes(d.joy) : index >= SDL_GetNumJoystickButtons(d.joy)) return;
         for (const WheelControl& c : set_)
             if (c.vendor == d.vendor && c.product == d.product && c.kind == kind && c.index == index) return;
-        out.push_back({d.vendor, d.product, kind, index, 1});
+        const WheelControl c{d.vendor, d.product, kind, index, 1};
+        if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
     };
     for (const auto& d : devices_) {
         const bool moza = moza_base(d.vendor, d.product) != nullptr;
@@ -303,18 +308,25 @@ std::string Wheel::control_text(WheelBind b) const {
 // --- reading them -----------------------------------------------------------------------------------
 
 float Wheel::amount(const WheelControl& c) {
-    WheelDevice* d = find(c);
-    if (!d) return 0.0f;
+    float most = 0.0f;
+    for (auto& d : devices_)
+        if (is_on(c, d)) most = std::max(most, amount(d, c));
+    return most;
+}
+
+float Wheel::amount(WheelDevice& d, const WheelControl& c) {
     switch (c.kind) {
-        case WheelControl::Kind::Button: return SDL_GetJoystickButton(d->joy, c.index) ? 1.0f : 0.0f;
-        case WheelControl::Kind::Hat: return (SDL_GetJoystickHat(d->joy, c.index) & c.way) ? 1.0f : 0.0f;
+        case WheelControl::Kind::Button: return SDL_GetJoystickButton(d.joy, c.index) ? 1.0f : 0.0f;
+        case WheelControl::Kind::Hat: return (SDL_GetJoystickHat(d.joy, c.index) & c.way) ? 1.0f : 0.0f;
         case WheelControl::Kind::Axis: {
-            if (c.index >= int(d->axes.size())) return 0.0f;
+            if (c.index >= int(d.axes.size())) return 0.0f;
+            const Sint16 raw = SDL_GetJoystickAxis(d.joy, c.index);
+            if (c.half) return std::clamp((float(raw) * float(c.way) / 32767.0f - 0.04f) / 0.91f, 0.0f, 1.0f);
             // Set by hand: which end it rests at is known. Otherwise it shows.
             if (std::find(set_.begin(), set_.end(), c) != set_.end())
-                d->axes[std::size_t(c.index)].set_rest(c.way > 0 ? -1 : 1);
-            const bool reported = SDL_GetJoystickAxisInitialState(d->joy, c.index, nullptr);
-            return d->axes[std::size_t(c.index)].update(SDL_GetJoystickAxis(d->joy, c.index), reported);
+                d.axes[std::size_t(c.index)].set_rest(c.way > 0 ? -1 : 1);
+            const bool reported = SDL_GetJoystickAxisInitialState(d.joy, c.index, nullptr);
+            return d.axes[std::size_t(c.index)].update(raw, reported);
         }
         default: return 0.0f;
     }
@@ -333,17 +345,21 @@ float Wheel::gas() {
 }
 
 float Wheel::turn() {
+    float most = 0.0f;  // of two wheels of the same make, the one turned further
     for (const auto& c : controls(WheelBind::Steer))
-        if (WheelDevice* d = find(c); d && c.kind == WheelControl::Kind::Axis)
-            return std::clamp(float(SDL_GetJoystickAxis(d->joy, c.index)) / 32767.0f * float(c.way), -1.0f, 1.0f);
-    return 0.0f;
+        for (const auto& d : devices_)
+            if (is_on(c, d) && c.kind == WheelControl::Kind::Axis) {
+                const float t = std::clamp(float(SDL_GetJoystickAxis(d.joy, c.index)) / 32767.0f * float(c.way), -1.0f, 1.0f);
+                if (std::fabs(t) > std::fabs(most)) most = t;
+            }
+    return most;
 }
 
 bool Wheel::starts(const SDL_Event& e, WheelBind b) {
     bool now = false;
     for (const auto& c : controls(b)) {
-        const WheelDevice* d = find(c);
-        if (!d) continue;
+        const auto d = std::find_if(devices_.begin(), devices_.end(), [&](const WheelDevice& w) { return w.id == e.jdevice.which && is_on(c, w); });
+        if (d == devices_.end()) continue;
         if (c.kind == WheelControl::Kind::Button && e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN && e.jbutton.which == d->id &&
             e.jbutton.button == c.index)
             now = true;
@@ -418,6 +434,7 @@ std::vector<std::string> Wheel::report() {
 
 void Wheel::begin_capture(WheelBind b) {
     capturing_ = b;
+    start_turn_ = turn();
     starts_.clear();
     for (const auto& d : devices_) {
         Start s;
@@ -428,6 +445,12 @@ void Wheel::begin_capture(WheelBind b) {
         for (int n = 0; n < SDL_GetNumJoystickHats(d.joy); ++n) s.hats.push_back(SDL_GetJoystickHat(d.joy, n));
         starts_.push_back(std::move(s));
     }
+}
+
+bool Wheel::capture_passed() {
+    if (!capturing_ || *capturing_ == WheelBind::Steer || std::fabs(turn() - start_turn_) < 0.25f) return false;
+    capturing_.reset();
+    return true;
 }
 
 std::optional<WheelControl> Wheel::poll_capture() {
@@ -449,12 +472,14 @@ std::optional<WheelControl> Wheel::poll_capture() {
             const Sint16 v = SDL_GetJoystickAxis(d.joy, a);
             if (!s.axes[std::size_t(a)]) s.axes[std::size_t(a)] = v;  // its first word: where it rests
             const int by = int(v) - int(*s.axes[std::size_t(a)]);
+            // A pedal pressed from the middle of its axis: from there on is all it has.
+            const bool half = b != WheelBind::Steer && std::abs(int(*s.axes[std::size_t(a)])) < 6500;
             const bool skipped = std::any_of(skip.begin(), skip.end(), [&](const WheelControl& c) {
                 return c.kind == WheelControl::Kind::Axis && c.vendor == d.vendor && c.product == d.product && c.index == a;
             });
-            if (skipped || std::abs(by) < (b == WheelBind::Steer ? 5000 : 32000) || std::abs(by) <= moved) continue;
+            if (skipped || std::abs(by) < (b == WheelBind::Steer ? 5000 : half ? 26000 : 32000) || std::abs(by) <= moved) continue;
             moved = std::abs(by);
-            best = {d.vendor, d.product, WheelControl::Kind::Axis, a, by > 0 ? 1 : -1};
+            best = {d.vendor, d.product, WheelControl::Kind::Axis, a, by > 0 ? 1 : -1, half};
         }
         if (b == WheelBind::Steer) continue;  // a wheel is an axis
         for (int n = 0; n < int(s.buttons.size()); ++n) {
@@ -482,6 +507,13 @@ void Wheel::update(bool on) {
         for (int a = 0; a < int(d.axes.size()); ++a)
             d.axes[std::size_t(a)].update(SDL_GetJoystickAxis(d.joy, a), SDL_GetJoystickAxisInitialState(d.joy, a, nullptr));
     if (on == active_) {
+        const Uint64 now = SDL_GetTicks();
+        if (spring_ >= 0 && spring_level_ < 1.0f && now - spring_step_ms_ >= 50) {
+            spring_level_ = std::min(1.0f, spring_level_ + float(now - spring_step_ms_) / 1000.0f);
+            spring_step_ms_ = now;
+            const SDL_HapticEffect e = wheel_spring(force_, lock_, spring_level_);
+            SDL_UpdateHapticEffect(haptic_, spring_, &e);
+        }
         // Windows lets an effect run for 71 minutes at the most: start it over well before.
         if (spring_ >= 0 && SDL_GetTicks() - spring_ms_ > 600'000) {
             SDL_RunHapticEffect(haptic_, spring_, 1);
@@ -508,7 +540,9 @@ void Wheel::open_forces() {
         haptic_of_ = d.id;
         // A wheel that turns the truck by how far it spins has no middle to come back to.
         if (!free_spin_ && (SDL_GetHapticFeatures(haptic_) & SDL_HAPTIC_SPRING)) {
-            const SDL_HapticEffect e = wheel_spring(force_, lock_);
+            spring_level_ = 0;
+            spring_step_ms_ = SDL_GetTicks();
+            const SDL_HapticEffect e = wheel_spring(force_, lock_, spring_level_);
             spring_ = SDL_CreateHapticEffect(haptic_, &e);
             if (spring_ < 0 || !SDL_RunHapticEffect(haptic_, spring_, 1)) SDL_Log("No centring on %s: %s", d.name.c_str(), SDL_GetError());
             spring_ms_ = SDL_GetTicks();

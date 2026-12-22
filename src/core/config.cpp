@@ -6,6 +6,8 @@
 #include <map>
 #include <sstream>
 
+#include "core/paths.h"
+
 namespace offroad {
 
 const char* scale_mode_name(ScaleMode m) {
@@ -230,10 +232,8 @@ bool load_settings(const std::filesystem::path& file, Settings* s) {
 }
 
 bool save_settings(const std::filesystem::path& file, const Settings& s) {
-    const auto tmp = std::filesystem::path(file).concat(".tmp");
+    std::ostringstream f;
     {
-        std::ofstream f(tmp, std::ios::trunc);
-        if (!f) return false;
         f.imbue(std::locale::classic());
         // Every setting, with what it takes. The game rewrites this file when a setting
         // changes in its menus, so comments of your own are not kept.
@@ -343,11 +343,8 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
           << "play.ghost = " << (s.trial_ghost ? 1 : 0) << "\n"
           << "# Open the pause menu when the window loses focus (1 or 0).\n"
           << "play.pause_unfocused = " << (s.pause_unfocused ? 1 : 0) << "\n";
-        if (!f) return false;
     }
-    std::error_code ec;
-    std::filesystem::rename(tmp, file, ec);
-    return !ec;
+    return write_whole(file, f.str());
 }
 
 } // namespace offroad

@@ -76,19 +76,13 @@ PartList read_parts(const fs::path& pack) {
 }
 
 bool write_parts(const fs::path& pack, const PartList& list) {
-    const fs::path file = pack / "parts.txt", fresh = pack / "parts.new";
-    {
-        std::ofstream out(fresh, std::ios::trunc);
-        for (const auto& [name, p] : list) {
-            out << name << ' ' << p.sha256 << ' ' << p.size;
-            for (const auto& f : p.folders) out << ' ' << f;
-            out << '\n';
-        }
-        if (!out.flush()) return false;
+    std::string out;
+    for (const auto& [name, p] : list) {
+        out += name + ' ' + p.sha256 + ' ' + std::to_string(p.size);
+        for (const auto& f : p.folders) out += ' ' + f;
+        out += '\n';
     }
-    std::error_code ec;
-    fs::rename(fresh, file, ec);
-    return !ec;
+    return write_whole(pack / "parts.txt", out);
 }
 
 std::string sha256_of(const fs::path& file, const std::atomic<bool>& stop) {
@@ -136,14 +130,14 @@ bool unpack(const fs::path& zip_path, const fs::path& to) {
 std::vector<std::string> folders_in(const fs::path& dir) {
     std::vector<std::string> out;
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator(dir, ec)) {
+    for (const auto& e : dir_entries(dir)) {
         const std::string name = path_to_utf8(e.path().filename());
         if (name != "scenes") {
             if (e.is_directory(ec)) out.push_back(name);
             continue;
         }
         std::error_code in;
-        for (const auto& s : fs::directory_iterator(e.path(), in))
+        for (const auto& s : dir_entries(e.path()))
             if (s.is_directory(in)) out.push_back("scenes/" + path_to_utf8(s.path().filename()));
     }
     std::sort(out.begin(), out.end());
@@ -282,7 +276,7 @@ void HdArtInstaller::run() {
         largest = std::max(largest, p.size);
     }
     // What an older set left half-done is of no use to this one.
-    for (const auto& e : fs::directory_iterator(work_dir(data_dir_), ec)) {
+    for (const auto& e : dir_entries(work_dir(data_dir_))) {
         const std::string name = path_to_utf8(e.path().stem());
         if (std::none_of(todo.begin(), todo.end(), [&](const HdArtPart& p) { return work_name(p) == name; })) {
             std::error_code gone;

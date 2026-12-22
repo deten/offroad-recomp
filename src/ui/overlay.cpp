@@ -126,16 +126,28 @@ void Overlay::controller_test(const std::vector<PadInfo>& pads, SteerMode mode, 
     auto line = [&](const std::string& s, SDL_Color c = {255, 255, 255, 255}) { text(x, y, s, c); y += lh; };
 
     line("CONTROLLER TEST", {255, 220, 90, 255});
-    line(fmt("Steering mode: %s   (F4 / R1 to change)    Start / F3 to close", steer_mode_name(mode)));
+    line(fmt("Steering mode: %s   (F4 or the right shoulder changes it)    Start, F3 or the right face button closes", steer_mode_name(mode)));
     y += lh * 0.5f;
-    if (pads.empty() && wheels.empty()) line("No controllers detected.", {255, 140, 140, 255});
+    if (std::none_of(pads.begin(), pads.end(), [](const PadInfo& p) { return p.pad != nullptr; }) && wheels.empty()) line("No controllers detected.", {255, 140, 140, 255});
 
     for (size_t i = 0; i < pads.size(); ++i) {
         const auto& p = pads[i];
-        line(fmt("%s %s  [%s]", i < 3 ? fmt("P%zu", i + 1).c_str() : "--", p.name.c_str(), p.type.c_str()),
+        if (!p.pad) continue;
+        line(fmt("%s %s  [%s]", i < 4 ? fmt("P%zu", i + 1).c_str() : "--", p.name.c_str(), p.type.c_str()),
              {120, 220, 255, 255});
         if (p.via_steam_input)
             line("   via Steam Input: gyro/trackpads are handled by Steam, not visible here", {255, 200, 120, 255});
+        // What is pressed, by SDL's names, then how far the sticks and triggers are.
+        std::string down;
+        for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
+            if (SDL_GetGamepadButton(p.pad, SDL_GamepadButton(b))) {
+                const char* n = SDL_GetGamepadStringForButton(SDL_GamepadButton(b));
+                down += std::string(down.empty() ? "" : "  ") + (n ? n : "?");
+            }
+        auto axis = [&](SDL_GamepadAxis a) { return int(SDL_GetGamepadAxis(p.pad, a)) * 100 / 32767; };
+        line("   pressed  " + (down.empty() ? std::string("-") : down));
+        line(fmt("   left stick %+4d %+4d   right stick %+4d %+4d   triggers %3d %3d", axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY),
+                 axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY), axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
         line(fmt("   gyro %-3s accel %-3s touchpads %d", p.has_gyro ? "yes" : "no", p.has_accel ? "yes" : "no", p.touchpads));
         if (p.has_gyro) line(fmt("   gyro  pitch %+6.2f  yaw %+6.2f  roll %+6.2f rad/s", p.gyro[0], p.gyro[1], p.gyro[2]));
         if (p.has_accel) line(fmt("   accel x %+6.2f  y %+6.2f  z %+6.2f m/s2", p.accel[0], p.accel[1], p.accel[2]));
@@ -233,7 +245,8 @@ float Overlay::hint_bar(const std::string& hints, float alpha, bool top) {
 }
 
 void Overlay::toast(const std::string& msg, double since) {
-    constexpr double kShow = 2.0, kFade = 0.5;
+    constexpr double kFade = 0.5;
+    const double kShow = std::clamp(0.8 + double(cells(msg)) / 16.0, 2.0, 7.0);  // time to read it
     if (msg.empty() || since > kShow + kFade) return;
     const double a = since < kShow ? 1.0 : 1.0 - (since - kShow) / kFade;
     int ow = 0, oh = 0;
@@ -277,8 +290,21 @@ std::vector<std::string> wrap(const std::string& s, std::size_t cols) {
 }
 } // namespace
 
-Overlay::~Overlay() {
+Overlay::~Overlay() { forget_textures(); }
+
+void Overlay::forget_textures() {
     for (auto& [k, t] : glyph_cache_) SDL_DestroyTexture(t);
+    glyph_cache_.clear();
+}
+
+Overlay::BoardSize Overlay::board_size() const {
+    BoardSize b;
+    b.size = ui_scale_ <= 1.0f ? std::max(0.8f, 0.2f + 0.8f * ui_scale_) : std::min(1.3f, 1.0f + (ui_scale_ - 1.0f) * 0.4f);
+    if (b.size > 1.0f) {
+        b.split = 700 + (b.size - 1.0f) * 500;
+        b.tv = (1226 - (b.split + 16)) / 510;
+    }
+    return b;
 }
 
 void Overlay::begin_canvas() {
@@ -415,10 +441,11 @@ SDL_FRect Overlay::board_back(int look) {
     quad({{l, 360}, {r, 360}, {r, b}, {l, b}}, mid, low);
     // The TV: a dark bezel with a hard shadow, the picture inside it.
     const float d = cv_.dy;
-    box(724, 54 + d, 510, 390, kBlack);
-    box(716, 46 + d, 510, 390, {34, 34, 40, 255});
-    box(728, 58 + d, 486, 366, kBlack);
-    return area(728, 58 + d, 486, 366);
+    const float k = board_size().tv, w = 510 * k, h = 390 * k, x = 1226 - w, rim = 12 * k;
+    box(x + 8, 54 + d, w, h, kBlack);
+    box(x, 46 + d, w, h, {34, 34, 40, 255});
+    box(x + rim, 46 + rim + d, w - rim * 2, h - rim * 2, kBlack);
+    return area(x + rim, 46 + rim + d, w - rim * 2, h - rim * 2);
 }
 
 // The kerb: red and white stripes across the window, with a line of words on it.
@@ -564,31 +591,42 @@ std::vector<EditorHit> Overlay::editor(const EditorView& v) {
     button(EditorHit::Drive, "TEST DRIVE", kX, y + 84, 288, 44, v.ready, v.ready);
 
     if (v.key >= 0) {  // the keyboard, over the lower half of the picture
-        constexpr float kKey = 54, kPitch = 60, kLeft = 186;
-        const auto& keys = pad_keys();
-        const float top = 268 + ex, wide = kPitch * 10 - (kPitch - kKey);
-        box(kLeft - 14, top - 8, wide + 34, 322, kKerb);
-        box(kLeft - 20, top - 14, wide + 40, 322, {10, 13, 38, 245});
-        big(kLeft, top + 6, 12, upper_text(v.typing_what), kDim, 0, true);
-        const std::string count = std::to_string(v.typing.size()) + "/" + std::to_string(v.typing_most);
-        big(kLeft + wide - float(count.size()) * 12, top + 6, 12, count, kDim, 0, true);
-        const std::string words = v.typing + ((SDL_GetTicks() / 400) % 2 == 0 ? "_" : " ");
-        big(kLeft + (wide - float(words.size()) * 20) / 2, top + 2, 20, words, kGold, 0, true);
-        for (std::size_t i = 0; i < keys.size(); ++i) {
-            const PadKey& q = keys[i];
-            const float x = kLeft + q.x * kPitch, ky = top + 36 + float(q.row) * 52, w = q.w * kPitch - (kPitch - kKey), h = 46;
-            const bool on = int(i) == v.key || over(x, ky, w, h);
-            if (on) box(x + 3, ky + 3, w, h, kKerb);
-            box(x, ky, w, h, on ? kGold : q.kind == PadKey::Letter ? SDL_Color{44, 53, 119, 255} : SDL_Color{70, 79, 150, 255});
-            const float th = q.kind == PadKey::Letter ? 20.0f : 14.0f;
-            big(x + (w - float(q.text.size()) * th) / 2, ky + (h - th) / 2, th, q.text, on ? kBlack : kText, 0, true);
-            hit(EditorHit::Key, int(i), x, ky, w, h);
-        }
+        const auto areas = keyboard(pad_keys(), v.key, v.typing, v.typing_what, std::to_string(v.typing.size()) + "/" + std::to_string(v.typing_most), v.pointer);
+        for (std::size_t i = 0; i < areas.size(); ++i) hits.push_back({EditorHit::Key, int(i), areas[i]});
     }
 
     kerb(ex, v.line, v.line_bad ? SDL_Color{255, 150, 140, 255} : kGold);
     legend_strip(ex, v.legend, v.corner);
     return hits;
+}
+
+std::vector<SDL_FRect> Overlay::keyboard(const std::vector<PadKey>& keys, int key, const std::string& typing, const std::string& what,
+                                         const std::string& count, SDL_FPoint pointer) {
+    begin_canvas();
+    constexpr float kKey = 54, kPitch = 60, kLeft = 186;
+    const SDL_FPoint mouse{(pointer.x - cv_.x) / cv_.s, (pointer.y - cv_.y) / cv_.s};
+    const float top = 268 + cv_.ex, wide = kPitch * 10 - (kPitch - kKey);
+    box(kLeft - 14, top - 8, wide + 34, 322, kKerb);
+    box(kLeft - 20, top - 14, wide + 40, 322, {10, 13, 38, 245});
+    big(kLeft, top + 6, 12, upper_text(what), kDim, 0, true);
+    big(kLeft + wide - float(count.size()) * 12, top + 6, 12, count, kDim, 0, true);
+    const std::string words = typing + ((SDL_GetTicks() / 400) % 2 == 0 ? "_" : " ");
+    // Long ones smaller, between what they are and the count.
+    const float side = 12 * float(std::max(what.size(), count.size())) + 14;
+    const float wh = std::clamp((wide - side * 2) / float(words.size()), 6.0f, 20.0f);
+    big(kLeft + (wide - float(words.size()) * wh) / 2, top + 12 - wh / 2, wh, words, kGold, 0, true);
+    std::vector<SDL_FRect> areas;
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        const PadKey& q = keys[i];
+        const float x = kLeft + q.x * kPitch, ky = top + 36 + float(q.row) * 52, w = q.w * kPitch - (kPitch - kKey), h = 46;
+        const bool on = int(i) == key || (mouse.x >= x && mouse.y >= ky && mouse.x < x + w && mouse.y < ky + h);
+        if (on) box(x + 3, ky + 3, w, h, kKerb);
+        box(x, ky, w, h, on ? kGold : q.kind == PadKey::Letter ? SDL_Color{44, 53, 119, 255} : SDL_Color{70, 79, 150, 255});
+        const float th = q.kind == PadKey::Letter ? 20.0f : 14.0f;
+        big(x + (w - float(q.text.size()) * th) / 2, ky + (h - th) / 2, th, q.text, on ? kBlack : kText, 0, true);
+        areas.push_back(area(x, ky, w, h));
+    }
+    return areas;
 }
 
 void Overlay::tag(float x, float y, const std::string& s, SDL_Color c, const SDL_FRect& in) {
@@ -605,6 +643,8 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
     begin_canvas();
     const float l = -cv_.x / cv_.s;
     const float d = cv_.dy, ex = cv_.ex;
+    const BoardSize bs = board_size();
+    const float u = bs.size;
     sticker(1104, 34 + d, "NOW SHOWING", kGold, kBlack);
 
     // The name, with the site's hard red and black shadows.
@@ -640,10 +680,11 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
             lw = std::max(lw, cells(m->label));
             vw = std::max(vw, cells(m->value));
         }
-        const float th = std::clamp(600.0f / float(lw + vw + 2), 9.0f, 14.0f), pitch = th * 2;
+        const float card = bs.split - 60;
+        const float th = std::clamp((card - 40) / float(lw + vw + 2), 9.0f, 14.0f * u), pitch = th * 2;
         const float ch = 22 + pitch * float(table.size());
-        box(52, y0 + 6, 640, ch, kKerb);
-        box(46, y0, 640, ch, kChalk);
+        box(52, y0 + 6, card, ch, kKerb);
+        box(46, y0, card, ch, kChalk);
         float ty = y0 + 14;
         const float vx = 62 + float(lw + 2) * th;
         for (const MenuLine* m : table) {
@@ -659,9 +700,12 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
         board_crumb_ = v.crumb;
         board_scroll_ = 0;
     }
-    constexpr float kRow = 50, kPitch = 59;
-    const float kBottom = 604 + ex;
-    const int fit = std::max(1, int((kBottom - y0 + (kPitch - kRow)) / kPitch));
+    const float kBottom = 604 + ex, room_y = kBottom - y0;
+    // A list only a little too long is drawn closer together, so that its last line shows too.
+    float kPitch = 59 * u;
+    if (const float all = room_y / float(std::max<std::size_t>(1, rows.size())); all < kPitch && all >= 43) kPitch = all;
+    const float kRow = kPitch * 0.85f, tk = kRow / 50;  // tk: times the letters
+    const int fit = std::max(1, int((room_y + (kPitch - kRow)) / kPitch + 0.01f));
     int sel_row = 0;
     for (std::size_t k = 0; k < rows.size(); ++k)
         if (rows[k] == v.selected) sel_row = int(k);
@@ -670,7 +714,7 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
     board_scroll_ = std::clamp(board_scroll_, 0, std::max(0, int(rows.size()) - fit));
 
     std::vector<SDL_FRect> rects(v.lines.size(), SDL_FRect{0, 0, 0, 0});
-    const float base_w = wide ? 560.0f : 450.0f;
+    const float base_w = (wide ? 560.0f : 450.0f) * bs.split / 700;
     for (int k = board_scroll_; k < int(rows.size()) && k < board_scroll_ + fit; ++k) {
         const MenuLine& m = v.lines[std::size_t(rows[std::size_t(k)])];
         const bool on = rows[std::size_t(k)] == v.selected;
@@ -680,30 +724,34 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
         slant(l, y, w - l, kRow, 26, bar);
         rects[std::size_t(rows[std::size_t(k)])] = area(0, y, w, kRow);
         const std::string icon = !m.icon.empty() ? m.icon : m.label == "Back" ? "<" : m.adjustable ? "+" : ">";
-        big(56, y + 14, 22, icon, kKerb, 0.15f);
+        big(56, y + (kRow - 22 * tk) / 2, 22 * tk, icon, kKerb, 0.15f);
         std::string value = m.value;
         if (on && m.adjustable && !value.empty()) value = "< " + value + " >";
-        const float vh = 16, vw = text_cells(value) * vh, right = w - 44;
-        big(right - vw, y + 17, vh, value, kBlack, 0.1f, false);
-        // The label as large as fits beside its value.
+        // The label as large as fits beside its value; when both are long, both get smaller.
         const std::string label = upper_text(m.label);
-        const float room = right - (value.empty() ? 0 : vw + 18) - 96;
-        const float lh = std::clamp(room / std::max(1.0f, text_cells(label)), 11.0f, wide ? 20.0f : 23.0f);
-        big(96, y + (kRow - lh) / 2, lh, label, m.enabled ? kBlack : SDL_Color{60, 60, 70, 255});
+        const float left = 60 + 36 * tk, right = w - 44, room = right - left - (value.empty() ? 0.0f : 18.0f);
+        const float lc = std::max(1.0f, text_cells(label)), vc = text_cells(value);
+        const float squeeze = std::min(1.0f, room / (lc * 13 * tk + vc * 16 * tk));
+        const float vh = 16 * tk * squeeze, vw = vc * vh;
+        big(right - vw, y + (kRow - vh) / 2, vh, value, kBlack, 0.1f, false);
+        const float lh = std::min((room - vw) / lc, (wide ? 20.0f : 23.0f) * tk);
+        big(left, y + (kRow - lh) / 2, lh, label, m.enabled ? kBlack : SDL_Color{60, 60, 70, 255});
     }
     if (board_scroll_ > 0) big(base_w - 90, y0 - 15, 11, "^ MORE", kDim, 0, false);
     if (board_scroll_ + fit < int(rows.size())) big(base_w - 90, y0 + kPitch * float(fit) - 7, 11, "v MORE", kDim, 0, false);
 
     // Under the TV: the selected setting's meter, the page's notes, or the main menu's meters.
     const MenuLine* sel = v.selected >= 0 && v.selected < int(v.lines.size()) ? &v.lines[std::size_t(v.selected)] : nullptr;
-    float sy = 466 + d;
+    const float x0 = 1226 - 510 * bs.tv + 6, nk = std::min(u, 1.15f);
+    float sy = 76 + 390 * bs.tv + d;
     auto heading = [&](const std::string& s) {
-        big(722, sy, 12, upper_text(s), kDim, 0, true);
-        sy += 26;
+        big(x0, sy, 12 * nk, upper_text(s), kDim, 0, true);
+        sy += 26 * nk;
     };
     auto meter_row = [&](const std::string& n, float level, const std::string& val) {
-        big(722, sy, 14, n, kText, 0, true);
-        meter(872, sy - 1, 262, level);
+        big(x0, sy, 14, n, kText, 0, true);
+        const float mx = x0 + 150;
+        meter(mx, sy - 1, std::max(40.0f, 1134 - mx), level);
         big(1222 - text_cells(val) * 14, sy, 14, val, kGold, 0, true);
         sy += 30;
     };
@@ -714,10 +762,10 @@ std::vector<SDL_FRect> Overlay::board(const BoardView& v) {
     if (!notes.empty()) {
         if (!(sel && sel->level >= 0)) heading(v.crumb);
         for (const MenuLine* n : notes)
-            for (const std::string& line : wrap(n->label, 38)) {
+            for (const std::string& line : wrap(n->label, std::size_t((1222 - x0) / (13 * nk)))) {
                 if (sy > 590 + ex) break;
-                big(722, sy, 13, line, kText, 0, false);
-                sy += 19;
+                big(x0, sy, 13 * nk, line, kText, 0, false);
+                sy += 19 * nk;
             }
     } else if (!(sel && sel->level >= 0) && !v.glance.empty()) {
         heading("At a glance");

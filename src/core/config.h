@@ -101,7 +101,7 @@ struct Settings {
     std::array<std::string, kWheelBindCount> wheel = default_wheel();
     int wheel_lock = 20;                // percent of the wheel's travel, each way, that is full steering
     bool wheel_free_spin = false;       // steer by how far it spins, as the cabinet's wheel, not by where it is
-    int wheel_force = 30;               // force feedback, percent; 0 leaves the wheel to itself
+    int wheel_force = 50;               // force feedback, percent; 0 leaves the wheel to itself
     int wheel_player = 0;               // whose truck it drives, from 0
 
     int volume = 80;                    // 0..100; 0 = muted

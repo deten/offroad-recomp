@@ -32,8 +32,11 @@ enum class Action {
     Up, Down, Left, Right,  // arrow keys / D-pad (menus only; the game reads its own controls)
 };
 
+// A seat whose controller was unplugged, or that never had one, has no `pad`.
 struct PadInfo {
     SDL_Gamepad* pad = nullptr;
+    SDL_GUID guid{};
+    bool left = false;  // it was unplugged: the seat is kept for it
     SDL_JoystickID id = 0;
     int axes_logged = 0;  // which stick and trigger directions have been logged
     std::string name;
@@ -69,6 +72,8 @@ public:
     // Spread motion collected since the last display frame across the `n`
     // emulated frames about to run, then call sample_frame() n times.
     void begin_frames(int n);
+    // Forgets that motion: what the player did while the game stood still doesn't steer it.
+    void drop_motion();
     MachineInputs sample_frame();
     // Scripted checks hold keys as a player would; they count as held with the real ones.
     void script_key(SDL_Scancode sc, bool held) { if (sc > 0 && sc < SDL_SCANCODE_COUNT) script_keys_[sc] = held; }
@@ -80,7 +85,16 @@ public:
     // rumble setting.
     void rumble(int player, float low, float high, int ms);
 
+    // By seat: pads()[n] plays player n+1. A seat may be empty (no `pad`).
     const std::vector<PadInfo>& pads() const { return pads_; }
+    bool any_pad() const;
+    // A player's controller, or the wheel, has just been unplugged: whose. Then empty.
+    struct Lost { int player = 0; std::string name; };
+    std::optional<Lost> take_lost() { auto l = lost_; lost_.reset(); return l; }
+    // No game is on: the players behind an unplugged controller move up.
+    void close_seats();
+    // One player on this computer (online play, Time Trial): every device is theirs.
+    void set_solo(bool on) { solo_ = on; wheel_.set_solo(on); }
     Wheel& wheel() { return wheel_; }
     const Wheel& wheel() const { return wheel_; }
 
@@ -117,6 +131,10 @@ public:
     // What player 1's controller is, for its symbols: by the layout printed on its buttons.
     SDL_GamepadType first_pad_type() const;
 
+    // In the menus: a stick pushed is a press of its direction, and a direction held goes on by
+    // itself, up and down always, `sides` for left and right too. `keyboard`: its arrows as well.
+    void menu_directions(bool on, bool keyboard, bool sides, std::vector<Action>& actions);
+
     // Rebinding: the next key (or controller button or trigger) pressed is taken for a
     // binding and does nothing else. Esc or Start cancels.
     // For a wheel, the next of its controls moved; Backspace passes over it.
@@ -136,8 +154,13 @@ private:
     void remove_pad(SDL_JoystickID id);
 
     std::vector<PadInfo> pads_;  // index = player (the first kMaxPlayers pads play)
+    std::optional<Lost> lost_;
+    bool solo_ = false;
     int claiming_ = -1;
     bool menu_steering_ = false;
+    int menu_held_ = 0;            // the direction held (1 up, 2 down, 3 left, 4 right)
+    bool menu_let_go_ = false;     // it was let go since the menu opened: one held from a race isn't meant for it
+    Uint64 menu_next_ns_ = 0;
     bool dpad_ = false;
     bool console_race_ = false;
     StepRepeat menu_step_[kMaxPlayers];
@@ -159,6 +182,7 @@ private:
     Uint64 wheel_last_ns_ = 0;
 
     bool key_held(const bool* k, Bind b) const;
+    bool shoulder_bound() const;  // the right shoulder has a job in the game: it changes no setting
     static bool pad_held(SDL_Gamepad* g, const PadBinding& p);
     std::vector<SDL_Scancode> keys_[kBindCount];
     PadBinding pad_[kBindCount];

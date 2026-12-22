@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -159,6 +160,12 @@ std::vector<std::filesystem::path> console_dumps_in(const std::filesystem::path&
     return out;
 }
 
+// A file from an earlier run that is still there.
+bool remembered(const std::string& file) {
+    std::error_code ec;
+    return !file.empty() && std::filesystem::exists(path_from_utf8(file), ec);
+}
+
 std::string cartridge_report(const std::filesystem::path& p) {
     snes::Cartridge s;
     nes::Cartridge n;
@@ -246,8 +253,9 @@ int App::run(int argc, char** argv) {
     if (args_.romset) picked = console_dumps_in(path_from_utf8(*args_.romset), &rom_path, {settings_.snes_file, settings_.nes_file});
     if (args_.arcade && !args_.arcade->empty()) rom_path = path_from_utf8(*args_.arcade);
     if (rom_path || (args_.verify_only && !picked.empty())) {}  // only what was named is checked
-    else if (!settings_.romset.empty()) rom_path = path_from_utf8(settings_.romset);
+    else if (remembered(settings_.romset)) rom_path = path_from_utf8(settings_.romset);
     else rom_path = find_romset_nearby();
+    const bool arcade_moved = !rom_path && !settings_.romset.empty();
 
     if (args_.verify_only) {
         RomsetReport rep = rom_path ? load_romset(*rom_path, nullptr) : RomsetReport{};
@@ -287,15 +295,25 @@ int App::run(int argc, char** argv) {
     for (const auto& p : picked) (is_snes_dump(p) ? snes_path : nes_path) = p;
     if (args_.snes && !args_.snes->empty()) snes_path = path_from_utf8(*args_.snes);
     else if (snes_path) {}
-    else if (!settings_.snes_file.empty()) snes_path = path_from_utf8(settings_.snes_file);
+    else if (remembered(settings_.snes_file)) snes_path = path_from_utf8(settings_.snes_file);
     else snes_path = find_dump_nearby({".sfc", ".smc"}, snes_dump_rank);
     if (snes_path) load_snes_from(*snes_path);
     // The NES version: the same, with --nes.
     if (args_.nes && !args_.nes->empty()) nes_path = path_from_utf8(*args_.nes);
     else if (nes_path) {}
-    else if (!settings_.nes_file.empty()) nes_path = path_from_utf8(settings_.nes_file);
+    else if (remembered(settings_.nes_file)) nes_path = path_from_utf8(settings_.nes_file);
     else nes_path = find_dump_nearby({".nes"}, nes_dump_rank);
     if (nes_path) load_nes_from(*nes_path);
+    {
+        std::string moved;
+        for (const auto& [gone, name] : {std::pair{arcade_moved, "arcade"}, std::pair{!snes_path && !settings_.snes_file.empty(), "SNES"},
+                                         std::pair{!nes_path && !settings_.nes_file.empty(), "NES"}})
+            if (gone) moved += (moved.empty() ? "" : " and ") + std::string(name);
+        if (!moved.empty()) {
+            SDL_Log("The %s file is no longer where it was", moved.c_str());
+            show_toast("Your " + moved + " file isn't where it was: drop it onto this window to add it again");
+        }
+    }
     // The arcade version starts unless --edition asks for another, --game named a cartridge,
     // or it isn't there.
     Edition first = Edition::Arcade;
@@ -365,6 +383,7 @@ void App::open_audio_output() {
     if (!audio_ok_) return;
     if (audio_) SDL_DestroyAudioStream(audio_);
     audio_ = nullptr;
+    audio_chosen_ = 0;
     SDL_AudioDeviceID dev = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
     if (!settings_.audio_device.empty()) {
         int n = 0;
@@ -382,6 +401,8 @@ void App::open_audio_output() {
     audio_ = SDL_OpenAudioDeviceStream(dev, &spec, nullptr, nullptr);
     if (!audio_ && dev != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
         audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    else if (audio_ && dev != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
+        audio_chosen_ = dev;
     if (!audio_) {
         SDL_Log("Audio unavailable: %s", SDL_GetError());
         return;
@@ -389,6 +410,20 @@ void App::open_audio_output() {
     SDL_ResumeAudioStreamDevice(audio_);
     SDL_Log("Audio: %d Hz, %s", Machine::kAudioRate,
             settings_.audio_device.empty() ? "system default output" : settings_.audio_device.c_str());
+}
+
+// The system default moves to another output by itself; one the player chose doesn't. Unplugged,
+// the default takes over, and back in, it is used again.
+void App::audio_devices_changed(const SDL_Event& e) {
+    if (!audio_ok_ || e.adevice.recording) return;
+    if (e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) {
+        if (audio_ && (!audio_chosen_ || e.adevice.which != audio_chosen_)) return;
+        open_audio_output();
+        if (audio_) show_toast(settings_.audio_device + " was unplugged: the sound is on the system's output");
+    } else if (!audio_ || (!settings_.audio_device.empty() && !audio_chosen_)) {
+        const char* name = SDL_GetAudioDeviceName(e.adevice.which);
+        if (!audio_ || (name && settings_.audio_device == name)) open_audio_output();
+    }
 }
 
 // Game audio is produced in emulated time. Keep the latency setting's worth queued
@@ -428,6 +463,11 @@ void App::pump_audio() {
     if (queued > kTooMuch) {
         SDL_ClearAudioStream(audio_);  // fell far behind (window drag, breakpoint): resync
         queued = 0;
+    }
+    if (queued == 0) {  // starting, or run dry: the latency's worth of quiet first, or it would crackle until it had caught up
+        const std::vector<float> quiet(std::size_t(kTarget) * 2, 0.0f);
+        SDL_PutAudioStreamData(audio_, quiet.data(), int(quiet.size() * sizeof(float)));
+        queued = kTarget;
     }
     SDL_PutAudioStreamData(audio_, stereo_buf_.data(), int(stereo_buf_.size() * sizeof(float)));
     double trim = 1.0 + 0.005 * double(queued - kTarget) / double(kTarget);
@@ -586,7 +626,15 @@ void App::drop_nes_runtime() {
     nes_recomp_status_ = "interpreter";
 }
 
+bool App::game_is_held() {
+    if (online()) show_toast("Leave online play first");
+    else if (builder_) show_toast("Leave the track builder first");
+    else return false;
+    return true;
+}
+
 void App::open_file(const std::filesystem::path& p) {
+    if (game_is_held()) return;
     std::error_code ec;
     if (std::filesystem::is_directory(p, ec)) {  // a folder of the player's games: every version in it
         std::optional<std::filesystem::path> arcade;
@@ -658,7 +706,7 @@ bool App::attract_mode() const {
 }
 
 double App::effective_speed() const {
-    if (trial_ != TrialStage::Off) return 100.0;  // times are only fair at the game's own speed
+    if (trial_ != TrialStage::Off || net_) return 100.0;  // times are only fair at the game's own speed
     const double s = settings_.speed_percent;
     // 60 Hz Lock runs the playing machine at 60 frames a second, whatever its own rate.
     if (s > 60.0 && s < 100.0 && machine_) return 60.0 / machine_->frame_rate_hz() * 100.0;
@@ -697,7 +745,7 @@ void App::set_edition(Edition e) {
 }
 
 void App::switch_edition(Edition e) {
-    if (online()) { show_toast("Leave online play to switch versions"); return; }
+    if (game_is_held()) return;
     if (e == edition_ || !edition_machine(e)) return;
     set_edition(e);
     show_toast(std::string(edition_name(e)) + " version");
@@ -713,7 +761,7 @@ void App::next_edition(int dir) {
 }
 
 void App::add_edition() {
-    if (online()) { show_toast("Leave online play to add a version"); return; }
+    if (game_is_held()) return;
     show_toast("Choose the " + missing_editions() + " version's file: " +
                (arcade_ ? "a Super Off Road cartridge dump" : "offroad.zip, or a cartridge dump"));
     open_romset_dialog();
@@ -794,16 +842,6 @@ std::string read_text(const std::filesystem::path& file) {
     return std::string(std::istreambuf_iterator<char>(f), {});
 }
 
-void write_text(const std::filesystem::path& file, const std::string& text) {
-    const auto tmp = std::filesystem::path(file).concat(".tmp");
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << text;
-        if (!f) return;
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, file, ec);
-}
 } // namespace
 
 void App::start_recompile() {
@@ -941,17 +979,13 @@ void App::save_codemap() {
                 pos = end + 1;
             }
         }
-        write_text(arcade_dir_ / "codemap.txt", out);
+        write_whole(arcade_dir_ / "codemap.txt", out);
     }
     if (snes_runtime_ && snes_runtime_->has_new_entries()) {
-        std::error_code ec;
-        std::filesystem::create_directories(snes_dir(), ec);
-        write_text(snes_dir() / "codemap.txt", snes_runtime_->entries_text());
+        write_whole(snes_dir() / "codemap.txt", snes_runtime_->entries_text());
     }
     if (nes_runtime_ && nes_runtime_->has_new_entries()) {
-        std::error_code ec;
-        std::filesystem::create_directories(nes_dir(), ec);
-        write_text(nes_dir() / "codemap.txt", nes_runtime_->entries_text());
+        write_whole(nes_dir() / "codemap.txt", nes_runtime_->entries_text());
     }
 }
 
@@ -960,6 +994,10 @@ void SDLCALL App::on_dialog(void* self, const char* const* files, int) {
     std::lock_guard<std::mutex> lock(app->dialog_mutex_);
     app->dialog_open_ = false;
     if (files && files[0]) app->dialog_result_ = std::string(files[0]);
+    if (!files) {
+        SDL_Log("The file window didn't open: %s", SDL_GetError());
+        app->dialog_failed_ = true;
+    }
 }
 
 void App::open_romset_dialog() {
@@ -977,11 +1015,21 @@ void App::open_romset_dialog() {
 }
 
 void App::save() {
-    if (!config_file_.empty()) save_settings(config_file_, settings_);
+    if (config_file_.empty()) return;
+    const bool ok = save_settings(config_file_, settings_);
+    if (!ok && !save_failed_) {
+        SDL_Log("Settings can't be saved to %s", path_to_utf8(config_file_).c_str());
+        show_toast("Your settings can't be saved: is the disk full?");
+    }
+    save_failed_ = !ok;
 }
 
 void App::handle(Action a) {
     launch_input_ns_ = SDL_GetTicksNS();
+    if (editing_address_ && typing_action(a)) return;
+    if (show_pads_ && a != Action::Menu && a != Action::Back && a != Action::ToggleControllerTest && a != Action::CycleSteerMode &&
+        a != Action::ToggleFullscreen)
+        return;  // being tried out, not used
     // Resting on the launch screen: the first press only brings the menu back.
     if (launch_resting_ && launch_screen() &&
         (a == Action::Confirm || a == Action::Back || a == Action::Up || a == Action::Down ||
@@ -1042,20 +1090,23 @@ void App::handle(Action a) {
             break;
         case Action::Menu:
             if (trial_ == TrialStage::Loading) break;
-            if (page_ == Page::TrialDone) menu_back();  // the finished race doesn't go on
+            if (show_pads_) show_pads_ = false;  // back to the page it was opened from
+            else if (page_ == Page::TrialDone) menu_back();  // the finished race doesn't go on
             else if (page_ != Page::Closed) close_menu();
-            else if (show_pads_) show_pads_ = false;
             else if (launch_visible()) title_hover_ = int(launch_ids().size()) - 1;  // the main menu has no pause: on to Exit
             else if (building()) {  // closed and opened again within a frame
                 builder_->rest();
-                build_delete_sure_ = false;
                 open_menu(Page::BuildMenu);
+            } else if (net_ && !net_->running()) {  // waiting: that page says for what
+                open_menu(Page::Online);
+                menu_sel_ = -1;
+                menu_move(1);
             } else if (machine_) open_menu(Page::Pause);
             else running_ = false;  // nothing to pause on the romset screen
             break;
         case Action::Back:
-            if (page_ != Page::Closed) menu_back();
-            else if (show_pads_) show_pads_ = false;
+            if (show_pads_) show_pads_ = false;
+            else if (page_ != Page::Closed) menu_back();
             else if (launch_visible()) title_hover_ = int(launch_ids().size()) - 1;
             break;
         case Action::Up:
@@ -1091,7 +1142,21 @@ std::string snes_gas_keys(const Settings& st) {
 }
 } // namespace
 
+bool App::sure(Item it) {
+    const bool again = sure_ && sure_->item == it && sure_->row == menu_sel_;
+    if (again) sure_.reset();
+    else sure_ = Sure{it, menu_sel_};
+    return again;
+}
+
+void App::select(Item it) {
+    const auto items = menu_items();
+    for (std::size_t i = 0; i < items.size(); ++i)
+        if (items[i].first == it) menu_sel_ = int(i);
+}
+
 void App::open_menu(Page p, bool from_title) {
+    sure_.reset();
     page_ = p;
     options_from_title_ = from_title;
     menu_sel_ = 0;
@@ -1101,6 +1166,8 @@ void App::open_menu(Page p, bool from_title) {
 void App::close_menu() {
     page_ = Page::Closed;
     launch_page_ = Page::Closed;
+    sure_.reset();
+    stop_typing();
     clock_.reset();  // no catching up on the time spent in the menu
 }
 
@@ -1134,7 +1201,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::BuildSave, {"Save", changed ? "" : "Saved"}});
         if (!builder_->file.empty()) {
             v.push_back({Item::BuildCopy, {"Save as Another Track"}});
-            v.push_back({Item::BuildDelete, {build_delete_sure_ ? "Delete It for Good? Press Again" : "Delete This Track"}});
+            v.push_back({Item::BuildDelete, {asked(Item::BuildDelete) ? "Delete It for Good? Press Again" : "Delete This Track"}});
         }
         if (changed) v.push_back({Item::BuildSaveLeave, {"Save and Leave"}});
         v.push_back({Item::BuildLeave, {changed ? "Leave without Saving" : "Leave the Track Builder"}});
@@ -1204,17 +1271,30 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             l.info = true;
             v.push_back({Item::Info, l});
         }
+        int own = 0;  // the player's own tracks that have a time
+        for (const CustomTrack& c : custom_tracks_)
+            if (const auto& t = best_times_.list(c.key); !t.empty() && edition_ == Edition::Arcade && own++ < 8) {
+                MenuLine l{c.desc.name, trial_time_text(t.front().ticks) + "   R " + "        "};
+                l.info = true;
+                v.push_back({Item::Info, l});
+            }
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Pause) {
         v.push_back({Item::Resume, {"Resume"}});
-        v.push_back({Item::SaveState, {"Save State", "Slot " + std::to_string(slot_), true}});
-        const bool have = std::filesystem::exists(slot_path(slot_));
-        v.push_back({Item::LoadState, {"Load State", slot_label(slot_), true, have}});
+        if (net_) {
+            v.push_back({Item::ToOnline, {"Online Play"}});
+        } else {
+            std::error_code ec;
+            const bool have = std::filesystem::exists(slot_path(slot_), ec);
+            v.push_back({Item::SaveState, {asked(Item::SaveState) ? "Replace What Is There? Press Again" : "Save State", "Slot " + std::to_string(slot_), true}});
+            v.push_back({Item::LoadState, {"Load State", slot_label(slot_), true, have}});
+        }
         v.push_back({Item::Options, {"Options"}});
         v.push_back({Item::ToHowTo, {"How to Play"}});
-        v.push_back({Item::Edition, {"Version", edition_label(), true}});
+        if (!net_) v.push_back({Item::Edition, {"Version", edition_label(), true}});
         v.push_back({Item::ControllerTest, {"Controller Test"}});
-        v.push_back({Item::Exit, {"Exit Game"}});
+        if (!net_ && in_game()) v.push_back({Item::ToMain, {asked(Item::ToMain) ? "End This Game? Press Again" : "Main Menu"}});
+        v.push_back({Item::Exit, {asked(Item::Exit) ? "End This Game? Press Again" : "Exit Game"}});
     } else if (page_ == Page::Options) {
         v.push_back({Item::ToDisplay, {"Display"}});
         if (arcade_ || hd_art_fits()) v.push_back({Item::ToHdArt, {"HD Art"}});
@@ -1269,7 +1349,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             }
         }
         v.push_back({Item::Vsync, {"VSync", on_off(settings_.vsync), true}});
-        const std::string game_rate = console_playing() ? "Game Rate (60 Hz)" : "Game Rate (66 Hz)";
+        const std::string game_rate = "Game Rate (" + std::to_string(int(std::lround(machine_ ? machine_->frame_rate_hz() : timing::kFrameRateHz))) + " Hz)";
         const std::string limits[] = {"Screen Rate", game_rate, "Off"};
         v.push_back({Item::FrameLimit, {"Frame Limit", limits[int(settings_.frame_limit)], true}});
         v.push_back({Item::Fullscreen, {"Fullscreen", on_off((SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0), true}});
@@ -1341,8 +1421,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         const auto& pads = input_.pads();
         const int seats = machine_ ? machine_->players() : 3;
         for (int p = 0; p < seats; ++p) {
-            std::string who = p < int(pads.size()) ? pads[std::size_t(p)].name : "No controller";
-            if (p == 0) who += pads.empty() ? " (keyboard)" : " + keyboard";
+            const PadInfo* pad = p < int(pads.size()) && pads[std::size_t(p)].pad ? &pads[std::size_t(p)] : nullptr;
+            std::string who = pad ? pad->name : p == 0 ? "Keyboard" : p < int(pads.size()) && pads[std::size_t(p)].left ? "Unplugged" : "No controller";
+            if (p == 0 && pad) who += " + keyboard";
             if (input_.wheel().connected() && input_.wheel().player() == p) who += " + wheel";
             if (input_.claiming_seat() == p) who = "Press a button...";
             const Item seat = Item(int(Item::Seat1) + p);
@@ -1358,10 +1439,13 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         v.push_back({Item::RunAhead, {"Run-Ahead", ahead[std::clamp(settings_.run_ahead, 0, 2)], true}});
         v.push_back({Item::PauseUnfocused, {"Pause in Background", on_off(settings_.pause_unfocused), true}});
         v.push_back({Item::Hints, {"Control Hints", on_off(settings_.control_hints), true}});
-        if (!console_playing() && report_ && report_->available.size() > 1)
-            v.push_back({Item::GameVersion, {"Arcade Revision (restarts)", game_set(romset_.version).title, true}});
-        if (console_playing() && releases_.size() > 1)
-            v.push_back({Item::GameVersion, {"Cartridge (restarts)", releases_[0].region, true}});
+        const bool arcade = !console_playing() && report_ && report_->available.size() > 1;
+        if (arcade || (console_playing() && releases_.size() > 1)) {
+            const std::string now = arcade ? game_set(romset_.version).title : releases_[0].region;
+            const bool other = !version_choice_.empty() && version_choice_ != now;
+            v.push_back({Item::GameVersion, {asked(Item::GameVersion) ? "End This Game? Press Again" : other ? "Press to Restart as" : arcade ? "Arcade Revision" : "Cartridge",
+                                             other ? version_choice_ : now, true}});
+        }
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::Ra) {
@@ -1420,6 +1504,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 if (!m.snes_patches.empty()) which += which.empty() ? "SNES" : ", SNES";
                 if (!m.nes_patches.empty()) which += which.empty() ? "NES" : ", NES";
                 label += " (" + which + ")";
+                if (asked(Item::Mod) && sure_->row == int(v.size())) label = "This Restarts Your Game: Press Again";
                 v.push_back({Item::Mod, {label, on_off(enabled), true, !online()}});
             }
         }
@@ -1461,7 +1546,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 info("There is newer HD art for this version of the game.");
                 info("It downloads while you play.");
             } else {
-                info("New art for every track and truck of the arcade and NES versions. The game plays the same, and " +
+                info("New art for every track and truck of the arcade, SNES and NES versions. The game plays the same, and " +
                      input_.button_symbols().view + " flips to the 1989 picture at any time.");
                 info("It comes from GitHub.");
             }
@@ -1477,7 +1562,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 if (s.current) info("Installed", mb(s.installed_size));
                 else if (update) info("Newer art is ready", mb(s.to_fetch));
                 else if (s.fetched > 0) info("Partly downloaded", mb(s.to_fetch) + " to go");
-                else info("New art for the tracks and trucks of the arcade and NES versions.");
+                else info("New art for the tracks and trucks of the arcade, SNES and NES versions.");
                 if (!hd_art_error_.empty()) {
                     info("The download stopped: " + hd_art_error_ + ".");
                     if (s.fetched > 0) info("What has downloaded so far is kept.");
@@ -1489,7 +1574,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                                                       (": " + mb(s.to_fetch) + " download"), "", false, net::http_available()}});
                 if (s.installed) v.push_back({Item::HdArtUse, {"HD Art", on_off(settings_.hd_pack == kHdArtFolder), true}});
                 if (s.installed || s.fetched > 0)
-                    v.push_back({Item::HdArtRemove, {hd_remove_sure_ ? "Remove: press again to be sure" : "Remove"}});
+                    v.push_back({Item::HdArtRemove, {asked(Item::HdArtRemove) ? "Remove: press again to be sure" : "Remove"}});
             }
             v.push_back({Item::Back, {"Back"}});
         }
@@ -1547,7 +1632,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 info("Gas", keys(Bind::Gas));
                 info("Pick in menus", keys_symbols(gas_keys));
                 info("Nitro (also picks)", keys(Bind::Nitro));
-                info("Rewind (hold)", keys(Bind::Rewind));
+                if (rewind_works()) info("Rewind (hold)", keys(Bind::Rewind));
                 info("Original / Enhanced view", b.view);
                 info("Menu", b.menu);
             } else {
@@ -1555,7 +1640,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 info("Steer, and move in menus", b.arrows + " or " + b.stick);
                 info("Gas, and pick in menus", b.gas);
                 info("Nitro (also picks)", b.nitro);
-                info("Rewind (hold)", b.rewind);
+                if (rewind_works()) info("Rewind (hold)", b.rewind);
                 info("Original / Enhanced view", b.view);
                 info("Menu", b.menu);
             }
@@ -1566,7 +1651,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("Nitro", keys(Bind::Nitro));
             info("Pick (initials, Speed Shop)", b.arrows + " then " + b.nitro);
             info("Birth year 2000 or later", "Up past 30: 00-29");
-            info("Rewind (hold)", keys(Bind::Rewind));
+            if (rewind_works()) info("Rewind (hold)", keys(Bind::Rewind));
             info("Original / Enhanced view", b.view);
             info("Menu", b.menu);
             info("Fullscreen", key_symbol(SDL_SCANCODE_F11) + " or " + key_symbol(SDL_SCANCODE_LALT) + key_symbol(SDL_SCANCODE_RETURN));
@@ -1577,9 +1662,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             info("Nitro", b.nitro);
             info("Pick (initials, Speed Shop)", b.arrows + " or " + b.stick + " then " + b.nitro);
             info("Birth year 2000 or later", "Up past 30: 00-29");
-            info("Rewind (hold)", b.rewind);
+            if (rewind_works()) info("Rewind (hold)", b.rewind);
             info("Original / Enhanced view", b.view);
-            info("Steering: stick, gyro, pad", b.steer_mode);
+            if (!b.steer_mode.empty()) info("Steering: stick, gyro, pad", b.steer_mode);
             info("Menu", b.menu);
         }
         v.push_back({Item::Back, {"Back"}});
@@ -1591,6 +1676,7 @@ void App::menu_move(int dir) {
     const auto items = menu_items();
     const int n = int(items.size());
     if (n == 0) return;
+    sure_.reset();
     for (int i = 0; i < n; ++i) {
         menu_sel_ = (menu_sel_ + dir + n) % n;
         const MenuLine& l = items[std::size_t(menu_sel_)].second;
@@ -1599,16 +1685,14 @@ void App::menu_move(int dir) {
 }
 
 void App::menu_back() {
+    sure_.reset();
     input_.claim_seat(-1);
     if (page_ == Page::HdOffer) {  // not an answer to Play: back to the main menu
         leave_hd_offer(false);
         return;
     }
     if (launch_page_ != Page::Closed && page_ == launch_page_) {  // opened from the launch menu
-        if (editing_address_) {
-            editing_address_ = false;
-            SDL_StopTextInput(window_);
-        }
+        stop_typing();
         close_menu();
         return;
     }
@@ -1632,9 +1716,7 @@ void App::menu_back() {
     if (page_ == Page::HowTo && howto_from_ != Page::Options) {
         if (howto_from_ == Page::Pause) {
             page_ = Page::Pause;
-            const auto items = menu_items();  // back on "How to Play"
-            for (std::size_t i = 0; i < items.size(); ++i)
-                if (items[i].first == Item::ToHowTo) menu_sel_ = int(i);
+            select(Item::ToHowTo);
         } else {
             close_menu();  // opened from the title screen
         }
@@ -1649,10 +1731,7 @@ void App::menu_back() {
                page_ == Page::Gameplay || page_ == Page::Online || page_ == Page::Mods || page_ == Page::Ra ||
                page_ == Page::HowTo || page_ == Page::HdArt) {
         // Back on the Options page, with the page just left selected.
-        if (editing_address_) {
-            editing_address_ = false;
-            SDL_StopTextInput(window_);
-        }
+        stop_typing();
         const Item from = page_ == Page::Display ? Item::ToDisplay : page_ == Page::Sound ? Item::ToSound
                         : page_ == Page::Controls ? Item::ToControls : page_ == Page::Players ? Item::ToPlayers
                         : page_ == Page::Gameplay ? Item::ToGameplay : page_ == Page::Online ? Item::ToOnline
@@ -1664,8 +1743,8 @@ void App::menu_back() {
         for (std::size_t i = 0; i < items.size(); ++i)
             if (items[i].first == from) menu_sel_ = int(i);
     } else if (page_ == Page::Options && !options_from_title_) {
-        page_ = Page::Pause;
-        menu_sel_ = 3;  // back on "Options"
+        page_ = builder_ && !drive_ ? Page::BuildMenu : Page::Pause;
+        select(Item::Options);
     } else {
         close_menu();
     }
@@ -1676,8 +1755,7 @@ void App::menu_activate(int dir) {
     if (menu_sel_ < 0 || menu_sel_ >= int(items.size())) return;
     const auto& [item, line] = items[std::size_t(menu_sel_)];
     if (!line.enabled) return;
-    if (item != Item::HdArtRemove) hd_remove_sure_ = false;
-    if (item != Item::BuildDelete) build_delete_sure_ = false;
+    if (sure_ && (sure_->item != item || sure_->row != menu_sel_ || dir != 0)) sure_.reset();
     const int step = dir == 0 ? 1 : dir;
     auto cycle = [&](int v, int n) { return ((v + step) % n + n) % n; };
     switch (item) {
@@ -1715,11 +1793,7 @@ void App::menu_activate(int dir) {
         case Item::BuildCopy: if (dir == 0 && save_track(true)) close_menu(); return;
         case Item::BuildDelete:
             if (dir != 0) return;
-            if (!build_delete_sure_) {
-                build_delete_sure_ = true;
-                return;
-            }
-            build_delete_sure_ = false;
+            if (!sure(Item::BuildDelete)) return;
             {
                 std::error_code ec;
                 const std::string name = builder_->editor().track().name;
@@ -1733,14 +1807,21 @@ void App::menu_activate(int dir) {
         case Item::TrialNewTrack: if (dir == 0) end_trial(Page::TimeTrial); return;
         case Item::TrialQuit: if (dir == 0) end_trial(Page::Closed); return;
         case Item::SaveState:
-            if (dir == 0) save_slot(slot_); else slot_ = cycle(slot_ - 1, 4) + 1;
+            if (dir != 0) slot_ = cycle(slot_ - 1, 4) + 1;
+            else if (std::error_code ec; !std::filesystem::exists(slot_path(slot_), ec) || sure(Item::SaveState)) save_slot(slot_);
+            return;
+        case Item::ToMain:
+            if (dir == 0 && sure(Item::ToMain)) {
+                back_to_title();
+                close_menu();
+            }
             return;
         case Item::LoadState:
             if (dir == 0) load_slot(slot_); else slot_ = cycle(slot_ - 1, 4) + 1;
             return;
         case Item::Options: if (dir == 0) { page_ = Page::Options; menu_sel_ = 0; } return;
-        case Item::ControllerTest: if (dir == 0) { close_menu(); show_pads_ = true; } return;
-        case Item::Exit: if (dir == 0) running_ = false; return;
+        case Item::ControllerTest: if (dir == 0) show_pads_ = true; return;
+        case Item::Exit: if (dir == 0 && (!in_game() || page_ != Page::Pause || trial_ != TrialStage::Off || sure(Item::Exit))) running_ = false; return;
         case Item::Edition: {
             const Edition before = edition_;
             next_edition(dir);
@@ -1790,11 +1871,7 @@ void App::menu_activate(int dir) {
             break;
         case Item::HdArtRemove: {
             if (dir != 0) return;
-            if (!hd_remove_sure_) {
-                hd_remove_sure_ = true;
-                return;
-            }
-            hd_remove_sure_ = false;
+            if (!sure(Item::HdArtRemove)) return;
             if (settings_.hd_pack == kHdArtFolder) settings_.hd_pack.clear();
             unload_hd_pack();
             const bool gone = remove_hd_art(data_dir_);
@@ -1810,7 +1887,7 @@ void App::menu_activate(int dir) {
         case Item::ToSound: if (dir == 0) { page_ = Page::Sound; menu_sel_ = 0; } return;
         case Item::ToControls: if (dir == 0) { page_ = Page::Controls; menu_sel_ = 0; } return;
         case Item::ToPlayers: if (dir == 0) { page_ = Page::Players; menu_sel_ = 0; } return;
-        case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; find_releases(); } return;
+        case Item::ToGameplay: if (dir == 0) { page_ = Page::Gameplay; menu_sel_ = 0; version_choice_.clear(); find_releases(); } return;
         case Item::ToRa:
             if (dir == 0) {
                 page_ = Page::Ra;
@@ -1852,7 +1929,7 @@ void App::menu_activate(int dir) {
             int index = 0;  // which mod: the Mod lines before this one
             for (int i = 0; i < menu_sel_; ++i)
                 if (items[std::size_t(i)].first == Item::Mod) ++index;
-            toggle_mod(index);
+            if (!game_is_held() && (!in_game() || sure(Item::Mod))) toggle_mod(index);
             return;
         }
         case Item::AddMods:
@@ -1917,11 +1994,7 @@ void App::menu_activate(int dir) {
         case Item::NetAddress:
             if (dir == 0) {
                 if (!editing_address_) start_typing(&settings_.net_address, false);
-                else {
-                    editing_address_ = false;
-                    SDL_StopTextInput(window_);
-                    save();
-                }
+                else stop_typing();
             }
             return;
         case Item::NetDelay: settings_.net_delay = std::clamp(settings_.net_delay + step, 0, 6); break;
@@ -2141,26 +2214,36 @@ void App::menu_activate(int dir) {
         case Item::RunAhead: settings_.run_ahead = cycle(settings_.run_ahead, 3); break;
         case Item::Recompile: set_recompile(!settings_.recompile); break;
         case Item::GameVersion: {
-            if (online()) { show_toast("Leave online play to change revision"); return; }
+            // Left and right only look; choosing it restarts the game.
+            std::vector<std::string> names;
+            const std::string now = console_playing() ? (releases_.empty() ? "" : releases_[0].region) : game_set(romset_.version).title;
+            if (console_playing()) for (const auto& r : releases_) names.push_back(r.region);
+            else if (report_) for (const auto v : report_->available) names.push_back(game_set(v).title);
+            if (names.size() < 2) return;
+            if (console_playing()) std::sort(names.begin(), names.end());
+            const std::string chosen = version_choice_.empty() ? now : version_choice_;
+            if (dir != 0) {
+                const auto at = std::find(names.begin(), names.end(), chosen);
+                version_choice_ = names[std::size_t(cycle(at == names.end() ? 0 : int(at - names.begin()), int(names.size())))];
+                return;
+            }
+            if (chosen == now) {
+                show_toast("That is the one playing: left and right show the others");
+                return;
+            }
+            if (game_is_held() || (in_game() && !sure(Item::GameVersion))) return;
+            version_choice_.clear();
             if (console_playing()) {
-                if (releases_.size() < 2) break;
-                // Round them in the order they are named, from the one playing.
-                auto order = releases_;
-                std::sort(order.begin(), order.end(), [](const Release& a, const Release& b) { return a.region < b.region; });
-                int at = 0;
-                while (order[std::size_t(at)].region != releases_[0].region) ++at;
-                const std::filesystem::path next = order[std::size_t(cycle(at, int(order.size())))].file;
+                std::filesystem::path next;
+                for (const auto& r : releases_)
+                    if (r.region == chosen) next = r.file;
                 drop_trial();
                 if (snes_playing() ? load_snes_from(next) : load_nes_from(next)) show_toast("Playing " + cartridge_label());
                 close_menu();
                 return;
             }
-            if (!report_) break;
-            const auto& av = report_->available;
-            if (av.size() < 2) break;
-            const auto at = std::find(av.begin(), av.end(), romset_.version);
-            const int i = at == av.end() ? 0 : int(at - av.begin());
-            settings_.game_version = game_set(av[std::size_t(cycle(i, int(av.size())))]).id;
+            for (const auto v : report_->available)
+                if (chosen == game_set(v).title) settings_.game_version = game_set(v).id;
             save();
             load_romset_from(path_from_utf8(settings_.romset));
             close_menu();
@@ -2198,7 +2281,7 @@ void App::watch_game() {
         return;
     }
     if (nes_playing()) {
-        if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
+        if (effective_speed() != 100.0) ach_.casual("game_speed");
         events_.clear();
         nes_watcher_.update(nes_->console().ram().data(), events_);
         for (const auto& e : events_) on_game_event(e);
@@ -2211,7 +2294,7 @@ void App::watch_game() {
         return;
     }
     if (snes_playing()) {
-        if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
+        if (effective_speed() != 100.0) ach_.casual("game_speed");
         events_.clear();
         snes_watcher_.update(snes_->console().wram().data(), events_);
         for (const auto& e : events_) on_game_event(e);
@@ -2231,7 +2314,7 @@ void App::watch_game() {
         ach_.presence(std::string("Playing ") + game_set(romset_.version).title);
         return;
     }
-    if (settings_.speed_percent != 100.0) ach_.casual("game_speed");
+    if (effective_speed() != 100.0) ach_.casual("game_speed");
     events_.clear();
     watcher_.update(arcade->master_ram(), events_);
     for (const auto& e : events_) on_game_event(e);
@@ -2373,7 +2456,7 @@ void App::log_mods(const char* what, const ModResult& r) {
 
 // Switches a mod on or off and loads every version again with the mods now on.
 void App::toggle_mod(int index) {
-    if (online()) { show_toast("Not during online play"); return; }
+    if (game_is_held()) return;
     if (index < 0 || index >= int(mods_found_.size())) return;
     auto on = split_mod_list(settings_.mods);
     const std::string& id = mods_found_[std::size_t(index)].id;
@@ -2403,6 +2486,8 @@ std::uint32_t App::net_game_id() const {
     // Cartridges of other regions run other code. The USA ones add nothing, as before there were others.
     if (snes_playing() && snes_folder() != "snes-usa") what += ":" + snes_folder();
     if (nes_playing() && nes_folder() != "nes-usa") what += ":" + nes_folder();
+    // The same release: another may run the game a little differently, and the two would part.
+    what += std::string("@") + OFFROAD_VERSION;
     // Both must play the same mods, too.
     what += ":" + std::to_string(edition_mods());
     std::uint32_t h = 2166136261u;
@@ -2412,16 +2497,14 @@ std::uint32_t App::net_game_id() const {
 
 // Hosts (port 0: the saved one) or joins the saved address.
 void App::net_start(bool host, int port) {
-    drop_trial();
     if (net_ || !machine_) return;
+    if (game_is_held()) return;
+    drop_trial();
     if (!host && settings_.net_address.empty()) {
         show_toast("Type the host's address first");
         return;
     }
-    if (editing_address_) {
-        editing_address_ = false;
-        SDL_StopTextInput(window_);
-    }
+    stop_typing();
     auto link = std::make_unique<net::UdpLink>();
     std::string error;
     const std::uint16_t p = std::uint16_t(port > 0 ? port : settings_.net_port);
@@ -2443,7 +2526,7 @@ void App::net_start(bool host, int port) {
     net_present_ = 0;
     net_late_ = -1;
     net_started_ns_ = SDL_GetTicksNS();
-    clock_.set_speed_percent(100.0);
+    clock_.set_speed_percent(effective_speed());
     ach_.casual("netplay");
     if (host) SDL_Log("Online: hosting on port %u", unsigned(net_link_->port()));
     else SDL_Log("Online: joining %s", settings_.net_address.c_str());
@@ -2576,8 +2659,62 @@ void App::show_ra_notices() {
 void App::start_typing(std::string* into, bool secret) {
     typing_into_ = into;
     typing_secret_ = secret;
+    typing_page_ = page_;
     editing_address_ = true;
-    SDL_StartTextInput(window_);
+    typing_keys_ = !input_.button_symbols().keyboard;
+    typing_key_ = 10;
+    typing_layer_ = TextKeys::Small;
+    // A Steam Deck would bring up a keyboard of its own over this one.
+    if (!typing_keys_ || !SDL_HasScreenKeyboardSupport()) SDL_StartTextInput(window_);
+}
+
+void App::stop_typing() {
+    if (!editing_address_) return;
+    editing_address_ = typing_keys_ = false;
+    SDL_StopTextInput(window_);
+    if (typing_into_ == &settings_.net_address) save();
+}
+
+void App::type_letter(char c) {
+    if (!typing_into_ || typing_into_->size() >= 100) return;
+    const auto u = static_cast<unsigned char>(c);
+    if (u >= (typing_secret_ ? ' ' : '!') && u < 127) *typing_into_ += c;
+}
+
+void App::press_text_key(int key) {
+    const PadKey k = text_keys(typing_layer_)[std::size_t(key)];
+    typing_key_ = key;
+    auto layer = [&](TextKeys to) {
+        typing_layer_ = to;
+        const auto& keys = text_keys(to);  // the same key, on the other one
+        for (std::size_t i = 0; i < keys.size(); ++i)
+            if (keys[i].kind == k.kind && k.kind != PadKey::Letter) typing_key_ = int(i);
+    };
+    switch (k.kind) {
+        case PadKey::Shift: layer(typing_layer_ == TextKeys::Small ? TextKeys::Capitals : TextKeys::Small); break;
+        case PadKey::Signs: layer(typing_layer_ == TextKeys::Signs ? TextKeys::Small : TextKeys::Signs); break;
+        case PadKey::Space: type_letter(' '); break;
+        case PadKey::Delete: if (typing_into_ && !typing_into_->empty()) typing_into_->pop_back(); break;
+        case PadKey::Done: stop_typing(); break;
+        default: type_letter(k.text[0]); break;
+    }
+}
+
+// A controller's press while typing: on the keyboard on the screen, which it brings up.
+bool App::typing_action(Action a) {
+    if (a == Action::ToggleFullscreen) return false;
+    if (!typing_keys_) {
+        typing_keys_ = true;
+        return true;
+    }
+    const auto& keys = text_keys(typing_layer_);
+    if (a == Action::Up) typing_key_ = pad_key_next(typing_key_, 0, -1, keys);
+    else if (a == Action::Down) typing_key_ = pad_key_next(typing_key_, 0, 1, keys);
+    else if (a == Action::Left) typing_key_ = pad_key_next(typing_key_, -1, 0, keys);
+    else if (a == Action::Right) typing_key_ = pad_key_next(typing_key_, 1, 0, keys);
+    else if (a == Action::Confirm) press_text_key(typing_key_);
+    else if (a == Action::Back || a == Action::Menu) stop_typing();
+    return true;
 }
 
 // Typing into a text line: the join address, or a RetroAchievements sign-in field (where a
@@ -2585,23 +2722,15 @@ void App::start_typing(std::string* into, bool secret) {
 void App::handle_address_typing(const SDL_Event& e) {
     if (!typing_into_) typing_into_ = &settings_.net_address;
     std::string& a = *typing_into_;
-    const unsigned char lowest = typing_secret_ ? ' ' : '!';
-    auto done = [&] {
-        editing_address_ = false;
-        SDL_StopTextInput(window_);
-        if (typing_into_ == &settings_.net_address) save();
-    };
     if (e.type == SDL_EVENT_TEXT_INPUT && e.text.text) {
-        for (const char* c = e.text.text; *c; ++c)
-            if (a.size() < 100 && std::uint8_t(*c) >= lowest && std::uint8_t(*c) < 127) a += *c;
+        for (const char* c = e.text.text; *c; ++c) type_letter(*c);
     } else if (e.type == SDL_EVENT_KEY_DOWN) {
         const SDL_Keycode k = e.key.key;
         if (k == SDLK_BACKSPACE && !a.empty()) a.pop_back();
-        else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_ESCAPE) done();
+        else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_ESCAPE) stop_typing();
         else if (k == SDLK_V && (e.key.mod & SDL_KMOD_CTRL)) {
             if (char* clip = SDL_GetClipboardText()) {
-                for (const char* c = clip; *c; ++c)
-                    if (a.size() < 100 && std::uint8_t(*c) >= lowest && std::uint8_t(*c) < 127) a += *c;
+                for (const char* c = clip; *c; ++c) type_letter(*c);
                 SDL_free(clip);
             }
         }
@@ -2612,7 +2741,7 @@ void App::handle_address_typing(const SDL_Event& e) {
 std::vector<std::string> App::hd_pack_names() const {
     std::vector<std::string> names;
     std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(hd_packs_dir(), ec))
+    for (const auto& e : dir_entries(hd_packs_dir()))
         if (e.is_directory(ec)) names.push_back(path_to_utf8(e.path().filename()));
     std::sort(names.begin(), names.end());
     return names;
@@ -2899,16 +3028,10 @@ void App::save_slot(int slot) {
     std::vector<std::uint8_t> state;
     if (!machine_ || !machine_->save_state(state)) { show_toast("Saving is not available"); return; }
     const auto file = slot_path(slot);
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    const auto tmp = std::filesystem::path(file).concat(".tmp");
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f.write(reinterpret_cast<const char*>(state.data()), std::streamsize(state.size()));
-        if (!f) { show_toast("Could not write slot " + std::to_string(slot)); return; }
+    if (!write_whole(file, state.data(), state.size())) {
+        show_toast("Couldn't write slot " + std::to_string(slot) + ": is the disk full?");
+        return;
     }
-    std::filesystem::rename(tmp, file, ec);
-    if (ec) { show_toast("Could not write slot " + std::to_string(slot)); return; }
     SDL_Log("Saved state to %s", path_to_utf8(file).c_str());
     show_toast("Saved to slot " + std::to_string(slot));
     close_menu();
@@ -3275,8 +3398,8 @@ void App::scan_custom_tracks() {
     for (const track::TrackDesc& d : track::samples()) add(d, {});
     std::error_code ec;
     std::vector<std::filesystem::path> files;
-    for (const auto& e : std::filesystem::directory_iterator(tracks_dir(), ec))
-        if (e.path().extension() == ".track") files.push_back(e.path());
+    for (const auto& e : dir_entries(tracks_dir()))
+        if (lower_ext(e.path()) == ".track") files.push_back(e.path());
     std::sort(files.begin(), files.end());
     for (const auto& f : files) {
         if (const auto size = std::filesystem::file_size(f, ec); ec || size > track::kMostFileBytes) {
@@ -3353,16 +3476,8 @@ bool App::save_track(bool as_new) {
         for (int n = 2; std::filesystem::exists(tracks_dir() / file, ec); ++n) file = base + "-" + std::to_string(n) + ".track";
     }
     const std::filesystem::path path = tracks_dir() / path_from_utf8(file);
-    std::filesystem::path part = path;
-    part += ".part";  // whole, or not at all
-    {
-        std::ofstream out(part, std::ios::binary);
-        out << track::write(ed.track());
-        if (!out.flush()) ec = std::make_error_code(std::errc::io_error);
-    }
-    if (!ec) std::filesystem::rename(part, path, ec);
-    if (ec) {
-        show_toast("Couldn't save the track");
+    if (!write_whole(path, track::write(ed.track()))) {
+        show_toast("Couldn't save the track: is the disk full?");
         return false;
     }
     builder_->file = file;
@@ -3390,7 +3505,6 @@ void App::builder_asks() {
     switch (builder_->take_ask()) {
         case TrackBuilder::Ask::Menu:
             builder_->rest();
-            build_delete_sure_ = false;
             open_menu(Page::BuildMenu);
             break;
         case TrackBuilder::Ask::Save: save_track(false); break;
@@ -3473,6 +3587,7 @@ void App::start_trial(std::shared_ptr<const track::BuiltTrack> drive) {
             }
             custom = entry.built;
         }
+        clock_.set_speed_percent(100.0);
         offroad_->save_nvram(arcade_dir_);  // the records on disk are up to date before they're set aside
         if (!offroad_->set_custom_track(custom) || !offroad_->begin_trial(custom ? track::kSlot : trial_track())) {
             offroad_->set_custom_track(nullptr);
@@ -3689,13 +3804,35 @@ void App::drop_trial() {
     ghost_rec_.clear();
     trial_start_.clear();
     rewind_.clear();
-    if (offroad_) {
+    reset_playing();
+    resync_watchers();
+}
+
+// The playing version only: a game paused in another one stays as it is.
+void App::reset_playing() {
+    if (edition_ == Edition::Snes) {
+        if (snes_) snes_->trial_reset();
+    } else if (edition_ == Edition::Nes) {
+        if (nes_) nes_->trial_reset();
+    } else if (offroad_) {
         offroad_->end_trial();
         offroad_->set_custom_track(nullptr);
         offroad_->reset();
     }
-    if (snes_) snes_->trial_reset();
-    if (nes_) nes_->trial_reset();
+}
+
+void App::back_to_title() {
+    if (!machine_) return;
+    machine_->save_nvram(game_dir_);
+    reset_playing();
+    rewind_.clear();
+    play_frames_ = coin_frames_ = nitro_frames_ = 0;
+    const MachineInputs none;
+    for (int k = 0; k < 30; ++k) machine_->run_frame(none);  // into attract mode, for the main menu
+    audio_buf_.clear();
+    machine_->drain_audio(audio_buf_);
+    audio_buf_.clear();
+    presenter_->submit(machine_->frame());
     resync_watchers();
 }
 
@@ -3707,22 +3844,7 @@ void App::end_trial(Page then) {
     ghost_rec_.clear();
     trial_start_.clear();
     rewind_.clear();
-    if (offroad_) {
-        offroad_->end_trial();
-        offroad_->set_custom_track(nullptr);
-        offroad_->reset();
-    }
-    if (snes_) snes_->trial_reset();
-    if (nes_) nes_->trial_reset();
-    if (machine_) {
-        MachineInputs none;
-        for (int k = 0; k < 30; ++k) machine_->run_frame(none);  // into attract mode, for the main menu
-        audio_buf_.clear();
-        machine_->drain_audio(audio_buf_);
-        audio_buf_.clear();
-        presenter_->submit(machine_->frame());
-    }
-    resync_watchers();
+    back_to_title();
     if (then == Page::Closed) {
         close_menu();
     } else {
@@ -3752,7 +3874,8 @@ std::string App::wheel_question() const {
     const std::string ask = b == WheelBind::Steer ? "Turn the wheel to the right"
                           : b == WheelBind::Gas ? "Press the gas pedal all the way down"
                                                 : std::string("Press the button for: ") + wheel_bind_title(b);
-    return ask + "   " + key_symbol(SDL_SCANCODE_BACKSPACE) + (wheel_all_ ? " skips   " : " leaves it   ") + key_symbol(SDL_SCANCODE_ESCAPE) + " cancels";
+    const std::string pass = b == WheelBind::Steer ? "" : "Turning the wheel or ";
+    return ask + "   " + pass + key_symbol(SDL_SCANCODE_BACKSPACE) + (wheel_all_ ? " skips   " : " leaves it   ") + key_symbol(SDL_SCANCODE_ESCAPE) + " cancels";
 }
 
 std::string App::item_help(Item it, int mod_index) const {
@@ -3780,7 +3903,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::ColourBlind: return "Shifts colours that are hard to tell apart";
         case Item::Blend: return "Mixes frames to soften flicker";
         case Item::Border: return "What fills the sides of a wide screen";
-        case Item::ToHdArt: return "New art for the arcade version: install it, switch it on or off, or remove it";
+        case Item::ToHdArt: return "New art for all three versions: install it, switch it on or off, or remove it";
         case Item::HdArtGet: return "You can play while it downloads. It stays until you remove it";
         case Item::HdArtLater: return "It stays in Options, under HD Art";
         case Item::HdArtStop: return "Keeps what has downloaded so far, to continue later";
@@ -3802,10 +3925,10 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::Stereo: return "Wide or Stereo spreads the sound; Mono keeps it in the middle";
         case Item::Latency: return "Raise it if the sound crackles";
         case Item::AudioOut: return "The sound device";
-        case Item::Steering: return "Steer with the stick, the gyro or the D-pad";
+        case Item::Steering: return "Steer with the stick, by tilting the controller, or on its trackpad";
         case Item::SteerSens: return "How far a push turns the truck";
         case Item::SteerInvert: return "Turn the gyro steering the other way";
-        case Item::Rumble: return "Shakes on bumps and crashes";
+        case Item::Rumble: return console_playing() ? "Shakes on nitros, laps and wins" : "Shakes on bumps, landings, nitros and wins";
         case Item::ToKeys: return "Change which keys do what";
         case Item::ToButtons: return "Change which buttons do what";
         case Item::ToWheel: return "Set up a steering wheel, its pedals and its force feedback";
@@ -3825,7 +3948,10 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::RunAhead: return "Cuts the delay between a press and the picture";
         case Item::PauseUnfocused: return "Pause when the window is in the background";
         case Item::Hints: return "The bar of controls along the edge of the screen";
-        case Item::GameVersion: return "Which release of this game; it restarts";
+        case Item::GameVersion: return "Left and right look at the others; choosing one restarts the game";
+        case Item::ToMain: return "Ends this game and goes back to the main menu";
+        case Item::SaveState: return "Keeps the game as it is now, to go back to";
+        case Item::LoadState: return "Goes back to a saved game";
         case Item::Recompile: return "Run the recompiled game code";
         case Item::Edition: return "The arcade game, the SNES version or the NES version";
         case Item::RaEnable: return "Earn achievements on the SNES version";
@@ -3957,6 +4083,7 @@ std::string App::control_hint() const {
     const auto b = input_.button_symbols();
     const std::string steer = b.steer;
     const std::string nitro = b.nitro;
+    if (net_ && !net_->running()) return net_status() + "   " + b.menu + "  Online Play";
     // The launch screen: Up/Down and Confirm in its menu, or the coin button straight away.
     if (attract_mode() && net_)  // online: no launch menu, the coin button starts
         return b.coin + (snes_playing() ? "  Start and join   " : nes_playing() ? "  Start   " : "  Insert coin   ") + b.menu + "  Menu";
@@ -3970,14 +4097,14 @@ std::string App::control_hint() const {
         if (!nes_watcher_.view().racing)  // the names, flags, the shop, the results
             return b.arrows + "  Move   " + gas + "  Pick   Name: pick FINISH   Shop: Next Race   " +
                    b.menu + "  Menu";
-        return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " + b.menu + "  Menu";
+        return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + (rewind_works() ? b.rewind + "  Rewind (hold)   " : "") + b.menu + "  Menu";
     }
     if (snes_playing()) {
         const std::string gas = b.keyboard ? first_key_symbol(snes_gas_keys(settings_)) : b.gas;  // the arrows are the D-pad here
         if (!snes_watcher_.view().racing)  // the driver names, the shop, the results
             return b.arrows + "  Move   " + gas +
                    "  Pick   Name: pick EXIT (Up from the top row)   Shop: Start Next Race   " + b.menu + "  Menu";
-        return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
+        return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + (rewind_works() ? b.rewind + "  Rewind (hold)   " : "") +
                b.menu + "  Menu";
     }
     const leland::RamMap* map = arcade_map();
@@ -3992,7 +4119,7 @@ std::string App::control_hint() const {
             }
         return h + b.coin + "  Add coin   " + b.menu + "  Menu";
     }
-    return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + b.rewind + "  Rewind (hold)   " +
+    return steer + "  Steer   " + b.gas + "  Gas   " + nitro + "  Nitro   " + (rewind_works() ? b.rewind + "  Rewind (hold)   " : "") +
            b.menu + "  Menu";
 }
 
@@ -4015,6 +4142,12 @@ void App::handle_mouse(const SDL_Event& e) {
         return -1;
     };
     const bool click = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+    if (show_pads_) return;
+    typing_pointer_ = {x, y};
+    if (editing_address_ && typing_keys_) {
+        if (const int i = hit(typing_rects_); i >= 0 && click) press_text_key(i);
+        return;
+    }
     if (page_ != Page::Closed) {
         const int i = hit(menu_rects_);
         if (i < 0) return;
@@ -4043,9 +4176,11 @@ void App::tick() {
         // The Steam overlay, the Deck's Quick Access menu, alt-tab, or the system going to
         // sleep: stop the race behind the pause menu rather than play on unseen.
         else if ((e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) &&
-                 settings_.pause_unfocused && machine_ && page_ == Page::Closed && !building() && !ui_script_active())
+                 settings_.pause_unfocused && in_game() && page_ == Page::Closed && !show_pads_ && !building() &&
+                 trial_ != TrialStage::Loading && !(net_ && !net_->running()) && !ui_script_active())
             open_menu(Page::Pause);
-        else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !builder_) open_file(path_from_utf8(e.drop.data));
+        else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) open_file(path_from_utf8(e.drop.data));
+        else if (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED || e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) audio_devices_changed(e);
         if (editing_address_ && (e.type == SDL_EVENT_TEXT_INPUT || e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) {
             handle_address_typing(e);
             continue;
@@ -4089,6 +4224,23 @@ void App::tick() {
     if (!input_.capturing()) capture_wheel_ = -1;
     input_.wheel().update((SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) || ui_script_active());
     if (const std::string news = input_.wheel().take_news(); !news.empty()) show_toast(news);
+    if (const auto lost = input_.take_lost(); lost && in_game() && !building()) {
+        // Their truck stands still until it is back: so does the race.
+        show_toast("Player " + std::to_string(lost->player + 1) + "'s " + lost->name + " was unplugged");
+        if (!net_ && page_ == Page::Closed && !show_pads_ && trial_ != TrialStage::Loading) open_menu(Page::Pause);
+    }
+    if (!in_game() && page_ != Page::Players) input_.close_seats();
+    input_.set_solo(net_ || trial_ != TrialStage::Off);
+    if (editing_address_ && page_ != typing_page_) stop_typing();
+    {
+        const bool menus = !in_builder && !show_pads_ && !input_.capturing() && (page_ != Page::Closed || launch_visible());
+        bool sides = false;  // left and right go on by themselves only along a scale
+        if (menus && page_ != Page::Closed && !editing_address_) {
+            const auto items = menu_items();
+            sides = menu_sel_ >= 0 && menu_sel_ < int(items.size()) && item_level(items[std::size_t(menu_sel_)].first) >= 0;
+        }
+        input_.menu_directions(menus, !editing_address_, sides || (editing_address_ && typing_keys_), actions);
+    }
     if (in_builder) {  // it has read the presses itself; these work everywhere
         std::erase_if(actions, [](Action a) { return a != Action::ToggleFullscreen && a != Action::ToggleControllerTest; });
         // In the background a controller's stick is left as it was: not followed.
@@ -4110,10 +4262,13 @@ void App::tick() {
     }
 
     std::optional<std::string> picked;
+    bool no_dialog = false;
     {
         std::lock_guard<std::mutex> lock(dialog_mutex_);
         picked.swap(dialog_result_);
+        std::swap(no_dialog, dialog_failed_);
     }
+    if (no_dialog) show_toast("This system has no window to choose a file in: drop the file onto this window instead");
     if (picked) open_file(path_from_utf8(*picked));
 
     // Game time: fixed 65.956 Hz steps, independent of how fast we draw.
@@ -4127,7 +4282,7 @@ void App::tick() {
         else clock_.reset();
     } else if (building()) {
         clock_.reset();  // the game waits behind the track builder
-    } else if (machine_ && page_ == Page::Closed) {
+    } else if (machine_ && page_ == Page::Closed && !show_pads_) {
         steps = clock_.advance(std::int64_t(now - last_ns_));
     } else if (machine_ && board()) {
         // A page opened from the main menu: the attract mode plays on in its TV.
@@ -4140,7 +4295,7 @@ void App::tick() {
     }
     // Rewind: while held, each game step goes back one snapshot (two frames), so time
     // runs backwards at twice the speed it was played. No sound while rewinding.
-    const bool rewinding = steps > 0 && settings_.rewind && !net_ && !board() && trial_ == TrialStage::Off &&
+    const bool rewinding = steps > 0 && rewind_works() && !board() &&
                            (input_.rewind_held() || rewind_ticks_ > 0);
     if (rewind_ticks_ > 0) --rewind_ticks_;
     if (rewinding) {
@@ -4151,8 +4306,9 @@ void App::tick() {
         presenter_->submit(machine_->frame());
         audio_buf_.clear();
         machine_->drain_audio(audio_buf_);
-        input_.begin_frames(0);
+        input_.drop_motion();
     } else {
+        if (page_ != Page::Closed || show_pads_ || building()) input_.drop_motion();
         input_.begin_frames(steps);
     }
     for (int i = 0; i < steps && !rewinding; ++i) {
@@ -4187,7 +4343,7 @@ void App::tick() {
             // from its guess.
             const int seat = net_->local_seat();
             MachineInputs mine;
-            if (page_ == Page::Closed) {
+            if (page_ == Page::Closed && !show_pads_) {
                 mine.player[seat] = in.player[0];
                 mine.coin[seat] = in.coin[0];
                 menu_vertical(mine, seat);
@@ -4393,7 +4549,7 @@ void App::render() {
     // Control hints along the bottom, for the screen the game is on (none while the launch
     // screen rests: the demo plays clean).
     float hint_h = 0;
-    if (page_ == Page::Closed && !show_pads_ && settings_.control_hints && !on_board && !building() && !(launch_screen() && launch_resting_)) {
+    if (page_ == Page::Closed && !show_pads_ && (settings_.control_hints || (net_ && !net_->running())) && !on_board && !building() && !(launch_screen() && launch_resting_)) {
         const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
         const bool racing = nes_playing()    ? nes_watcher_.view().racing
                             : snes_playing() ? snes_watcher_.view().racing
@@ -4417,7 +4573,7 @@ void App::render() {
             menu_rects_ = std::move(rects);
             title_rects_.clear();
         }
-    } else if (page_ != Page::Closed) {
+    } else if (page_ != Page::Closed && !show_pads_) {
         title_rects_.clear();
         std::vector<MenuLine> lines;
         for (auto& it : menu_items()) lines.push_back(it.second);
@@ -4448,6 +4604,12 @@ void App::render() {
     } else {
         menu_rects_.clear();
         title_rects_.clear();
+    }
+    typing_rects_.clear();
+    if (editing_address_ && typing_keys_ && typing_into_) {
+        const char* what = typing_into_ == &ra_user_ ? "User name" : typing_into_ == &ra_password_ ? "Password" : "Address or code";
+        typing_rects_ = overlay_->keyboard(text_keys(typing_layer_), typing_key_, typing_secret_ ? std::string(typing_into_->size(), '*') : *typing_into_,
+                                           what, "", typing_pointer_);
     }
     if (trial_ == TrialStage::Loading) {  // the board, with the TV dark until the start line
         overlay_->board_back(0);

@@ -8,6 +8,7 @@
 
 #include "core/config.h"
 #include "input/input.h"
+#include "input/pad_keys.h"
 #include "ui/symbols.h"
 
 namespace offroad {
@@ -124,7 +125,14 @@ public:
     // A one-line bar of control hints along the bottom (or top) edge; returns its height.
     float hint_bar(const std::string& hints, float alpha, bool top = false);
     // A short message near the bottom that fades out.
+    // Longer messages stay longer.
     void toast(const std::string& msg, double seconds_since);
+    // The keyboard on the screen: returns each key's area for the mouse. `count`: how much of
+    // the room is used, or empty.
+    std::vector<SDL_FRect> keyboard(const std::vector<PadKey>& keys, int key, const std::string& typing, const std::string& what,
+                                    const std::string& count, SDL_FPoint pointer);
+    // Every picture kept for drawing text is gone with the graphics device: draw them again.
+    void forget_textures();
     void set_ui_scale(float k) { ui_scale_ = k; }
 
 private:
@@ -135,6 +143,10 @@ private:
     // A window taller than 16:9 makes the canvas taller (ex): the content moves down by dy and
     // the list reaches further; the kerb and the keys stay at the bottom.
     struct Canvas { float x = 0, y = 0, s = 1, ex = 0, dy = 0; } cv_;
+    // The Menu Size setting on the board, where the list and the TV share the window: `size`
+    // times the letters, `split` where the list ends, `tv` times the TV.
+    struct BoardSize { float size = 1, split = 700, tv = 1; };
+    BoardSize board_size() const;
     void begin_canvas();
     SDL_FPoint at(float x, float y) const { return {cv_.x + x * cv_.s, cv_.y + y * cv_.s}; }
     SDL_FRect area(float x, float y, float w, float h) const { return {cv_.x + x * cv_.s, cv_.y + y * cv_.s, w * cv_.s, h * cv_.s}; }

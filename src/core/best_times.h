@@ -1,8 +1,8 @@
 #pragma once
 // Time Trial results: the five best times on each track, kept in a small text file in the
 // game's data folder, one line per time: "<track>=<ticks>,<date>", where the track is the
-// game's number for it (0-15 on the arcade: the layout, plus 8 for the reverse direction)
-// and ticks are the race clock's.
+// game's number for it (0-15 on the arcade: the layout, plus 8 for the reverse direction; one
+// made from its file for a player's own track, from 1000 on) and ticks are the race clock's.
 #include <filesystem>
 #include <map>
 #include <string>
