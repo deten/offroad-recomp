@@ -2,6 +2,24 @@
 
 Notable changes, newest first.
 
+## [Unreleased]
+
+- Online play without port forwarding in most homes. The host reads out a short code, such as `SC07-2190-450F`, and friends type it to join. The game asks the home router to let them in, and when it won't, the host types the friend's code too. [docs/online-play.md](docs/online-play.md) says what is asked of whom, and what to do on the networks that still keep friends out. All players need this release: older ones are told so
+- Online: a guest that drops out gets its own seat back, strangers can no longer hold up a race or use a host to flood somebody else, and one side crashing no longer stalls the other
+- A controller that is unplugged or runs flat keeps its player's seat, and the game pauses and says whose it was. Before, the players behind it all moved up a seat in the middle of the race
+- The menus work with the left stick, and a held direction goes on by itself. Addresses, codes and passwords can be typed with a controller
+- The race's pause menu has Main Menu. Ending a game, restarting it as another version, switching a mod and saving over a used slot ask first
+- Menu Size works on the main menu and its pages, long lines there no longer overlap, and Exit is in sight with all three versions loaded
+- Wheels: the pull to the middle and the shake together now stay within half of the wheel's strength, as the guide always said; both at full could reach nearly all of it. The pull comes in over a second. Pedals that share an axis work, and turning the wheel skips a question in the setup
+- The controller test shows every button, stick and trigger, and goes back to the paused race it was opened from
+- Fixed: best times on your own tracks were lost the next time the game started
+- Fixed: a full disk could replace good saves, settings and best times with empty files
+- Fixed: files and folders with unusual characters in their names could stop the game
+- Fixed: the chosen sound output being unplugged left the game silent until it was started again
+- Fixed: motion of a gyro or trackpad during a pause steered the truck as the game went on
+- Fixed: a Time Trial on the SNES or NES version reset a game paused in the arcade version
+- Fixed: the comma key couldn't be given an action; a nitro on the right shoulder also changed the steering; a wheel set to another player did nothing online and in Time Trial; a small zip that unpacks to an enormous mod is refused
+
 ## [0.16.0] - 2026-12-21
 
 - Steering wheels and pedals, on every version of the game. A MOZA R12 and CRP2 pedals are recognised by name, with the pedals plugged into the base or into the computer: steering, gas and the shift paddles (nitro) work at once. So do MOZA's other bases. Any other wheel is set up in a minute under Options > Controls > Wheel and Pedals, where every button can be given an action. Turning the wheel a little turns the truck a little, on the SNES and NES too. This was made with pretend devices that describe themselves as these do, and has yet to meet a real wheel: if yours misbehaves, the controller test (F3) shows what the game sees
