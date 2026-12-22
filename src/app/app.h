@@ -375,6 +375,8 @@ private:
     std::vector<SDL_FRect> typing_rects_;
     SDL_FPoint typing_pointer_{-1, -1};
     void stop_typing();
+    // How to finish, beside what is typed with the keys; the keyboard on the screen has its own.
+    std::string typing_end() const { return typing_keys_ ? "" : " (" + key_symbol(SDL_SCANCODE_RETURN) + " done)"; }
     void type_letter(char c);
     void press_text_key(int key);
     bool typing_action(Action a);

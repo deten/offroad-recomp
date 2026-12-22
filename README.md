@@ -8,7 +8,7 @@
 
 ## Bring your game
 
-**The port knows nine versions of the game, across the arcade, the SNES and the NES. Eight are tested from real copies, start to finish line**, each with Time Trial and ghosts, online play, rewind, recompiled code and achievements. The ninth is built in and waiting for a copy. (The [HD art](#then-and-now) is for arcade revisions 4 and 3 and the SNES and NES cartridges, and the shared leaderboards for revision 4 and the USA cartridges.)
+**The port knows nine versions of the game, across the arcade, the SNES and the NES. Eight are tested from real copies, start to finish line**, each with Time Trial and ghosts, online play, rewind, recompiled code and achievements. The ninth is built in and waiting for a copy. (The [HD art](#then-and-now) is for arcade revisions 4 and 3, the Track-Pak and the SNES and NES cartridges, and the shared leaderboards for revision 4 and the USA cartridges.)
 
 You don't need a particular version, or all of them. Start with whichever you own and add others later: each one turns up in the main menu, keeps its own saves and shares your settings.
 
@@ -48,8 +48,8 @@ Every version the port knows, and what works in it. The last rows are the roadma
 | HD tile packs and mods | ✅ | ✅ | ✅ | 🧪 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | HD tracks with 3D trucks | ✅ | ✅ | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Track builder: draw your own track, widescreen too | ✅ | – | – | – | – | – | – | – | – |
-| **The road ahead** |  |  |  |  |  |  |  |  |  |
 | Your own tracks in HD | ✅ | – | – | – | – | – | – | – | – |
+| **The road ahead** |  |  |  |  |  |  |  |  |  |
 | Your own tracks in full races and online | 🚧 | – | – | – | – | – | – | – | – |
 | Custom tracks bigger than the screen | 🚧 | – | – | – | – | – | – | – | – |
 | A test with a real two-player Track-Pak | – | – | – | 🚧 | – | – | – | – | – |
@@ -101,7 +101,14 @@ Arcade sets that are split need `offroad.zip` beside them.
 
 ## Status
 
-**Status: Phase 13 in progress: a track builder. Drawing tracks, test drives and Time Trial on them work in the arcade version, in HD too; full races and online play on them come next.** The game runs from your own copy: both main-board Z80s, video, EEPROM, battery RAM, controls and the 80186 sound board. The Z80 code is recompiled to C and compiled on your PC when the game starts, and a scripted two-minute race runs identically recompiled and interpreted. A pause menu holds save states, options and exit, and a main menu plays the game's title and demo in a TV beside its choices. Rewind and run-ahead work; phase 3 waits only on a hands-on playtest. Phase 4 reads the game's RAM for events: rumble on nitro, jump landings, wall hits, bumps, laps and wins, rich presence, and Recomp Achievements through RecompLauncher's library, with the list drafted in [docs/achievements.md](docs/achievements.md) for review. Rev 3 and the Track-Pak have their own RAM maps, with an Arcade Revision choice in Options. Phase 5 added a CRT look, colour controls with gamma and colour-blind filters, a sharp pixel filter, a frame limit, sound options with music and effects volumes, a player assignment page and pausing in the background; [docs/steam-deck.md](docs/steam-deck.md) covers the Steam Deck and Steam Machine. Phase 6 packages it for RecompLauncher: Linux builds come from the Steam Runtime SDK, run on glibc 2.31 and later, and ship as an AppImage and a tarball; the achievement list waits on RecompLauncher's review. Phase 7 added the SNES version as a second base game: its cartridge loads, the game runs on a new 65816 core, its picture is drawn from title to race, its music and effects come from new SPC700 and sound-chip cores, and it plays in the window beside the arcade version with save states, rewind and run-ahead. Its 65816 code is recompiled like the Z80s', matching the interpreter cycle for cycle, and its RAM map gives it rumble, rich presence and its own draft achievements ([docs/snes-ram-map.md](docs/snes-ram-map.md)). Phase 8 added HD tile packs, online play, mods, slang shaders and RetroAchievements, each optional. Phase 9 let birth years run from 2000 and added a Time Trial to both versions. Phase 10 took the arcade version's online play to three. Phase 11 added the NES version: it plays in the window with sound, save states, rewind and online play, for up to four players, on new 6502, picture and sound cores, with its 6502 code recompiled like the others' and a RAM map for rumble, rich presence, Time Trial and its own draft achievements ([docs/nes-ram-map.md](docs/nes-ram-map.md)). Phase 12 takes in the cartridges of other regions, with 50 Hz models of both consoles, and starts from any one version. Phase 13 adds the track builder for arcade revision 4 ([docs/track-builder.md](docs/track-builder.md)): the port makes the ground, walls, lap zones and the computer trucks' line from a drawn road, and the game's own code races it; with the HD art on, the port paints the track in HD as it loads. See [docs/features.tsv](docs/features.tsv) for every feature's status, [CHANGELOG.md](CHANGELOG.md) for changes and [docs/phase0-research.md](docs/phase0-research.md) for the hardware reference and roadmap. Project page: https://deten.github.io/offroad-recomp/
+**Eight of the nine versions play from start to finish, alone, together or online.** What comes next is racing your own tracks in full races and online.
+
+- The game runs from your own copy, on models of each machine's processors, picture and sound. Its code is translated to C and compiled on your PC when the game starts, and gives the same race, frame for frame, as the interpreter it falls back to.
+- [docs/features.tsv](docs/features.tsv) lists every feature, and [CHANGELOG.md](CHANGELOG.md) what changed.
+- For the curious: the memory maps of the [arcade](docs/ram-map.md), [SNES](docs/snes-ram-map.md) and [NES](docs/nes-ram-map.md) versions, the [achievements](docs/achievements.md), and the [plan and hardware reference](docs/phase0-research.md).
+- [docs/steam-deck.md](docs/steam-deck.md) covers the Steam Deck and Steam Machine.
+
+Project page: https://deten.github.io/offroad-recomp/
 
 ## Running
 
@@ -152,7 +159,7 @@ Requires CMake 3.28+, Ninja and a C++20 compiler (MSVC 2022, GCC 12+ or Clang 15
 ```
 cmake --preset windows-release   # or linux-release
 cmake --build --preset windows-release
-ctest --preset windows-debug     # after a debug build
+ctest --preset windows-release
 ```
 
 On Linux, install SDL3's build dependencies first (see `.github/workflows/build.yml`).

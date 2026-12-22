@@ -1286,15 +1286,15 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         } else {
             std::error_code ec;
             const bool have = std::filesystem::exists(slot_path(slot_), ec);
-            v.push_back({Item::SaveState, {asked(Item::SaveState) ? "Replace What Is There? Press Again" : "Save State", "Slot " + std::to_string(slot_), true}});
+            v.push_back({Item::SaveState, {asked(Item::SaveState) ? "Press Again to Replace" : "Save State", "Slot " + std::to_string(slot_), true}});
             v.push_back({Item::LoadState, {"Load State", slot_label(slot_), true, have}});
         }
         v.push_back({Item::Options, {"Options"}});
         v.push_back({Item::ToHowTo, {"How to Play"}});
         if (!net_) v.push_back({Item::Edition, {"Version", edition_label(), true}});
         v.push_back({Item::ControllerTest, {"Controller Test"}});
-        if (!net_ && in_game()) v.push_back({Item::ToMain, {asked(Item::ToMain) ? "End This Game? Press Again" : "Main Menu"}});
-        v.push_back({Item::Exit, {asked(Item::Exit) ? "End This Game? Press Again" : "Exit Game"}});
+        if (!net_ && in_game()) v.push_back({Item::ToMain, {asked(Item::ToMain) ? "Press Again to End It" : "Main Menu"}});
+        v.push_back({Item::Exit, {asked(Item::Exit) ? "Press Again to End It" : "Exit Game"}});
     } else if (page_ == Page::Options) {
         v.push_back({Item::ToDisplay, {"Display"}});
         if (arcade_ || hd_art_fits()) v.push_back({Item::ToHdArt, {"HD Art"}});
@@ -1434,7 +1434,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         const double sp = settings_.speed_percent;
         const char* speed = sp == 100.0 ? (console_playing() ? "Normal" : "Arcade") : (sp > 60.0 && sp < 100.0) ? "60 Hz Lock" : "Half";
         v.push_back({Item::Speed, {"Game Speed", speed, true}});
-        v.push_back({Item::Rewind, {"Rewind (hold R / left trigger)", on_off(settings_.rewind), true}});
+        v.push_back({Item::Rewind, {"Rewind", on_off(settings_.rewind), true}});
         static const char* ahead[] = {"Off", "1 Frame", "2 Frames"};
         v.push_back({Item::RunAhead, {"Run-Ahead", ahead[std::clamp(settings_.run_ahead, 0, 2)], true}});
         v.push_back({Item::PauseUnfocused, {"Pause in Background", on_off(settings_.pause_unfocused), true}});
@@ -1443,7 +1443,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         if (arcade || (console_playing() && releases_.size() > 1)) {
             const std::string now = arcade ? game_set(romset_.version).title : releases_[0].region;
             const bool other = !version_choice_.empty() && version_choice_ != now;
-            v.push_back({Item::GameVersion, {asked(Item::GameVersion) ? "End This Game? Press Again" : other ? "Press to Restart as" : arcade ? "Arcade Revision" : "Cartridge",
+            v.push_back({Item::GameVersion, {asked(Item::GameVersion) ? "Press Again to End It" : other ? "Press to Restart as" : arcade ? "Arcade Revision" : "Cartridge",
                                              other ? version_choice_ : now, true}});
         }
         v.push_back({Item::Recompile, {"Recompiled Code", on_off(settings_.recompile), true}});
@@ -1464,9 +1464,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             if (st == RL_RA_SIGNED_OUT || st == RL_RA_SIGNING_IN) {
                 const bool typing_user = editing_address_ && typing_into_ == &ra_user_;
                 const bool typing_pass = editing_address_ && typing_into_ == &ra_password_;
-                v.push_back({Item::RaUser, {typing_user ? "User Name (" + key_symbol(SDL_SCANCODE_RETURN) + " done)" : "User Name",
+                v.push_back({Item::RaUser, {typing_user ? "User Name" + typing_end() : "User Name",
                                             ra_user_.empty() && !typing_user ? "(type it)" : ra_user_ + (typing_user ? "_" : "")}});
-                v.push_back({Item::RaPassword, {typing_pass ? "Password (" + key_symbol(SDL_SCANCODE_RETURN) + " done)" : "Password",
+                v.push_back({Item::RaPassword, {typing_pass ? "Password" + typing_end() : "Password",
                                                 ra_password_.empty() && !typing_pass ? "(type it)"
                                                     : std::string(ra_password_.size(), '*') + (typing_pass ? "_" : "")}});
                 v.push_back({Item::RaSignIn, {st == RL_RA_SIGNING_IN ? "Signing In..." : "Sign In", "", false,
@@ -1504,7 +1504,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 if (!m.snes_patches.empty()) which += which.empty() ? "SNES" : ", SNES";
                 if (!m.nes_patches.empty()) which += which.empty() ? "NES" : ", NES";
                 label += " (" + which + ")";
-                if (asked(Item::Mod) && sure_->row == int(v.size())) label = "This Restarts Your Game: Press Again";
+                if (asked(Item::Mod) && sure_->row == int(v.size())) label = "Press Again to Restart";
                 v.push_back({Item::Mod, {label, on_off(enabled), true, !online()}});
             }
         }
@@ -1592,7 +1592,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::NetHost, {"Host a Game", "Port " + std::to_string(settings_.net_port)}});
             std::string addr = settings_.net_address.empty() ? std::string("(type it)") : settings_.net_address;
             if (editing_address_ && typing_into_ == &settings_.net_address) addr = settings_.net_address + "_";
-            v.push_back({Item::NetAddress, {editing_address_ && typing_into_ == &settings_.net_address ? "Address (" + key_symbol(SDL_SCANCODE_RETURN) + " done)" : "Address to Join", addr}});
+            v.push_back({Item::NetAddress, {editing_address_ && typing_into_ == &settings_.net_address ? std::string("Address") + typing_end() : "Address or Code", addr}});
             v.push_back({Item::NetJoin, {"Join", "", false, !settings_.net_address.empty()}});
             v.push_back({Item::NetDelay, {"Input Delay (host)", std::to_string(settings_.net_delay) + (settings_.net_delay == 1 ? " frame" : " frames"), true}});
         } else {
@@ -3944,7 +3944,7 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::WheelReset: return "Put the wheel's settings back as they were";
         case Item::Seat1: case Item::Seat2: case Item::Seat3: case Item::Seat4: return "Choose, then press a button on that player's controller";
         case Item::Speed: return "Slower or faster than the original";
-        case Item::Rewind: return "Hold to go back a few seconds";
+        case Item::Rewind: return "Hold " + input_.button_symbols().rewind + " in a race to go back a few seconds";
         case Item::RunAhead: return "Cuts the delay between a press and the picture";
         case Item::PauseUnfocused: return "Pause when the window is in the background";
         case Item::Hints: return "The bar of controls along the edge of the screen";

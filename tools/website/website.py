@@ -231,7 +231,7 @@ def release_info(root, rel_json):
                 name = a.get("name", "")
                 label = "Windows" if "Windows" in name else "Linux" if "Linux" in name else name
                 url = a.get("browser_download_url", "")
-                if url.startswith("https://github.com/"):
+                if url.startswith("https://github.com/") and not name.endswith(".txt"):  # the checksums aren't a download to offer
                     assets.append((label, name, int(a.get("size", 0)), url))
             assets.sort(key=lambda x: ("Windows", "Linux").index(x[0]) if x[0] in ("Windows", "Linux") else 2)
             day = (r.get("published_at") or "")[:10]
@@ -293,12 +293,12 @@ def read_roadmap(root, problems):
 
 
 def current_phase(root, problems):
-    """The phase the README's status line names: '**Status: Phase 3 in progress.**'
-    or '**Status: Phase 3 done.**'. Returns its number and which of the two it is."""
-    p = root / README
-    m = re.search(r"\*\*Status: Phase (\d+) (in progress|done)[^*]*\*\*", p.read_text(encoding="utf-8") if p.exists() else "")
+    """The roadmap's own line on where it stands: '**Phase 3 is in progress.**' or
+    '**Phase 3 is done.**'. Returns its number and which of the two it is."""
+    p = root / RESEARCH
+    m = re.search(r"\*\*Phase (\d+) is (in progress|done)\.\*\*", p.read_text(encoding="utf-8") if p.exists() else "")
     if not m:
-        problems.append(f"{README}: no '**Status: Phase N ...**' line")
+        problems.append(f"{RESEARCH}: no '**Phase N is in progress.**' line")
         return 0, ""
     return int(m.group(1)), m.group(2)
 
@@ -325,7 +325,7 @@ def games(versions):
     w = ['<p class="shout">Got a copy? Bring it.</p>\n<p class="what">You don\'t need a particular one, or all of them. '
          'Start with whichever you own, and add others later: every version you add turns up in the main menu.</p>\n'
          '<p class="what">Every tested version has Time Trial with ghosts, online play, rewind, '
-         'recompiled code and achievements. The HD art is for arcade revisions 4 and 3 and the SNES and NES cartridges.</p>\n<h3>The versions</h3>\n<div class="tw"><table class="vt">\n<thead><tr><th>Version</th><th>Your file</th>'
+         'recompiled code and achievements. The HD art is for arcade revisions 4 and 3, the Track-Pak and the SNES and NES cartridges.</p>\n<h3>The versions</h3>\n<div class="tw"><table class="vt">\n<thead><tr><th>Version</th><th>Your file</th>'
          '<th>Frames a second</th><th></th></tr></thead>\n<tbody>\n']
     for v in versions:
         cls, tag = VERSION_STATUS[v["status"]]
@@ -364,6 +364,7 @@ def sections(root, problems, rel_json=None):
     shots = read_screens(root, problems)
     versions = read_versions(root, problems)
     count = number(len(versions))
+    tested = sum(v["status"] == "tested" for v in versions)
     secs = []
     if rel:
         rel_url = f"{REPO}/releases/tag/{rel['tag']}"
@@ -386,8 +387,7 @@ def sections(root, problems, rel_json=None):
                  f'<img src="screens/{CONTROLS[0]}" alt="{esc(CONTROLS[1])}" width="1124" height="140" loading="lazy"></figure>\n<ul class="hi">\n'
                  + "".join(f'<li><b>{esc(t)}</b><span>{esc(x)}</span></li>\n' for t, x in HIGHLIGHTS)
                  + f'</ul>\n<h3>The game</h3>\n<p class="what">{esc(GAME)}</p>\n'
-                 f'<p class="headline">Status: <strong>Phase {phase} {stage}</strong> · '
-                 f'{works} of {len(game)} arcade features work'
+                 f'<p class="headline">Status: <strong>{number(tested)} of {number(len(versions))} versions play from start to finish</strong>'
                  + (f' · latest release {rel_line}' if rel else "") + '</p>\n'
                  '<p class="note">Bring your own files. This project ships no game code, graphics, sound or data: '
                  'you need your own copy of any one of these versions.</p>\n'))
@@ -415,7 +415,7 @@ def sections(root, problems, rel_json=None):
         w.append(f'<li class="row"><span class="tag t-{cls}">{tag}</span><div class="rt"><b>{esc(r["feature"])}</b>'
                  f'{note}</div></li>\n')
     w.append("</ul>\n")
-    secs.append(("status", "Status", f"Phase {phase} {stage}. {works} of {len(game)} arcade features work.", "".join(w)))
+    secs.append(("status", "Status", f"{works} of {len(game)} parts of the arcade game work.", "".join(w)))
 
     # Features the port adds.
     avail = [r for r in port if r["status"] == "available"]
@@ -481,7 +481,7 @@ def sections(root, problems, rel_json=None):
     if not log:
         w.append("<li>No entries yet.</li>\n")
     w.append("</ul>\n" + more(f"{REPO}/blob/main/CHANGELOG.md", "The full changelog"))
-    secs.append(("progress", "Progress", f"The roadmap, phase by phase, and the newest changes. Now: phase {phase} {stage}.", "".join(w)))
+    secs.append(("progress", "Progress", "The roadmap, step by step, and the newest changes.", "".join(w)))
 
     # About.
     secs.append(("about", "About", "How it works: an exact model of each machine, then static recompilation.",

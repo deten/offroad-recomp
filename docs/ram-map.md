@@ -135,6 +135,7 @@ Four records of 0x100 bytes from E100: red (player 1), yellow (player 2), blue (
 | Offset | Meaning | How it was confirmed |
 |---|---|---|
 | +68 | Nitros left | Player 1's steps 20 → 19 → 18 → 17 on the frames the HUD does, after nitro presses; carries over between races and goes up when one is bought |
+| +69–6C | Upgrades bought: tyres, shocks, top speed, acceleration | Each goes from 0 to 1 when that part is bought in the Speed Shop, as the money falls by its price (40, 60, 100 and 80 thousand) |
 | +72–73 | Money, in thousands of dollars (16-bit) | 0 → 70 at the end of a race that paid "$70,000", → 120 with the $50,000 continue bonus, → 110 after buying a nitro; passes 255 over long sessions |
 | +74 | Finishing place, 1–4, set for all trucks when the race ends; 0 while racing | Matches the results screen (player 4th, Ironman 1st) |
 | +76 | 1 when a player drives the truck (during a race) | Red only in one-player games, red and yellow in two-player games, none in demo races |
@@ -248,7 +249,6 @@ Found by matching each version's code with rev 4's, its addresses left out, then
 
 ## Still to find
 
-- Upgrade levels bought in the Speed Shop (tyres, shocks, acceleration, top speed).
 - Each truck's own finishing time: the race ends when the winner finishes, so the others may not have one. Lap times can be read off the race clock (E515) as each truck's laps (+86) step.
 - The track records and players' best and average times the results screen shows ("Record (XXX): 99.99", "Avg", "Best"). E984–E994 held BCD 99 99 … through a race, the default record for each track.
 - The two-player Track-Pak, once someone has that romset.

@@ -448,6 +448,8 @@ How it works:
 
 ## 10. Roadmap (updated)
 
+**Phase 13 is in progress.** Drawing tracks, test drives and Time Trial on them work, in HD too; full races and online play on them come next.
+
 | Phase | Deliverable | Achievements and enhancement work in this phase |
 |---|---|---|
 | 0 | This research doc | Achievements, enhancements and the Original View button defined (§7–9) |
