@@ -6,8 +6,9 @@
 #include <cctype>
 #include <cstdio>
 #include <system_error>
+#include <utility>
 
-#include "core/paths.h"
+#include "present/hd_picture.h"
 
 namespace offroad {
 
@@ -30,21 +31,11 @@ bool parse_hex(const std::string& s, std::size_t at, std::size_t n, std::uint64_
 
 // A PNG as XRGB pixels, HdPack::kClear where less than half opaque; empty when it can't be read.
 std::vector<std::uint32_t> load_png(const std::filesystem::path& file, int& w, int& h) {
-    std::vector<std::uint32_t> px;
-    SDL_Surface* s = SDL_LoadPNG(path_to_utf8(file).c_str());
-    if (!s) return px;
-    SDL_Surface* c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ARGB8888);
-    SDL_DestroySurface(s);
-    if (!c) return px;
-    w = c->w;
-    h = c->h;
-    px.resize(std::size_t(w) * std::size_t(h));
-    for (int y = 0; y < h; ++y) {
-        const auto* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(c->pixels) + std::size_t(y) * std::size_t(c->pitch));
-        for (int x = 0; x < w; ++x)
-            px[std::size_t(y) * std::size_t(w) + std::size_t(x)] = (row[x] >> 24) >= 0x80 ? row[x] & 0xffffff : HdPack::kClear;
-    }
-    SDL_DestroySurface(c);
+    Picture p = load_picture(file);
+    w = p.w;
+    h = p.h;
+    std::vector<std::uint32_t> px = std::move(p.px);
+    for (std::uint32_t& c : px) c = (c >> 24) >= 0x80 ? c & 0xffffff : HdPack::kClear;
     return px;
 }
 
@@ -74,20 +65,18 @@ void HdPack::clear() {
 bool HdPack::load(const std::filesystem::path& dir, std::string& error) {
     clear();
     std::error_code ec;
-    std::vector<std::filesystem::path> files;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
-        if (!e.is_regular_file(ec)) continue;
-        std::string ext = path_to_utf8(e.path().extension());
+    std::vector<std::filesystem::path> files = list_folder(dir, false, ec);
+    std::erase_if(files, [](const std::filesystem::path& f) {
+        std::string ext = path_text(f.extension());
         for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (ext == ".png") files.push_back(e.path());
-    }
+        return ext != ".png";
+    });
     if (ec) {
         error = "can't read the folder";
         return false;
     }
-    std::sort(files.begin(), files.end());
     for (const auto& f : files) {
-        const std::string stem = path_to_utf8(f.stem());
+        const std::string stem = path_text(f.stem());
         Key k{};
         std::uint64_t colours = 0;
         if (stem.size() == 16 && parse_hex(stem, 0, 16, k.tile)) {
@@ -235,7 +224,7 @@ int TileDumper::dump_pixels(const PixelTiles& tiles) {
             auto* row = reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(surf->pixels) + std::size_t(y) * std::size_t(surf->pitch));
             for (int x = 0; x < 8; ++x) row[x] = r.argb[std::size_t(y * 8 + x)];
         }
-        if (SDL_SavePNG(surf, path_to_utf8(file).c_str())) ++added;
+        if (SDL_SavePNG(surf, path_text(file).c_str())) ++added;
         SDL_DestroySurface(surf);
     }
     return added;
@@ -264,7 +253,7 @@ int TileDumper::dump(const std::uint16_t* /*pens*/, const std::uint32_t* palette
             for (int x = 0; x < 8; ++x)
                 row[x] = 0xff000000u | palette[s.group * 8 + tiles.pixels[std::size_t(s.tile) * 64 + std::size_t(y) * 8 + std::size_t(x)]];
         }
-        if (SDL_SavePNG(surf, path_to_utf8(file).c_str())) ++added;
+        if (SDL_SavePNG(surf, path_text(file).c_str())) ++added;
         SDL_DestroySurface(surf);
     }
     return added;

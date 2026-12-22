@@ -10,6 +10,9 @@ namespace offroad {
 namespace {
 constexpr int kMaxW = 432;  // the widest picture: a widescreen custom track, 427
 constexpr int kMaxH = FrameBuffer::kHeight;
+// The longest a scene is held, in frames: the Track-Pak draws a new list of sprites only every
+// 81 frames while its trucks wait for the start.
+constexpr int kMostHeld = 90;
 
 std::uint64_t settings_key(const PresentSettings& s) {
     return std::uint64_t(s.crt) | std::uint64_t(s.crt ? s.scanlines : 0) << 1 | std::uint64_t(s.brightness + 64) << 8 |
@@ -37,15 +40,24 @@ Presenter::Presenter(SDL_Renderer* r)
     scanline_rects_.resize(kMaxH);
 }
 
-Presenter::~Presenter() {
-    for (auto& s : slot_) {
-        if (s.tex) SDL_DestroyTexture(s.tex);
-        if (s.crt) SDL_DestroyTexture(s.crt);
-        if (s.hd) SDL_DestroyTexture(s.hd);
-    }
-    for (auto* t : sharp_)
+Presenter::~Presenter() { remake(nullptr); }
+
+void Presenter::remake(SDL_Renderer* r) {
+    auto release = [](SDL_Texture*& t, int& w, int& h) {
         if (t) SDL_DestroyTexture(t);
-    if (border_) SDL_DestroyTexture(border_);
+        t = nullptr;
+        w = h = 0;
+    };
+    for (auto& s : slot_) {
+        release(s.tex, s.tex_w, s.tex_h);
+        release(s.crt, s.crt_w, s.crt_h);
+        release(s.hd, s.hd_w, s.hd_h);
+        s.hd_shown = false;
+        s.built_serial = 0;
+    }
+    for (int i = 0; i < 2; ++i) release(sharp_[i], sharp_w_[i], sharp_h_[i]);
+    release(border_, border_w_, border_h_);
+    r_ = r;
 }
 
 void Presenter::set_hd_pack(const HdPack* pack) {
@@ -94,7 +106,31 @@ void Presenter::submit(const FrameBuffer& fb) {
         s.board_y = fb.board_y;
         s.light = fb.light;
     }
+    // Scenes go by the background; so does knowing whether it is still the same place.
+    s.ground = hd_scenes_ && !hd_scenes_->empty() && fb.has_spans && fb.tiles ? view_hash(*fb.tiles, fb.spans) : 0;
     s.serial = ++serial_;
+    hold_scene(s, slot_[cur_ ^ 1]);
+}
+
+void Presenter::hold_scene(const Slot& now, const Slot& before) {
+    if (now.has_sprites || !now.ground) {
+        held_.serial = 0;
+        return;
+    }
+    if (!held_.serial && before.has_sprites && before.serial) {
+        held_ = before;
+        held_.tex = held_.crt = held_.hd = nullptr;  // those stay the slot's
+        held_for_ = 0;
+    }
+    if (!held_.serial) return;
+    bool same = held_.ground == now.ground && held_.direct == now.direct && held_.w == now.w && held_.h == now.h;
+    if (same && now.direct) {  // a custom track, on the ground of the one it stands in for: by its picture
+        const std::size_t n = std::size_t(now.w) * std::size_t(now.h);
+        std::size_t equal = 0;
+        for (std::size_t i = 0; i < n; ++i) equal += held_.xrgb[i] == now.xrgb[i];
+        same = equal * 10 > n * 7;
+    }
+    if (!same || ++held_for_ > kMostHeld) held_.serial = 0;
 }
 
 void Presenter::build(Slot& slot, const PresentSettings& s) {
@@ -171,7 +207,10 @@ void Presenter::make_hd_lut(const PresentSettings& s) {
 
 // The frame as an HD scene, when the pack has one for it.
 bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL_FRect& dst) {
-    if (!s.hd_tiles || s.crt || s.shader || !hd_scenes_ || hd_scenes_->empty() || !slot.has_sprites) return false;
+    // A shader draws the picture itself; one that isn't there (it failed) is in no one's way.
+    const bool shader = s.shader && shader_ && shader_->loaded();
+    if (!s.hd_tiles || s.crt || shader || !hd_scenes_ || hd_scenes_->empty()) return false;
+    if (!slot.has_sprites) return held_.serial && draw_scene(held_, s, dst);
     const bool neutral = s.neutral_colour();
     if (!neutral) make_hd_lut(s);
     HdScenes::Frame f;
@@ -185,7 +224,7 @@ bool Presenter::draw_scene(const Slot& slot, const PresentSettings& s, const SDL
     board_at_ = BoardPlace{slot.board_x, slot.board_y, 0, 0, 0, 0, 0};
     f.board_at = slot.board_x >= 0 ? &board_at_ : nullptr;
     f.light = slot.light;
-    f.view = slot.scene ? slot.scene : view_hash(*slot.tiles, slot.spans);
+    f.view = slot.scene ? slot.scene : slot.ground ? slot.ground : view_hash(*slot.tiles, slot.spans);
     f.width = slot.w;
     f.height = slot.h;
     f.serial = slot.serial;
@@ -255,6 +294,7 @@ void Presenter::blit(SDL_Texture* src, int src_w, int src_h, const SDL_FRect& ds
 }
 
 void Presenter::draw(const PresentSettings& s, double blend_t, const SDL_FRect* into) {
+    if (!r_) return;
     int out_w = 0, out_h = 0;
     SDL_GetCurrentRenderOutputSize(r_, &out_w, &out_h);
     Slot& cur = slot_[cur_];

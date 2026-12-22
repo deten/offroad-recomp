@@ -681,11 +681,13 @@ void draw_extras(const TrackDesc& t, const Road& road, const Field& f, int k, Hd
 
 } // namespace
 
-bool draw_hd(const TrackDesc& t, int k, HdTrack& out, const HdLight& light) {
+bool draw_hd(const TrackDesc& t, int k, HdTrack& out, const HdLight& light, const std::atomic<bool>* stop) {
+    auto stopped = [&] { return stop && stop->load(std::memory_order_relaxed); };
     if (t.path.size() < 3 || k < 1) return false;
     const Road road = make_road(t);
-    if (road.c.empty()) return false;
+    if (road.c.empty() || stopped()) return false;
     const Field f = make_field(t, road);
+    if (stopped()) return false;
     const Painter paint(t, road, f, light);
     const int W = screen_width(t.world);
     out.w = W * k, out.h = 240 * k;
@@ -696,6 +698,7 @@ bool draw_hd(const TrackDesc& t, int k, HdTrack& out, const HdLight& light) {
     std::vector<std::uint8_t> what(size, 0);
     const double step = 1.0 / k;
     each_row(out.h, [&](int py) {
+        if (stopped()) return;
         for (int px = 0; px < out.w; ++px) {
             const Painter::Hit hit = paint.trace((px + .5) * step, (py + .5) * step);
             double lit = 1;
@@ -708,6 +711,7 @@ bool draw_hd(const TrackDesc& t, int k, HdTrack& out, const HdLight& light) {
     });
     // Where what is seen changes, four looks a pixel, for smooth edges.
     each_row(out.h, [&](int py) {
+        if (stopped()) return;
         for (int px = 0; px < out.w; ++px) {
             const std::size_t i = std::size_t(py) * std::size_t(out.w) + std::size_t(px);
             bool edge = false;
@@ -728,9 +732,10 @@ bool draw_hd(const TrackDesc& t, int k, HdTrack& out, const HdLight& light) {
             out.back[i] = 0xff000000u | std::uint32_t(r / 4 + .5) << 16 | std::uint32_t(g / 4 + .5) << 8 | std::uint32_t(b / 4 + .5);
         }
     });
+    if (stopped()) return false;
     paint.props(out, k);
     draw_extras(t, road, f, k, out);
-    return true;
+    return !stopped();
 }
 
 } // namespace offroad::track

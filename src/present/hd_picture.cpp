@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
+#include <exception>
 #include <fstream>
+#include <sstream>
 
 #include "core/paths.h"
 
@@ -11,7 +14,28 @@ namespace offroad {
 
 Picture load_picture(const std::filesystem::path& file) {
     Picture p;
-    SDL_Surface* s = SDL_LoadPNG(path_to_utf8(file).c_str());
+    if (file.empty()) return p;
+    // Read here, not by SDL, which takes only names that are valid UTF-8.
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    const std::streamoff size = in ? std::streamoff(in.tellg()) : 0;
+    if (size < 24 || size > (std::streamoff(1) << 28)) return p;
+    std::vector<char> bytes(static_cast<std::size_t>(size));
+    if (!in.seekg(0).read(bytes.data(), size)) return p;
+    // The size is in the first piece of a PNG: a small file can ask for any amount of memory.
+    auto word = [&](std::size_t at) {
+        std::uint32_t v = 0;
+        for (std::size_t i = 0; i < 4; ++i) v = v << 8 | std::uint8_t(bytes[at + i]);
+        return v;
+    };
+    constexpr std::uint32_t kMostAcross = 16384;
+    constexpr std::uint64_t kMostPixels = 64u << 20;
+    const std::uint32_t across = word(16), down = word(20);
+    if (across > kMostAcross || down > kMostAcross || std::uint64_t(across) * down > kMostPixels) {
+        SDL_Log("HD picture %s: too large", path_text(file).c_str());
+        return p;
+    }
+    SDL_IOStream* io = SDL_IOFromConstMem(bytes.data(), bytes.size());
+    SDL_Surface* s = io ? SDL_LoadPNG_IO(io, true) : nullptr;
     if (!s) return p;
     SDL_Surface* c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ARGB8888);
     SDL_DestroySurface(s);
@@ -135,6 +159,102 @@ std::vector<std::pair<std::string, std::string>> read_settings(const std::filesy
         v.emplace_back(trim(line.substr(0, eq)), trim(line.substr(eq + 1)));
     }
     return v;
+}
+
+std::string path_text(const std::filesystem::path& p) {
+    try {
+        return path_to_utf8(p);
+    } catch (const std::exception&) {  // half a character, which Windows allows in a name
+        return {};
+    }
+}
+
+namespace {
+
+bool valid_utf8(const std::string& s) {
+    for (std::size_t i = 0; i < s.size();) {
+        const auto c = static_cast<unsigned char>(s[i]);
+        const int more = c < 0x80 ? 0 : c >= 0xc2 && c < 0xe0 ? 1 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xf0 && c < 0xf5 ? 3 : -1;
+        if (more < 0 || i + std::size_t(more) >= s.size()) return false;
+        std::uint32_t v = more ? c & (0x3fu >> more) : c;
+        for (int k = 1; k <= more; ++k) {
+            const auto d = static_cast<unsigned char>(s[i + std::size_t(k)]);
+            if ((d & 0xc0) != 0x80) return false;
+            v = v << 6 | (d & 0x3f);
+        }
+        if ((more == 2 && (v < 0x800 || (v >= 0xd800 && v < 0xe000))) || (more == 3 && (v < 0x10000 || v > 0x10ffff))) return false;
+        i += std::size_t(more) + 1;
+    }
+    return true;
+}
+
+// Names Windows takes for a device in any folder: opening one can wait for ever.
+bool device_name(const std::string& part) {
+    std::string s = part.substr(0, part.find('.'));
+    while (!s.empty() && s.back() == ' ') s.pop_back();
+    for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
+    if (s == "CON" || s == "PRN" || s == "AUX" || s == "NUL" || s == "CONIN$" || s == "CONOUT$") return true;
+    return s.size() == 4 && (s.rfind("COM", 0) == 0 || s.rfind("LPT", 0) == 0) && std::isdigit(static_cast<unsigned char>(s[3]));
+}
+
+} // namespace
+
+std::filesystem::path pack_file(const std::filesystem::path& pack, const std::filesystem::path& dir, const std::string& name) {
+    const bool utf8 = valid_utf8(name);
+    auto refuse = [&]() -> std::filesystem::path {
+        SDL_Log("HD pack %s: \"%s\" is not a file of the pack's", path_text(pack).c_str(), utf8 ? name.c_str() : "?");
+        return {};
+    };
+    if (name.empty() || !utf8) return refuse();
+    std::string s = name;
+    std::replace(s.begin(), s.end(), '\\', '/');
+    if (s.front() == '/' || s.find(':') != std::string::npos ||
+        std::any_of(s.begin(), s.end(), [](char c) { return static_cast<unsigned char>(c) < 32; }))
+        return refuse();
+    // The folders from the pack's own down to the file: ".." may go no higher than the pack.
+    std::vector<std::filesystem::path> parts;
+    for (const auto& part : dir.lexically_relative(pack))
+        if (part == "..") return refuse();
+        else if (part != ".") parts.push_back(part);
+    std::istringstream in(s);
+    std::string part;
+    while (std::getline(in, part, '/')) {
+        if (part.empty() || part == ".") continue;
+        if (part == "..") {
+            if (parts.empty()) return refuse();
+            parts.pop_back();
+            continue;
+        }
+        if (device_name(part)) return refuse();
+        parts.push_back(path_from_utf8(part));
+    }
+    if (parts.empty()) return refuse();
+    std::filesystem::path file = pack;
+    for (const auto& q : parts) file /= q;
+    return file;
+}
+
+bool read_numbers(const std::string& text, float* out, int count, float low, float high) {
+    std::istringstream in(text);
+    std::vector<float> v;
+    for (int i = 0; i < count; ++i) {
+        double d = 0;
+        if (!(in >> d) || !std::isfinite(d) || d < double(low) || d > double(high)) return false;
+        v.push_back(float(d));
+    }
+    std::copy(v.begin(), v.end(), out);
+    return true;
+}
+
+std::vector<std::filesystem::path> list_folder(const std::filesystem::path& dir, bool folders, std::error_code& ec) {
+    std::vector<std::filesystem::path> all;
+    std::filesystem::directory_iterator it(dir, ec);
+    for (const std::filesystem::directory_iterator end; !ec && it != end; it.increment(ec)) {
+        std::error_code why;
+        if (folders ? it->is_directory(why) : it->is_regular_file(why)) all.push_back(it->path());
+    }
+    std::sort(all.begin(), all.end());
+    return all;
 }
 
 } // namespace offroad

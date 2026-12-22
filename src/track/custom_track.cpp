@@ -308,6 +308,21 @@ bool build(const TrackDesc& t, BuiltTrack& out, Field& field, std::string* error
             if (sx < 1 || sx > PW - 1 || sy < 2 || sy > 239) return fail_at({x, y}, "part of the road is off the screen");
         }
 
+    // The game keeps trucks to 1..world-1 across and 1..44 away, wherever the road goes. A road
+    // that runs a little past that has its walls inside it (below); more, and part of it would be
+    // out of reach.
+    for (std::size_t i = 0; i < n; ++i)
+        for (const double s : {road.half[i], -road.half[i]}) {
+            const double x = road.c[i].x + road.nor[i].x * s, y = road.c[i].y + road.nor[i].y * s;
+            if (std::max({1 - x, x - (WX - 1), 1 - y, y - WY}) <= .75) continue;
+            std::size_t near = 0;
+            double best = 1e18;
+            for (std::size_t q = 0; q < t.path.size(); ++q)
+                if (const double d = std::hypot(t.path[q].x - x, t.path[q].y - y); d < best) best = d, near = q;
+            return fail_at({std::clamp(x, 0.0, double(WX)), std::clamp(y, 0.0, double(WY))},
+                           "the road at corner " + std::to_string(near + 1) + " runs past where trucks can go");
+        }
+
     // The lap zones: about six cells of road each, the box round that piece of road; the
     // last a strip on the line.
     struct Zone { int x0, x1, y0, y1, kind; double length; };
@@ -394,7 +409,7 @@ bool build(const TrackDesc& t, BuiltTrack& out, Field& field, std::string* error
             int walls = 0;
             for (int q = 0; q < 4; ++q) {
                 const double px = x + kQuarter[q].x, py = y + kQuarter[q].y;
-                off[q] = px < 1 || px > WX - 1 || py < 1 || field.get(field.edge, px, py) > 0;
+                off[q] = px < 1 || px > WX - 1 || py < 1 || py > WY - .5 || field.get(field.edge, px, py) > 0;
                 walls += off[q];
             }
             if (walls == 4 && field.get(field.edge, x + .5, y + .5) > 1.5) {

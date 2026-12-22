@@ -35,7 +35,8 @@ public:
     HdScreens(const HdScreens&) = delete;
     HdScreens& operator=(const HdScreens&) = delete;
 
-    bool add(const std::filesystem::path& dir);  // false: the folder holds no screen
+    // A folder of the pack; false: it holds no screen.
+    bool add(const std::filesystem::path& pack, const std::filesystem::path& dir);
     void preload();                              // reads every screen's pictures, on a thread each
     void wait();                                 // ...until all are there, for tests
     void clear();

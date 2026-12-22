@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -27,7 +28,8 @@ namespace offroad {
 // draws it.
 //
 // A pack keeps its scenes in folders under `scenes`, each with a scene.txt of "name = value"
-// lines ('#' starts a comment); file names are relative to the scene's folder:
+// lines ('#' starts a comment); file names are relative to the scene's folder, and stay inside
+// the pack's:
 //   view       = which screen this is: 16 hex digits, a hash of the background's tiles
 //   background = background.png   the whole screen, 4:3, as large as you like (4K: 3840x2880)
 //   depth      = depth.png        what stands in front of a truck. Same view, any size: red and
@@ -67,6 +69,9 @@ public:
     // Finds the scenes in a pack's folder; their pictures load when first seen. Returns how many.
     int load(const std::filesystem::path& pack);
     void clear();
+    // Lets go of every texture; they are made again as they are drawn, with this renderer. For
+    // when the graphics device is reset, or (nullptr, then the new one) replaced.
+    void remake(SDL_Renderer* r);
     bool empty() const { return entries_.empty() && screens_.empty(); }
     // Waits for the scene of this view to load, for tests and screenshots.
     bool wait(std::uint64_t view);
@@ -81,13 +86,16 @@ public:
     // A scene no pack has a picture of, made on a thread of its own: `draw` gives the picture,
     // in the arcade's camera on a screen `width` wide and 240 high; the trucks, the pickups and
     // their colours are those of the pack's scene of view `like`. It takes the place of the one
-    // made before, and stays until the pack is let go. False when the pack has no `like`.
+    // made before, and stays until the pack is let go. False when the pack has no `like`. It
+    // never waits, also when the one before is still being made: that one ends by itself.
     struct Made {
         int width = 320;
         Picture back;                      // the picture, as large as you like
         int dw = 0, dh = 0;
         std::vector<float> height;         // dw x dh: what each pixel shows, in track units
         std::vector<std::uint8_t> sunlit;  // dw x dh: how much sun falls there, 0-255
+        // Turns true when the picture is no longer wanted: `draw` may then give up (return false).
+        const std::atomic<bool>* stop = nullptr;
     };
     bool make(std::uint64_t view, std::uint64_t like, std::function<bool(Made&)> draw);
     // Whether there is a scene of this view, or one is being made.
@@ -122,21 +130,28 @@ private:
         std::shared_ptr<Scene> scene;  // once loaded, while it is on screen or expected
         bool failed = false;
         bool made = false;  // by make(): kept once loaded
+        std::shared_ptr<std::atomic<bool>> stop;  // see Made::stop
     };
-    static void start(Entry& e);
+    void start(Entry& e);
     static bool collect(Entry& e);  // takes a finished load: true when the scene is there
-    struct Layer;  // a piece of the picture made on the CPU: its texture and place
+    void reap();  // forgets the pictures let go of that have ended
+    class Crew;
+    struct Thing;
+    struct Layer;
     struct Spin {  // how far a truck's wheels have turned
         float angle = 0, x = 0, y = 0;
         bool known = false;
     };
     Scene* scene_for(std::uint64_t view);
     void keep_left_sprites(const Frame& f);
+    std::vector<std::uint8_t> find_fresh_ink(const Frame& f, bool arcade);
     void release_textures();
     template <typename Tune> void make_board(SDL_Renderer* r, const RaceBoard& b, float k, std::uint64_t key, const Tune& tune);
 
     HdScreens screens_;  // the folders that hold a screen: see hd_screen.h
+    std::filesystem::path pack_;
     std::vector<Entry> entries_;
+    std::vector<std::future<std::shared_ptr<Scene>>> retired_;  // made for nothing, not yet ended
     std::shared_ptr<Scene> scene_;
     std::uint64_t scene_view_ = 0;
 
@@ -160,8 +175,10 @@ private:
     int name_of_ = -1;
     float board_k_ = 0;
     std::uint64_t board_key_ = 0;
+    std::unique_ptr<Crew> crew_;                  // the threads that draw
+    std::vector<std::unique_ptr<Thing>> things_;  // what they draw
     std::vector<Layer> layers_;
-    std::size_t layers_used_ = 0, shadows_ = 0;  // the shadows come first
+    std::size_t shadows_ = 0;  // so many of the layers are shadows, which come first
     std::uint64_t drawn_serial_ = 0, drawn_key_ = 0;
     int drawn_w_ = 0, drawn_h_ = 0;
     std::array<Spin, 8> spin_;
@@ -174,6 +191,11 @@ private:
     std::vector<std::uint8_t> owner_;
     std::vector<std::uint16_t> pens_;
     std::uint64_t sprites_view_ = 0;
+
+    // The ink no sprite has: which, and since when (a frame's serial; 0: before this view).
+    std::vector<std::uint8_t> loose_ink_;
+    std::vector<std::uint64_t> loose_since_;
+    std::uint64_t loose_view_ = 0, loose_serial_ = 0;
 };
 
 // Which screen a frame shows: a hash of its background tiles, whatever ROM they come from.
