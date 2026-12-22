@@ -1591,8 +1591,8 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                 info("There is newer HD art for this version of the game.");
                 info("It downloads while you play.");
             } else {
-                info("New art for every track and truck of the arcade, SNES and NES versions. The game plays the same, and " +
-                     input_.button_symbols().view + " flips to the 1989 picture at any time.");
+                info("New art for every track and truck, on all three versions.");
+                info("The game plays the same, and " + input_.button_symbols().view + " shows the original picture.");
                 info("It comes from GitHub.");
             }
             v.push_back({Item::HdArtGet, {(update ? "Update: " : "Install: ") + mb(s.to_fetch) + " download"}});
