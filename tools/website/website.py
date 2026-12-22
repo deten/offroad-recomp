@@ -49,7 +49,7 @@ HIGHLIGHTS = (
     ("Your buttons, on screen", "Menus and hints show your own controller: Xbox, PlayStation, Switch or Steam Deck. Pick up the keyboard and they turn into keys."),
     ("Chase your own ghost", "Time Trial puts you alone on any track. Your best run drives beside you, and your five best times are kept for every track."),
     ("Build your own tracks", "Drag a road into shape, put jumps, water and rocks on it, and drive it a second later. Widescreen too. For arcade revision 4."),
-    ("Race friends online", "Two on the SNES, three on the arcade, four on the NES. Rollback netcode, and friends can join mid-race."),
+    ("Race friends online", "Two on the SNES, three on the arcade, four on the NES. Read out a short code and they are in, even mid-race: most homes need no router settings."),
     ("Four trucks, one couch", "The NES version seats four players with any controllers. The arcade takes three, the SNES two."),
     ("Missed the jump? Rewind", "Hold a button to run the last 18 seconds backwards. Four save slots when you need more."),
     ("Any picture you like", "CRT look, scanlines, shaders, sharp pixels or the original picture, changed at any moment."),
@@ -459,7 +459,7 @@ def sections(root, problems, rel_json=None):
         '<tr><td>Controls</td><td>Keyboard, or up to three controllers (four on the NES version); the Steam Controller\'s gyro and trackpads work for steering, and so do steering wheels with pedals</td></tr>\n'
         '</tbody></table></div>\n'
         '<h3>What goes online</h3>\n<p>Nothing unless you choose it. There is no update check and no telemetry. The HD art downloads from GitHub when you ask for it. Online Play connects to the '
-        'players you race, directly, and the optional RetroAchievements sign-in talks to retroachievements.org. '
+        'players you race, directly. To find the way through home routers it asks yours to open a port, and a public server which address it sees you at. The optional RetroAchievements sign-in talks to retroachievements.org. '
         'This page loads nothing from other sites.</p>\n'))
 
     # Progress: roadmap and changelog.

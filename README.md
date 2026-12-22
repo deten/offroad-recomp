@@ -65,7 +65,7 @@ Every version the port knows, and what works in it. The last rows are the roadma
 
 - **Chase your own ghost.** Time Trial puts you alone on any track, with your best run driving beside you and your five best times kept.
 - **Build your own tracks.** Draw a road with the mouse or a controller, put jumps, water and rocks on it, and drive it a second later. A track can fill a widescreen display. It is for arcade revision 4; [docs/track-builder.md](docs/track-builder.md) has the guide.
-- **Race friends online.** Two on the SNES, three on the arcade, four on the NES, with rollback. Friends can join mid-race.
+- **Race friends online.** Two on the SNES, three on the arcade, four on the NES, with rollback. The host reads out a short code and friends join with it, mid-race too. Most homes need no router settings.
 - **Rewind** the last 18 seconds, and four save slots.
 - **Then and now on one button.** Flip between the original picture and the enhanced one: CRT look, scanlines, slang shaders, sharp pixels.
 - **Rumble** for nitros, laps and wins, plus jumps, walls and bumps on the arcade and NES.

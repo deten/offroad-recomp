@@ -8,7 +8,9 @@
 #include <vector>
 
 #include "machine/machine.h"
-#include "net/udp.h"
+#include "net/link.h"
+#include "net/udp_link.h"
+#include "net/wire.h"
 
 namespace offroad::net {
 
@@ -26,43 +28,12 @@ namespace offroad::net {
 // every packet that belongs to one. When one of several guests goes, the host plays that seat with
 // the controls let go, as if they came from the guest, and the others race on.
 
-// The way to and from the other sides, datagram by datagram (UDP, or a test's pipe). Each
-// side that has sent something has a number; a guest's host is number 0.
-class Link {
-public:
-    virtual ~Link() = default;
-    virtual void send(int to, const std::vector<std::uint8_t>& packet) = 0;
-    // The next packet that has arrived, if any, and who sent it.
-    virtual bool receive(int& from, std::vector<std::uint8_t>& packet) = 0;
-    // The side is in the session (or no longer): its number must stay its own.
-    virtual void keep(int /*side*/, bool /*on*/) {}
-};
-
-// A UDP link. The host learns each address from the first packet that comes from it; a guest
-// talks only to the host's address.
-class UdpLink final : public Link {
-public:
-    // this_computer_only: all copies on this computer (tests), 127.0.0.1 only.
-    bool host(std::uint16_t port, std::string& error, bool this_computer_only = false);
-    bool join(const std::string& address, std::uint16_t default_port, std::string& error,
-              bool this_computer_only = false);
-    void send(int to, const std::vector<std::uint8_t>& packet) override;
-    bool receive(int& from, std::vector<std::uint8_t>& packet) override;
-    void keep(int side, bool on) override;
-    std::uint16_t port() const { return socket_.port(); }
-    const Address& host_address() const { return sides_[0].address; }  // a guest's
-
-private:
-    struct Side {
-        Address address;
-        bool kept = false;
-    };
-    UdpSocket socket_;
-    std::array<Side, 16> sides_{};
-    std::size_t next_ = 0;  // the last one given to a stranger
-    bool is_host_ = false;
-    std::vector<std::uint8_t> buffer_ = std::vector<std::uint8_t>(2048);
-};
+// Getting in: a guest says hello with a number of its own (its nonce) and the host answers with
+// a cookie made from the guest's address, which the guest must send back. Until it has, the
+// host has kept nothing, sent less than it was sent, and played on. The guest then gets a
+// ticket, a secret that every later packet between the two carries, so nobody who can't read
+// their packets can speak for either. The ticket also stands for the guest's seat: with it a
+// guest gets its own seat back, from another address too.
 
 // A seat's controls for one frame, as sent.
 struct SeatInput {
@@ -83,14 +54,19 @@ class Session {
 public:
     static constexpr int kSeats = kMaxPlayers;
     static constexpr int kMaxRollback = 10;     // frames a side may run ahead of the others' controls
-    static constexpr std::uint32_t kProtocol = 2;
-    // Seats whose frames every input packet names. Protocol 2 began with three, for every
-    // machine, the two-seat SNES too: fewer would not be understood by those releases.
+    static constexpr std::uint32_t kProtocol = kWireProtocol;
+    // Seats whose frames every input packet names: three, or all of a machine with more.
     static constexpr int wire_seats(int seats) { return seats > 3 ? seats : 3; }
 
     // game_id: what all sides must be playing (the romset or cartridge, and the version).
     // The host takes as many guests as the machine has seats for, at any time.
     Session(Machine& machine, Link& link, bool host, std::uint32_t game_id, int input_delay = 2);
+
+    // A guest's ticket: its seat in the host's game, 0 while it has none. After a lost
+    // connection, a new session with the same host that is given it before the first poll()
+    // gets the same seat. Worth keeping only as long as the program runs.
+    std::uint64_t ticket() const { return ticket_; }
+    void use_ticket(std::uint64_t ticket) { ticket_ = ticket; }
 
     // Network work: call every tick, playing or not.
     void poll(std::uint64_t now_ns);
@@ -146,6 +122,7 @@ private:
     struct Peer {
         int link = 0;
         int seat = 0;
+        std::uint64_t nonce = 0, ticket = 0;
         std::uint64_t heard_ns = 0, ping_ns = 0, sent_ns = 0;
         int rtt_ms = 0;
         // The game on its way to this guest.
@@ -153,6 +130,7 @@ private:
         bool ready = false;     // it has the whole game
         std::uint32_t chunks_acked = 0, chunks_sent = 0;
         std::uint64_t welcome_ns = 0, chunk_ns = 0;
+        std::uint64_t begun_ns = 0, moved_ns = 0;  // when that started, and last got further
         // Play.
         std::array<std::uint32_t, kSeats> acked{};  // it has each seat's controls for frames < this
         std::uint32_t frame = 0;                    // its frame, as it last said
@@ -170,17 +148,23 @@ private:
     void fill_left_seats();
     void handle(int from, const std::vector<std::uint8_t>& p, std::uint64_t now_ns);
     void handle_stranger(int from, const std::vector<std::uint8_t>& p, std::uint64_t now_ns);
-    void handle_welcome(const std::vector<std::uint8_t>& p);
+    void handle_hello(int from, const std::vector<std::uint8_t>& p, std::uint64_t now_ns);
+    void handle_answer(const std::vector<std::uint8_t>& p, std::uint64_t now_ns);
+    void handle_welcome(const std::vector<std::uint8_t>& p, std::uint64_t now_ns);
     void handle_chunk(const std::vector<std::uint8_t>& p, std::uint64_t now_ns);
     void handle_input(Peer& peer, const std::vector<std::uint8_t>& p);
     void send_inputs(Peer& peer, std::uint64_t now_ns);
     void send_game(Peer& peer, std::uint64_t now_ns);
-    void refuse(int to, std::uint8_t why);
-    void say_bye(int to, bool differ);
+    void say_hello(std::uint64_t now_ns);
+    void challenge(int to, std::uint64_t nonce, std::uint64_t now_ns);
+    void refuse(int to, std::uint8_t why, std::uint64_t nonce);
+    void say_bye(const Peer& peer, std::uint8_t why);
+    std::uint64_t cookie(int from, std::uint64_t nonce, std::uint64_t period) const;
+    void drop_stuck(std::uint64_t now_ns);
     void begin_epoch(std::uint64_t now_ns);
     void start_if_ready();
     void start_running();
-    void drop_peer(std::size_t i, const std::string& why, bool desynced = false);
+    void drop_peer(std::size_t i, const std::string& why, bool desynced = false, bool remember = true);
     Peer* peer_of(int link);
     void check_hashes();
     void compare_hash(Peer& peer, std::uint32_t frame, std::uint64_t theirs, std::uint64_t ours);
@@ -196,6 +180,19 @@ private:
     SessionState state_ = SessionState::Connecting;
     std::string reason_;
     std::vector<Peer> peers_;
+
+    // Getting in. The host's: what its cookies are made with, the guests that have gone (whose
+    // seats are given to others last), and where guests came from that never got ready.
+    std::array<std::uint64_t, 4> secret_{};
+    struct Gone {
+        std::uint64_t nonce = 0, ticket = 0;
+    };
+    std::array<Gone, kSeats> gone_{};
+    std::vector<std::pair<std::string, std::uint64_t>> not_before_;  // place, until when
+    bool ran_ = false;  // the session has been playing
+    // A guest's.
+    std::uint64_t nonce_ = 0, cookie_ = 0, ticket_ = 0;
+    std::uint64_t cookie_ns_ = 0, full_ns_ = 0;  // when the cookie came, and the first "full"
     std::uint8_t epoch_ = 0;
     unsigned active_ = 1;   // a bit per seat that plays in this epoch
     unsigned present_ = 1;  // those whose player is still there
@@ -212,6 +209,7 @@ private:
     std::vector<std::uint8_t> blob_;
     std::uint32_t blob_size_ = 0, chunks_ = 0;
     std::vector<bool> chunk_have_;                 // a guest's
+    std::size_t most_state_ = 0;                   // a guest's: the largest game it takes, unpacked
     std::uint64_t started_ns_ = 0, asked_ns_ = 0;  // a guest's: asked_ns_ is its last hello, ack or ready
     bool heard_input_ = false;                     // a guest's: the host is playing this epoch
 

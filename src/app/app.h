@@ -165,7 +165,7 @@ private:
                       Vsync, Fullscreen, Speed, Volume, MusicVolume, EffectsVolume, PauseUnfocused,
                       Rewind, RunAhead, Steering, SteerSens, SteerInvert, Rumble, Seat1, Seat2, Seat3, Seat4,
                       GameVersion, Hud, Recompile, ToKeys, ToButtons, Edition, HdPack, DumpTiles, ShaderFolder, ShaderPreset, ToRa, RaEnable, RaUser, RaPassword, RaSignIn, RaSignOut,
-                      ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetLeave,
+                      ToOnline, NetHost, NetAddress, NetJoin, NetDelay, NetCode, NetInvite, NetLeave,
                       ToMods, Mod, OpenModsFolder, AddMods, AddModSource, RescanSources,
                       BindLeft, BindRight, BindGas, BindNitro, BindCoin, BindRewind, BindView, ResetBinds,
                       TrialTrack, TrialDirection, TrialGhost, TrialStart, ToBestTimes, TrialAgain, TrialNewTrack, TrialQuit,
@@ -356,6 +356,11 @@ private:
     // Online play (rollback netplay, src/net). While a session is up the game can't pause,
     // rewind, run ahead, load states or change speed or version.
     std::unique_ptr<net::UdpLink> net_link_;
+    std::string net_invite_;            // a friend's code, as the host types it
+    std::uint64_t net_ticket_ = 0;      // the seat had last as a guest, to get it back
+    std::string net_ticket_address_;    // and where
+    std::size_t net_rows_ = 0;          // the Online page's lines, which come and go:
+    Item net_item_ = Item::Back;        // the one chosen stays chosen
     std::unique_ptr<net::Session> net_;
     bool net_host_ = false;
     std::uint64_t net_running_ns_ = 0;  // when the session started running

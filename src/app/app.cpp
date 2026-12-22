@@ -191,7 +191,10 @@ App::~App() {
     if (net_) {
         net_->leave();
         if (!net_host_ && !net_resume_.empty()) machine_->load_state(net_resume_.data(), net_resume_.size());
+        net_.reset();
+        net_link_.reset();
     }
+    net::finish_net(1000);  // the router's port is closed again
     ach_.stop();
     stop_recompile();
     save_codemap();
@@ -331,6 +334,11 @@ int App::run(int argc, char** argv) {
         net_start(false);
     } else if (args_.host_port) {
         net_start(true, *args_.host_port);
+        if (net_) {  // the page with the code to read out
+            open_menu(Page::Online);
+            menu_sel_ = -1;
+            menu_move(1);
+        }
     }
 
     look_up_hd_art();
@@ -1588,12 +1596,12 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         if (!net_) {
             info(std::string(machine_ && machine_->players() > 3 ? "Race up to three friends" : machine_ && machine_->players() > 2 ? "Race one or two friends" : "Race a friend") +
                  " over the internet or a home network.");
-            info(machine_ && machine_->players() > 2 ? "One hosts; the others join with the host's address."
-                                                    : "One hosts; the other joins with the host's address.");
-            v.push_back({Item::NetHost, {"Host a Game", "Port " + std::to_string(settings_.net_port)}});
+            info(machine_ && machine_->players() > 2 ? "One hosts and reads out a code; the others type it here and join."
+                                                    : "One hosts and reads out a code; the other types it here and joins.");
+            v.push_back({Item::NetHost, {"Host a Game"}});
             std::string addr = settings_.net_address.empty() ? std::string("(type it)") : settings_.net_address;
             if (editing_address_ && typing_into_ == &settings_.net_address) addr = settings_.net_address + "_";
-            v.push_back({Item::NetAddress, {editing_address_ && typing_into_ == &settings_.net_address ? std::string("Address") + typing_end() : "Address or Code", addr}});
+            v.push_back({Item::NetAddress, {editing_address_ && typing_into_ == &settings_.net_address ? std::string("Code") + typing_end() : "Code or Address", addr}});
             v.push_back({Item::NetJoin, {"Join", "", false, !settings_.net_address.empty()}});
             v.push_back({Item::NetDelay, {"Input Delay (host)", std::to_string(settings_.net_delay) + (settings_.net_delay == 1 ? " frame" : " frames"), true}});
         } else {
@@ -1603,13 +1611,22 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
                     if (net_->present() >> seat & 1) info(net_player_line(seat));
             // The host's address, while there is room for another player.
             const unsigned full = (1u << net_->seats()) - 1;
+            const net::Reach& reach = net_link_->reach();
+            auto code = [&](const char* label) {
+                const bool looking = reach.state == net::Reach::State::Looking && reach.code.empty();
+                v.push_back({Item::NetCode, {label, looking ? "Looking..." : reach.code.empty() ? "None" : reach.code, false, !reach.code.empty()}});
+            };
             if (net_host_ && net_->state() != net::SessionState::Syncing && (net_->present() & full) != full) {
                 if (net_->running()) info("Room for another player, at any time.");
-                const auto addrs = net::local_addresses();
-                std::string list;
-                for (const auto& a : addrs) list += (list.empty() ? "" : ", ") + a;
-                if (!list.empty()) info("Your address here: " + list);
-                info("Over the internet, forward UDP port " + std::to_string(net_link_->port()) + " to this computer.");
+                if (!reach.text.empty()) info(reach.text);
+                if (!reach.local_address.empty()) info("On your home network: " + reach.local_address);
+                code("Your Code");
+                const bool typing = editing_address_ && typing_into_ == &net_invite_;
+                v.push_back({Item::NetInvite, {typing ? std::string("Friend's Code") + typing_end() : "Enter a Friend's Code",
+                                               typing ? net_invite_ + "_" : net_link_->inviting() ? "Calling..." : ""}});
+            } else if (!net_host_ && net_->state() == net::SessionState::Connecting) {
+                if (!reach.text.empty()) info(reach.text);
+                code("Your Code");
             }
             v.push_back({Item::NetLeave, {"Leave"}});
         }
@@ -1990,6 +2007,19 @@ void App::menu_activate(int dir) {
             return;
         case Item::NetHost: if (dir == 0) net_start(true); return;
         case Item::NetJoin: if (dir == 0) net_start(false); return;
+        case Item::NetCode:
+            if (dir == 0 && net_link_ && !net_link_->reach().code.empty() && SDL_SetClipboardText(net_link_->reach().code.c_str()))
+                show_toast("Copied: paste it to your friend");
+            return;
+        case Item::NetInvite:
+            if (dir == 0 && net_ && net_host_) {
+                if (editing_address_) stop_typing();
+                else {
+                    net_invite_.clear();
+                    start_typing(&net_invite_, false);
+                }
+            }
+            return;
         case Item::NetLeave:
             if (dir == 0 && net_) net_->leave();
             return;
@@ -2503,7 +2533,7 @@ void App::net_start(bool host, int port) {
     if (game_is_held()) return;
     drop_trial();
     if (!host && settings_.net_address.empty()) {
-        show_toast("Type the host's address first");
+        show_toast("Type the host's code or address first");
         return;
     }
     stop_typing();
@@ -2524,6 +2554,10 @@ void App::net_start(bool host, int port) {
     net_host_ = host;
     net_link_ = std::move(link);
     net_ = std::make_unique<net::Session>(*machine_, *net_link_, host, net_game_id(), settings_.net_delay);
+    // Dropped out of this host's game a moment ago: the same seat, if it is still free.
+    net_rows_ = 0;
+    net_item_ = Item::NetCode;
+    if (!host && net_ticket_ && net_ticket_address_ == settings_.net_address) net_->use_ticket(net_ticket_);
     net_seen_ = net::SessionState::Connecting;
     net_present_ = 0;
     net_late_ = -1;
@@ -2543,7 +2577,6 @@ void App::net_start(bool host, int port) {
 void App::net_update(std::uint64_t now_ns) {
     net_->poll(now_ns);
     const net::SessionState st = net_->state();
-    const bool rows_moved = st != net_seen_ || net_->present() != net_present_;
     if (st == net::SessionState::Syncing && net_seen_ == net::SessionState::Connecting)
         SDL_Log("Online: connected after %.1f s, sending the game", double(now_ns - net_started_ns_) / 1e9);
     if (st != net_seen_ && st == net::SessionState::Running) {
@@ -2577,9 +2610,19 @@ void App::net_update(std::uint64_t now_ns) {
         net_late_ = late;
     }
     net_seen_ = st;
-    if (rows_moved && page_ == Page::Online) {  // the players' lines above Leave come and go
-        menu_sel_ = -1;
-        menu_move(1);
+    if (page_ == Page::Online) {
+        const auto items = menu_items();
+        if (items.size() != net_rows_) {
+            net_rows_ = items.size();
+            menu_sel_ = -1;
+            select(net_item_);
+            if (menu_sel_ < 0 || !items[std::size_t(menu_sel_)].second.enabled) menu_sel_ = -1, menu_move(1);
+        } else if (menu_sel_ >= 0 && menu_sel_ < int(items.size())) {
+            net_item_ = items[std::size_t(menu_sel_)].first;
+        }
+    } else {
+        net_rows_ = 0;
+        net_item_ = Item::NetCode;
     }
     if (st != net::SessionState::Ended && st != net::SessionState::Desynced) return;
     const double secs = net_running_ns_ ? double(now_ns - net_running_ns_) / 1e9 : 0.0;
@@ -2597,8 +2640,13 @@ void App::net_update(std::uint64_t now_ns) {
         presenter_->submit(machine_->frame());
     }
     net_resume_.clear();
+    if (!net_host_ && net_->ticket()) {
+        net_ticket_ = net_->ticket();
+        net_ticket_address_ = settings_.net_address;
+    }
     net_.reset();
     net_link_.reset();
+    if (typing_into_ == &net_invite_) stop_typing();
     clock_.set_speed_percent(effective_speed());
     if (page_ == Page::Online) {
         menu_sel_ = -1;
@@ -2632,7 +2680,7 @@ std::string App::net_status() const {
     if (!net_) return "";
     switch (net_->state()) {
         case net::SessionState::Connecting:
-            return net_host_ ? "Waiting for a player on port " + std::to_string(net_link_->port()) + "..."
+            return net_host_ ? "Waiting for a friend to join..."
                              : "Calling " + settings_.net_address + "...";
         case net::SessionState::Syncing:
             return net_host_ ? "Sending the game to " + net_seats_text(net_->present() & ~1u) + "..." : "Getting the host's game...";
@@ -2644,7 +2692,6 @@ std::string App::net_status() const {
     }
 }
 
-// Typing the address to join: text, Backspace, paste (Ctrl+V), Enter or Escape to finish.
 // RetroAchievements' messages: unlocks, sign-in and the game found, as toasts labelled as
 // RetroAchievements' own (Recomp Achievements' are RecompLauncher's to show).
 void App::show_ra_notices() {
@@ -2658,6 +2705,7 @@ void App::show_ra_notices() {
     }
 }
 
+// Typing the address to join: text, Backspace, paste (Ctrl+V), Enter or Escape to finish.
 void App::start_typing(std::string* into, bool secret) {
     typing_into_ = into;
     typing_secret_ = secret;
@@ -2675,6 +2723,12 @@ void App::stop_typing() {
     editing_address_ = typing_keys_ = false;
     SDL_StopTextInput(window_);
     if (typing_into_ == &settings_.net_address) save();
+    if (typing_into_ == &net_invite_ && !net_invite_.empty() && net_ && net_link_ && net_host_) {
+        std::string error;
+        if (net_link_->invite(net_invite_, error)) show_toast("Calling your friend: they can go on waiting");
+        else show_toast("That code doesn't work: " + error);
+        SDL_Log("Online: a friend's code: %s", error.empty() ? "calling" : error.c_str());
+    }
 }
 
 void App::type_letter(char c) {
@@ -3961,8 +4015,10 @@ std::string App::item_help(Item it, int mod_index) const {
         case Item::RaSignIn: return "Sign in to RetroAchievements";
         case Item::RaSignOut: return "Sign out of RetroAchievements";
         case Item::NetHost: return "Wait here for a friend to join";
-        case Item::NetAddress: return "Type the host's address, then Join";
-        case Item::NetJoin: return "Join the game at that address";
+        case Item::NetAddress: return "The code on the host's screen, or an address; then Join";
+        case Item::NetJoin: return "Join that player's game";
+        case Item::NetCode: return "Holds your internet address: give it to friends only. Choose it to copy it";
+        case Item::NetInvite: return "When a friend can't get in: type the code on their screen";
         case Item::NetDelay: return "More delay hides a slow connection; less feels quicker";
         case Item::NetLeave: return "Leave the online game";
         case Item::Mod:
@@ -4085,7 +4141,7 @@ std::string App::control_hint() const {
     const auto b = input_.button_symbols();
     const std::string steer = b.steer;
     const std::string nitro = b.nitro;
-    if (net_ && !net_->running()) return net_status() + "   " + b.menu + "  Online Play";
+    if (net_ && !net_->running()) return net_status() + (net_host_ && !net_link_->reach().code.empty() ? "   Your code: " + net_link_->reach().code : "") + "   " + b.menu + "  Online Play";
     // The launch screen: Up/Down and Confirm in its menu, or the coin button straight away.
     if (attract_mode() && net_)  // online: no launch menu, the coin button starts
         return b.coin + (snes_playing() ? "  Start and join   " : nes_playing() ? "  Start   " : "  Insert coin   ") + b.menu + "  Menu";
@@ -4609,7 +4665,7 @@ void App::render() {
     }
     typing_rects_.clear();
     if (editing_address_ && typing_keys_ && typing_into_) {
-        const char* what = typing_into_ == &ra_user_ ? "User name" : typing_into_ == &ra_password_ ? "Password" : "Address or code";
+        const char* what = typing_into_ == &ra_user_ ? "User name" : typing_into_ == &ra_password_ ? "Password" : typing_into_ == &net_invite_ ? "Friend's code" : "Code or address";
         typing_rects_ = overlay_->keyboard(text_keys(typing_layer_), typing_key_, typing_secret_ ? std::string(typing_into_->size(), '*') : *typing_into_,
                                            what, "", typing_pointer_);
     }

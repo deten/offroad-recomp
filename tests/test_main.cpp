@@ -4001,7 +4001,7 @@ static void test_netplay_seats() {
     CHECK(side[0]->frame() < 400 && side[0]->frames_played() > 700);
 
     add();  // a fourth: no seat
-    play(60);
+    play(700);  // it asks for some seconds, in case a player has just dropped out
     CHECK(side[3]->state() == net::SessionState::Ended && side[3]->reason() == "the host's game is full");
     CHECK(same_game({0, 1, 2}, 0b111));
 
@@ -4057,7 +4057,7 @@ static void test_netplay_seats() {
 }
 
 static void test_netplay() {
-    // The packets 0.6.0 and 0.7.0 send name three seats, on the two-seat SNES as well.
+    // Every packet of controls names three seats, on the two-seat SNES as well.
     static_assert(net::Session::wire_seats(2) == 3 && net::Session::wire_seats(3) == 3 && net::Session::wire_seats(4) == 4);
     for (const int players : {2, 3, 4})
         for (int net_case = 0; net_case < 3; ++net_case) test_netplay_run(players, net_case);
@@ -5642,6 +5642,7 @@ static bool nes_sound_split_check(const nes::Cartridge& c, const std::function<M
 
 int nes_unit_tests();  // test_nes.cpp
 int input_unit_tests();  // test_input.cpp
+int net_unit_tests();  // test_net.cpp
 
 // The NES game on recompiled code beside the interpreter: everything in the console the same
 // after every frame. First what `input` does for its frames, then the controls at random, to
@@ -6072,6 +6073,7 @@ int main(int argc, char** argv) {
         auto path = [&](int i) { return std::filesystem::path(std::u8string(argv[i], argv[i] + std::strlen(argv[i]))); };
         return nes_dump_check(path(2), argc == 4 ? path(3) : std::filesystem::path());
     }
+    if (argc == 2 && std::string(argv[1]) == "--net") return net_unit_tests() ? 1 : 0;
     if (argc == 4 && std::string(argv[1]) == "--w65816-tests" && std::string(argv[3]) == "recompiled")
         return w65816_suite(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), true);
     if (argc == 3 && std::string(argv[1]) == "--w65816-tests")
@@ -6175,6 +6177,7 @@ int main(int argc, char** argv) {
     test_leland_recompiled_blank();
     g_failures += nes_unit_tests();
     g_failures += input_unit_tests();
+    g_failures += net_unit_tests();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }
