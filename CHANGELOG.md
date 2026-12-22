@@ -2,9 +2,9 @@
 
 Notable changes, newest first.
 
-## [Unreleased]
+## [0.17.0] - 2026-12-21
 
-- Online play without port forwarding in most homes. The host reads out a short code, such as `SC07-2190-450F`, and friends type it to join. The game asks the home router to let them in, and when it won't, the host types the friend's code too. [docs/online-play.md](docs/online-play.md) says what is asked of whom, and what to do on the networks that still keep friends out. All players need this release: older ones are told so
+- Online play without port forwarding in most homes. The host reads out a short code, such as `SC07-2190-450F`, and friends type it to join. The game asks the home router to let them in, and when it won't, the host types the friend's code too. [docs/online-play.md](docs/online-play.md) says what is asked of whom, and what to do on the networks that still keep friends out. It was tested with pretend routers and between copies on one computer, and has yet to meet two real homes: if a code doesn't work for you, the guide says what to try. All players need this release: older ones are told so
 - Online: a guest that drops out gets its own seat back, strangers can no longer hold up a race or use a host to flood somebody else, and one side crashing no longer stalls the other
 - A controller that is unplugged or runs flat keeps its player's seat, and the game pauses and says whose it was. Before, the players behind it all moved up a seat in the middle of the race
 - The menus work with the left stick, and a held direction goes on by itself. Addresses, codes and passwords can be typed with a controller
