@@ -205,6 +205,8 @@ install(FILES packaging/recomplauncher.json THIRD_PARTY_NOTICES.md README.md DES
 if(OFFROAD_BUILD_TESTS)
     enable_testing()
     add_executable(offroad_tests tests/test_main.cpp tests/test_nes.cpp tests/test_input.cpp tests/test_net.cpp)
+    target_sources(offroad_tests PRIVATE tests/test_hd.cpp src/present/presenter.cpp src/present/shader_chain.cpp)
+    target_include_directories(offroad_tests SYSTEM PRIVATE third_party/librashader/include)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
     target_compile_definitions(offroad_tests PRIVATE OFFROAD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_dependencies(offroad_tests tcc)

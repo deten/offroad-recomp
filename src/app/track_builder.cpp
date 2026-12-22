@@ -40,10 +40,16 @@ TrackBuilder::~TrackBuilder() {
     }
     wake_.notify_all();
     thread_.join();
-    if (small_) SDL_DestroyTexture(small_);
-    if (large_) SDL_DestroyTexture(large_);
+    set_renderer(nullptr);
     if (typing_ >= 0) SDL_StopTextInput(window_);
     SDL_ShowCursor();
+}
+
+void TrackBuilder::set_renderer(SDL_Renderer* r) {
+    if (small_) SDL_DestroyTexture(small_);
+    if (large_) SDL_DestroyTexture(large_);
+    small_ = large_ = nullptr;
+    r_ = r;
 }
 
 void TrackBuilder::open(track::TrackDesc t, std::string from) {

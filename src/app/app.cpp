@@ -378,6 +378,42 @@ bool App::init_video() {
     return true;
 }
 
+// A driver update, a crash of the graphics driver or a laptop changing graphics cards takes
+// every texture away. `lost`: the renderer too, so a new one is made. The game goes on.
+void App::graphics_reset(bool lost) {
+    SDL_Log("Graphics %s: drawing everything again", lost ? "device lost" : "reset");
+    auto forget = [&](SDL_Renderer* r) {
+        presenter_->remake(r);
+        hd_scenes_.remake(r);
+        overlay_->set_renderer(r);
+        if (builder_) builder_->set_renderer(r);
+        for (SDL_Texture*& t : ghost_tex_) {
+            if (t) SDL_DestroyTexture(t);
+            t = nullptr;
+        }
+        std::string error;
+        const bool shaded = !shader_loaded_.empty();
+        if (!shader_->remake(r, error) && r && shaded) shader_failed(error);
+    };
+    if (lost) {
+        forget(nullptr);
+        SDL_DestroyRenderer(renderer_);
+        renderer_ = SDL_CreateRenderer(window_, nullptr);
+        if (!renderer_) throw std::runtime_error(std::string("The graphics device was lost and can't be started again: ") + SDL_GetError());
+        SDL_SetRenderVSync(renderer_, settings_.vsync ? 1 : 0);
+    }
+    forget(renderer_);
+}
+
+// The picture goes on without the shader.
+void App::shader_failed(const std::string& why) {
+    shader_error_ = why.empty() ? "unknown error" : why;
+    shader_loaded_.clear();
+    std::string brief = shader_error_.substr(0, shader_error_.find('\n'));
+    if (brief.size() > 70) brief = brief.substr(0, 67) + "...";
+    show_toast("The shader stopped working: " + brief);
+}
+
 void App::init_audio() {
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         SDL_Log("Audio unavailable: %s", SDL_GetError());
@@ -2364,7 +2400,7 @@ void App::watch_game() {
             hd_scenes_.make(view, track_view(track::kSlot), [desc = custom->desc](HdScenes::Made& m) {
                 const std::uint64_t start = SDL_GetTicks();
                 track::HdTrack t;
-                if (!track::draw_hd(desc, 6, t)) return false;
+                if (!track::draw_hd(desc, 6, t, {}, m.stop)) return false;
                 m.width = track::screen_width(desc.world);
                 m.back = {t.w, t.h, std::move(t.back)};
                 // The depth at half the size: the highest of each four, and their sun.
@@ -3179,6 +3215,12 @@ void App::run_ui_script(std::vector<Action>& actions) {
         if (w.rfind("size=", 0) == 0) {  // size=WxH: resize the window (a Steam Deck is 1280x800)
             int sw = 0, sh = 0;
             if (std::sscanf(w.c_str() + 5, "%dx%d", &sw, &sh) == 2 && sw > 0 && sh > 0) SDL_SetWindowSize(window_, sw, sh);
+        }
+        // device=lost, device=reset: as when the graphics driver restarts.
+        if (w.rfind("device=", 0) == 0) {
+            SDL_Event d{};
+            d.type = w == "device=lost" ? SDL_EVENT_RENDER_DEVICE_LOST : SDL_EVENT_RENDER_DEVICE_RESET;
+            SDL_PushEvent(&d);
         }
         // The track builder's mouse: in render pixels, as click= is.
         auto point = [&](const char* word, float& x, float& y) {
@@ -4239,6 +4281,8 @@ void App::tick() {
             open_menu(Page::Pause);
         else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) open_file(path_from_utf8(e.drop.data));
         else if (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED || e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) audio_devices_changed(e);
+        else if (e.type == SDL_EVENT_RENDER_DEVICE_LOST) graphics_reset(true);
+        else if (e.type == SDL_EVENT_RENDER_DEVICE_RESET || e.type == SDL_EVENT_RENDER_TARGETS_RESET) graphics_reset(false);
         if (editing_address_ && (e.type == SDL_EVENT_TEXT_INPUT || e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) {
             handle_address_typing(e);
             continue;
@@ -4556,6 +4600,7 @@ void App::render() {
             presenter_->draw(active, clock_.fraction());
             draw_ghost();
         }
+        if (const std::string why = shader_->take_failure(); !why.empty()) shader_failed(why);
         if (settings_.show_hud) {
             HudStats s;
             s.display_fps = display_fps_;

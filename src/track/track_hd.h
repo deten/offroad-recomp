@@ -3,6 +3,7 @@
 // race is run on: the game's view of it, k times as large each way, lit as the HD scenes' 3D
 // trucks are. With it, the height of what each pixel shows and how much sun falls there: an
 // HD scene's background and depth (present/hd_scene.h), so that the trucks drive in it.
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -27,7 +28,8 @@ struct HdLight {
     double exposure = .62, saturation = 1.12;
 };
 
-// False when the track can't be laid out (build() would say why).
-bool draw_hd(const TrackDesc& t, int k, HdTrack& out, const HdLight& light = {});
+// False when the track can't be laid out (build() would say why), or `stop` turned true before
+// the picture was done.
+bool draw_hd(const TrackDesc& t, int k, HdTrack& out, const HdLight& light = {}, const std::atomic<bool>* stop = nullptr);
 
 } // namespace offroad::track

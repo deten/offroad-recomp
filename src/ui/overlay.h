@@ -133,6 +133,7 @@ public:
                                     const std::string& count, SDL_FPoint pointer);
     // Every picture kept for drawing text is gone with the graphics device: draw them again.
     void forget_textures();
+    void set_renderer(SDL_Renderer* r) { forget_textures(); r_ = r; }
     void set_ui_scale(float k) { ui_scale_ = k; }
 
 private:

@@ -22,6 +22,8 @@ class TrackBuilder {
 public:
     TrackBuilder(SDL_Window* w, SDL_Renderer* r, Overlay& o);
     ~TrackBuilder();
+    // Its picture is gone with the graphics device: made again with this renderer (nullptr: none yet).
+    void set_renderer(SDL_Renderer* r);
     TrackBuilder(const TrackBuilder&) = delete;
     TrackBuilder& operator=(const TrackBuilder&) = delete;
 

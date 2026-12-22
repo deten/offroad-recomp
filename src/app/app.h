@@ -54,6 +54,8 @@ private:
     void init_audio();
     void open_audio_output();  // the chosen output device, or the default if it is gone
     void audio_devices_changed(const SDL_Event& e);
+    void graphics_reset(bool lost);
+    void shader_failed(const std::string& why);
     SDL_AudioDeviceID audio_chosen_ = 0;  // the chosen output, while the sound goes there
     void pump_audio();
     bool load_romset_from(const std::filesystem::path& p);

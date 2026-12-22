@@ -1,8 +1,10 @@
 #include "present/shader_chain.h"
 
 #include <cstring>
+#include <exception>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "core/paths.h"
@@ -328,7 +330,7 @@ struct ShaderChain::Impl {
 
 ShaderChain::ShaderChain(SDL_Renderer* r) : r_(r) {}
 
-ShaderChain::~ShaderChain() { unload(); }
+ShaderChain::~ShaderChain() { release(); }
 
 bool ShaderChain::library_found(std::string& why) {
     why = lib().why;
@@ -338,7 +340,33 @@ bool ShaderChain::library_found(std::string& why) {
 bool ShaderChain::loaded() const { return impl_ != nullptr; }
 
 void ShaderChain::unload() {
-    if (impl_) SDL_FlushRenderer(r_);  // nothing queued may still use the chain's textures
+    release();
+    preset_.clear();
+    failure_.clear();
+}
+
+bool ShaderChain::remake(SDL_Renderer* r, std::string& error) {
+    release();
+    r_ = r;
+    if (!r || preset_.empty()) return preset_.empty();
+    const std::filesystem::path preset = preset_;
+    if (load(preset, error)) return true;
+    preset_ = preset;  // the next device may do better
+    return false;
+}
+
+std::string ShaderChain::take_failure() { return std::exchange(failure_, {}); }
+
+SDL_Texture* ShaderChain::fail(const std::string& why) {
+    SDL_Log("Shader: it stopped working: %s", why.c_str());
+    release();
+    preset_.clear();
+    failure_ = why;
+    return nullptr;
+}
+
+void ShaderChain::release() {
+    if (impl_ && r_) SDL_FlushRenderer(r_);  // nothing queued may still use the chain's textures
     impl_.reset();
     if (out_) SDL_DestroyTexture(out_);
     out_ = nullptr;
@@ -376,7 +404,14 @@ bool ShaderChain::load(const std::filesystem::path& preset_file, std::string& er
     }
 
     libra_shader_preset_t preset = nullptr;
-    if (libra_error_t e = l.preset_create(path_to_utf8(preset_file).c_str(), &preset)) {
+    std::string file;
+    try {
+        file = path_to_utf8(preset_file);
+    } catch (const std::exception&) {  // half a character, which Windows allows in a name
+        error = "its name can't be read";
+        return false;
+    }
+    if (libra_error_t e = l.preset_create(file.c_str(), &preset)) {
         error = take_error(e);
         return false;
     }
@@ -411,6 +446,7 @@ bool ShaderChain::load(const std::filesystem::path& preset_file, std::string& er
         return false;
     }
     impl_ = std::move(impl);
+    preset_ = preset_file;
     return true;
 }
 
@@ -421,7 +457,7 @@ SDL_Texture* ShaderChain::run(SDL_Texture* src, int src_w, int src_h, int out_w,
         out_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, out_w, out_h);
         out_w_ = out_w;
         out_h_ = out_h;
-        if (!out_) return nullptr;
+        if (!out_) return fail(SDL_GetError());
     }
     SDL_FlushRenderer(r_);  // the frame's upload and everything drawn so far, first
     const SDL_PropertiesID in_props = SDL_GetTextureProperties(src);
@@ -431,7 +467,7 @@ SDL_Texture* ShaderChain::run(SDL_Texture* src, int src_w, int src_h, int out_w,
         const GLuint in_tex = GLuint(SDL_GetNumberProperty(in_props, SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER, 0));
         const GLuint out_tex = GLuint(SDL_GetNumberProperty(out_props, SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER, 0));
         const auto in_target = SDL_GetNumberProperty(in_props, SDL_PROP_TEXTURE_OPENGL_TEXTURE_TARGET_NUMBER, 0);
-        if (!in_tex || !out_tex || in_target != kGlTexture2d) return nullptr;
+        if (!in_tex || !out_tex || in_target != kGlTexture2d) return fail("the picture's texture can't be used");
         const libra_image_gl_t in{in_tex, kGlRgba8, std::uint32_t(src_w), std::uint32_t(src_h)};
         const libra_image_gl_t out{out_tex, kGlRgba8, std::uint32_t(out_w), std::uint32_t(out_h)};
         GlSaved saved;
@@ -448,19 +484,19 @@ SDL_Texture* ShaderChain::run(SDL_Texture* src, int src_w, int src_h, int out_w,
     if (impl_->api == Impl::Api::D3d11) {
         auto* in_tex = static_cast<ID3D11Texture2D*>(SDL_GetPointerProperty(in_props, SDL_PROP_TEXTURE_D3D11_TEXTURE_POINTER, nullptr));
         auto* out_tex = static_cast<ID3D11Texture2D*>(SDL_GetPointerProperty(out_props, SDL_PROP_TEXTURE_D3D11_TEXTURE_POINTER, nullptr));
-        if (!in_tex || !out_tex) return nullptr;
+        if (!in_tex || !out_tex) return fail("the picture's texture can't be used");
         if (in_tex != impl_->srv_of) {
             if (impl_->srv) impl_->srv->Release();
             impl_->srv = nullptr;
             impl_->srv_of = nullptr;
-            if (FAILED(impl_->device->CreateShaderResourceView(in_tex, nullptr, &impl_->srv))) return nullptr;
+            if (FAILED(impl_->device->CreateShaderResourceView(in_tex, nullptr, &impl_->srv))) return fail("Direct3D can't read the picture");
             impl_->srv_of = in_tex;
         }
         if (out_tex != impl_->rtv_of) {
             if (impl_->rtv) impl_->rtv->Release();
             impl_->rtv = nullptr;
             impl_->rtv_of = nullptr;
-            if (FAILED(impl_->device->CreateRenderTargetView(out_tex, nullptr, &impl_->rtv))) return nullptr;
+            if (FAILED(impl_->device->CreateRenderTargetView(out_tex, nullptr, &impl_->rtv))) return fail("Direct3D can't draw the result");
             impl_->rtv_of = out_tex;
         }
         D3dSaved saved(impl_->context);
@@ -468,11 +504,7 @@ SDL_Texture* ShaderChain::run(SDL_Texture* src, int src_w, int src_h, int out_w,
                               nullptr);
     }
 #endif
-    if (e) {
-        const std::string why = take_error(e);
-        SDL_Log("Shader: a frame failed: %s", why.c_str());
-        return nullptr;
-    }
+    if (e) return fail(take_error(e));
     return out_;
 }
 

@@ -6,7 +6,6 @@
 #include <map>
 #include <sstream>
 
-#include "core/paths.h"
 #include "machine/machine.h"
 #include "present/hd_picture.h"
 #include "present/hd_scene.h"
@@ -43,7 +42,7 @@ bool read_rules(std::istream& in, Rules& rules) {
         if (++n < 6) continue;
         n = 0;
         const Rule r{{v[0], v[1], v[2], v[3]}, v[4], v[5]};
-        if (!on_screen(r.at) || r.colour < 0 || r.colour > 15) return false;
+        if (!on_screen(r.at) || r.colour < 0 || r.colour > 15 || r.count < -kW * kH || r.count > kW * kH) return false;
         rules.push_back(r);
     }
     return n == 0 && in.eof();
@@ -97,7 +96,7 @@ struct Shown {
 } // namespace
 
 struct HdScreens::Screen {
-    std::filesystem::path dir;
+    std::filesystem::path pack, dir;
     std::vector<std::uint64_t> views;
     Rules rules;
     float light = 0;
@@ -117,7 +116,7 @@ struct HdScreens::Screen {
         pictures = loading.get();
         failed = pictures.empty() || pictures[0].sizes.empty();
         if (failed) {
-            SDL_Log("HD screen %s: no background picture", path_to_utf8(dir).c_str());
+            SDL_Log("HD screen %s: no background picture", path_text(dir).c_str());
             pictures.clear();
         }
         return !failed;
@@ -145,8 +144,9 @@ void HdScreens::clear() {
     held_ = 0;
 }
 
-bool HdScreens::add(const std::filesystem::path& dir) {
+bool HdScreens::add(const std::filesystem::path& pack, const std::filesystem::path& dir) {
     auto s = std::make_unique<Screen>();
+    s->pack = pack;
     s->dir = dir;
     s->files.emplace_back();
     std::map<std::string, int> files;
@@ -166,14 +166,18 @@ bool HdScreens::add(const std::filesystem::path& dir) {
         } else if (name == "background") {
             s->files[0] = value;
         } else if (name == "light") {
-            in >> s->light;
+            good = read_numbers(value, &s->light, 1, 0, 250);
         } else if (name == "screen") {
             good = read_rules(in, s->rules);
         } else if (name == "part") {
             Part p;
             std::string file;
-            in >> file >> p.at.x >> p.at.y >> p.at.w >> p.at.h;
-            good = good && bool(in) && p.at.w > 0 && p.at.h > 0;
+            float at[4] = {};
+            in >> file;
+            std::string place;
+            std::getline(in, place);
+            good = good && read_numbers(place, at, 4, -10000, 10000) && at[2] > 0 && at[3] > 0;
+            p.at = {at[0], at[1], at[2], at[3]};
             if (good) {
                 const auto [it, added] = files.try_emplace(file, int(s->files.size()));
                 if (added) s->files.push_back(file);
@@ -199,7 +203,7 @@ bool HdScreens::add(const std::filesystem::path& dir) {
                 s->text.push_back(std::move(t));
             }
         }
-        if (!good) SDL_Log("HD screen %s: can't read \"%s = %s\"", path_to_utf8(dir).c_str(), name.c_str(), value.c_str());
+        if (!good) SDL_Log("HD screen %s: can't read \"%s = %s\"", path_text(dir).c_str(), name.c_str(), value.c_str());
     }
     if (s->rules.empty()) return false;
     screens_.push_back(std::move(s));
@@ -208,14 +212,19 @@ bool HdScreens::add(const std::filesystem::path& dir) {
 
 void HdScreens::preload() {
     for (auto& s : screens_)
-        s->loading = std::async(std::launch::async, [dir = s->dir, files = s->files] {
-            std::vector<Shown> all(files.size());
-            for (std::size_t i = 0; i < files.size(); ++i) {
-                Picture p = load_picture(dir / path_from_utf8(files[i]));
-                if (!p.empty()) all[i].sizes = with_halves(std::move(p), i ? 4 : kW * 2);
-                else if (i) SDL_Log("HD screen %s: no picture %s", path_to_utf8(dir).c_str(), files[i].c_str());
+        s->loading = std::async(std::launch::async, [pack = s->pack, dir = s->dir, files = s->files]() -> std::vector<Shown> {
+            try {
+                std::vector<Shown> all(files.size());
+                for (std::size_t i = 0; i < files.size(); ++i) {
+                    Picture p = files[i].empty() ? Picture{} : load_picture(pack_file(pack, dir, files[i]));
+                    if (!p.empty()) all[i].sizes = with_halves(std::move(p), i ? 4 : kW * 2);
+                    else if (i) SDL_Log("HD screen %s: no picture %s", path_text(dir).c_str(), files[i].c_str());
+                }
+                return all;
+            } catch (const std::exception& why) {  // out of memory: the screen stays the game's
+                SDL_Log("HD screen: %s", why.what());
+                return std::vector<Shown>(files.size());
             }
-            return all;
         });
 }
 
@@ -286,11 +295,11 @@ bool HdScreens::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst) {
         SDL_RenderFillRect(r, &dst);
         return true;
     }
-    const float k = dst.w / float(kW);
+    const float k = dst.w / float(kW), ky = dst.h / float(kH);
     if (SDL_Texture* t = shown_->pictures[0].texture(r, dst.w, f.adjust)) SDL_RenderTexture(r, t, nullptr, &dst);
     for (const int i : parts_) {
         const Part& p = shown_->parts[std::size_t(i)];
-        const SDL_FRect at{dst.x + p.at.x * k, dst.y + p.at.y * k, p.at.w * k, p.at.h * k};
+        const SDL_FRect at{dst.x + p.at.x * k, dst.y + p.at.y * ky, p.at.w * k, p.at.h * ky};
         if (SDL_Texture* t = shown_->pictures[std::size_t(p.picture)].texture(r, at.w, f.adjust)) SDL_RenderTexture(r, t, nullptr, &at);
     }
     if (flash_ > 0) {
@@ -303,7 +312,7 @@ bool HdScreens::draw(SDL_Renderer* r, const Frame& f, const SDL_FRect& dst) {
     }
     if (text_ && text_at_.w > 0) {
         const SDL_FRect src{0, 0, float(text_at_.w * 4), float(text_at_.h * 4)};
-        const SDL_FRect at{dst.x + float(text_at_.x) * k, dst.y + float(text_at_.y) * k, float(text_at_.w) * k, float(text_at_.h) * k};
+        const SDL_FRect at{dst.x + float(text_at_.x) * k, dst.y + float(text_at_.y) * ky, float(text_at_.w) * k, float(text_at_.h) * ky};
         SDL_RenderTexture(r, text_, &src, &at);
     }
     return true;

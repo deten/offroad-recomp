@@ -11,6 +11,11 @@ Notable changes, newest first.
 - The race's pause menu has Main Menu. Ending a game, restarting it as another version, switching a mod and saving over a used slot ask first
 - Menu Size works on the main menu and its pages, long lines there no longer overlap, and Exit is in sight with all three versions loaded
 - Wheels: the pull to the middle and the shake together now stay within half of the wheel's strength, as the guide always said; both at full could reach nearly all of it. The pull comes in over a second. Pedals that share an axis work, and turning the wheel skips a question in the setup
+- The HD view takes about half the processor time it did, and well under half on a 4K screen
+- With Scale on Stretch, the HD view's trucks, flags and lap board stay where the ground is
+- HD: far fewer white specks around the trucks, and no flash of the original picture after a state is loaded
+- The game goes on after a graphics driver restarts, and a shader that stops working says so and is let go
+- Your own tracks: a road that runs past where trucks can drive is refused, with the corner it is at. Changing to another track no longer waits for the last one's HD picture
 - The controller test shows every button, stick and trigger, and goes back to the paused race it was opened from
 - Fixed: best times on your own tracks were lost the next time the game started
 - Fixed: a full disk could replace good saves, settings and best times with empty files

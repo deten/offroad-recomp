@@ -5643,6 +5643,7 @@ static bool nes_sound_split_check(const nes::Cartridge& c, const std::function<M
 int nes_unit_tests();  // test_nes.cpp
 int input_unit_tests();  // test_input.cpp
 int net_unit_tests();  // test_net.cpp
+int hd_unit_tests();   // test_hd.cpp
 
 // The NES game on recompiled code beside the interpreter: everything in the console the same
 // after every frame. First what `input` does for its frames, then the controls at random, to
@@ -6178,6 +6179,7 @@ int main(int argc, char** argv) {
     g_failures += nes_unit_tests();
     g_failures += input_unit_tests();
     g_failures += net_unit_tests();
+    g_failures += hd_unit_tests();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }

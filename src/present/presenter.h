@@ -35,6 +35,12 @@ public:
     // The slang shader to draw with when PresentSettings::shader is on (nullptr: none).
     void set_shader(ShaderChain* chain) { shader_ = chain; }
 
+    // Lets go of every texture; they are made again as they are needed, with this renderer. Call
+    // it when the graphics device or the contents of its textures are lost; when the renderer
+    // itself has to be made again, once with nullptr before it is destroyed (nothing is drawn
+    // then) and once with the new one.
+    void remake(SDL_Renderer* r);
+
     // Call after every emulated frame. Keeps the last two frames for blending.
     void submit(const FrameBuffer& fb);
 
@@ -70,6 +76,7 @@ private:
         float light = -1.0f;
         bool has_sprites = false;
         std::uint64_t scene = 0;  // the scene the machine says to show: see FrameBuffer::scene
+        std::uint64_t ground = 0;  // view_hash() of the background, 0: not known
         SDL_Texture* hd = nullptr;  // w*N x h*N, made when an HD pack draws this frame
         int hd_w = 0, hd_h = 0;
         bool hd_shown = false;
@@ -83,6 +90,7 @@ private:
     SDL_FRect compute_rect(ScaleMode mode, int out_w, int out_h, const Slot& slot) const;
     void build(Slot& slot, const PresentSettings& s);
     bool draw_scene(const Slot& slot, const PresentSettings& s, const SDL_FRect& dst);
+    void hold_scene(const Slot& now, const Slot& before);
     void make_hd_lut(const PresentSettings& s);
     // Draws `src` into dst with the filter: for Sharp, scaled up whole into a target first.
     void blit(SDL_Texture* src, int src_w, int src_h, const SDL_FRect& dst, FilterMode f, float alpha);
@@ -98,6 +106,11 @@ private:
     std::uint64_t hd_lut_key_ = ~0ull;
     Slot slot_[2];
     int cur_ = 0;
+    // After a state is loaded the machine doesn't know its sprites until the game draws them
+    // again, a few frames later. The last frame that had them is kept, for HD scenes to show
+    // until then, while the game shows the same place.
+    Slot held_;  // its serial is 0 when there is none
+    int held_for_ = 0;
     std::uint64_t serial_ = 0;
     std::vector<std::uint32_t> pixels_, crt_pixels_;
     // Colour adjustment of direct-colour frames goes through a table of 32,768 colours
