@@ -1011,6 +1011,7 @@ void App::open_romset_dialog() {
         {"Arcade romset (offroad.zip)", "zip"},
         {"SNES dump (USA, Europe or Japan)", "sfc;smc;zip"},
         {"NES dump (USA or Europe)", "nes;zip"}};
+    if (std::getenv("OFFROAD_UI_SCRIPT")) return;  // a scripted check opens no windows on the desk it runs on
     SDL_ShowOpenFileDialog(on_dialog, this, window_, filters, int(std::size(filters)), nullptr, false);
 }
 
@@ -1976,7 +1977,8 @@ void App::menu_activate(int dir) {
                 std::error_code ec;
                 std::filesystem::create_directories(mods_dir(), ec);
                 const std::string url = "file:///" + path_to_utf8(mods_dir());
-                if (!SDL_OpenURL(url.c_str())) show_toast("Mods folder: " + path_to_utf8(mods_dir()));
+                // A scripted check opens no windows on the desk it runs on.
+                if (std::getenv("OFFROAD_UI_SCRIPT") || !SDL_OpenURL(url.c_str())) show_toast("Mods folder: " + path_to_utf8(mods_dir()));
             }
             return;
         case Item::ToOnline:
