@@ -113,9 +113,9 @@ NesMachine::NesMachine(Cartridge cart) {
     save_state(power_on_);
 }
 
-std::uint8_t NesMachine::pad_bits(const PlayerInput& p, bool coin) {
+std::uint8_t NesMachine::pad_bits(const PlayerInput& p, bool coin, bool racing) {
     std::uint8_t b = 0;
-    if (p.pedal >= 128 || p.nitro) b |= 0x01;  // A
+    if (p.pedal >= 128 || (p.nitro && !racing)) b |= 0x01;  // A
     if (p.nitro) b |= 0x02;                    // B
     if (coin) b |= 0x08;                       // Start
     if (p.vertical < 0) b |= 0x10;
@@ -126,7 +126,9 @@ std::uint8_t NesMachine::pad_bits(const PlayerInput& p, bool coin) {
 }
 
 void NesMachine::run_frame(const MachineInputs& in) {
-    for (int i = 0; i < players(); ++i) nes_->set_pad(i, trial_.racing && i > 0 ? 0 : pad_bits(in.player[i], in.coin[i]));
+    const auto& m = nes_->ram();
+    const bool race = map_known_ && m[ram::kPlaying] != 0 && (m[ram::kScreen] | m[ram::kScreen + 1] << 8) == screens_.race;
+    for (int i = 0; i < players(); ++i) nes_->set_pad(i, trial_.racing && i > 0 ? 0 : pad_bits(in.player[i], in.coin[i], race));
     nes_->run_frame();
     if (trial_.racing) trial_park();
     update_frame();

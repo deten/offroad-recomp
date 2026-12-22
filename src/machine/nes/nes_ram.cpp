@@ -94,6 +94,7 @@ void Watcher::update(const std::uint8_t* m, std::vector<GameEvent>& out) {
     }
     if (now_.racing && !prev_.racing) {
         std::fill(std::begin(nitros_used_), std::end(nitros_used_), 0);
+        std::fill(std::begin(place_), std::end(place_), 0);
         std::fill(std::begin(air_), std::end(air_), 0);
         for (int t = 0; t < ram::kTrucks; ++t) order_[t] = t;
         order_known_ = false;
@@ -109,18 +110,19 @@ void Watcher::update(const std::uint8_t* m, std::vector<GameEvent>& out) {
         result_due_ = false;
         for (int t = 0; t < ram::kTrucks; ++t)
             for (int i = 0; i < ram::kTrucks; ++i)
-                if (now_.truck[t].human && m[ram::kOrder + i] == t) out.push_back({GameEventKind::RaceResult, t, i + 1});
+                if (m[ram::kOrder + i] == t) {
+                    place_[t] = i + 1;
+                    if (now_.truck[t].human) out.push_back({GameEventKind::RaceResult, t, i + 1});
+                }
     }
     if (!now_.racing || !prev_.racing) return;
     update_order();
     for (int t = 0; t < ram::kTrucks; ++t) {
         const auto &a = prev_.truck[t], &b = now_.truck[t];
+        if (b.nitro == a.nitro - 1) ++nitros_used_[t];
         if (!b.human) continue;
         if (b.laps == a.laps + 1) out.push_back({GameEventKind::Lap, t, b.laps});
-        if (b.nitro == a.nitro - 1) {
-            ++nitros_used_[t];
-            out.push_back({GameEventKind::Nitro, t, b.nitro});
-        }
+        if (b.nitro == a.nitro - 1) out.push_back({GameEventKind::Nitro, t, b.nitro});
         // On the arcade's scale, which starts at 64: the longest jumps, around 24 frames, make
         // its hardest landings.
         if (a.airborne && !b.airborne && air_[t] >= ram::kLongJump)

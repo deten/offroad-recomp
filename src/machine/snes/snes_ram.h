@@ -14,6 +14,8 @@ namespace ram {
 constexpr int kRacers = 0x0006;   // a bit per driver a player races, set as each race loads; 0 in the demo
 constexpr int kTrack = 0x001b;    // track layout, 0-15 (track_name), set as each race loads
 constexpr int kRace = 0x001c;     // race number in the championship, from 0
+constexpr int kRandom = 0x004d;   // the game's random numbers: five bytes it shifts and mixes, never sets
+constexpr int kRandomBytes = 5;
 constexpr int kMode = 0x0083;     // the screen running; kRacing while a race is on, paused too
 constexpr std::uint8_t kRacing = 0x1f;
 constexpr int kReverse = 0x00d0;  // 1 when this race runs the track the other way
@@ -76,7 +78,9 @@ public:
     // After a jump in time (state loaded, rewind): take the new state as it is, no events.
     void resync();
     const RaceView& view() const { return now_; }
-    int nitros_used(int driver) const { return nitros_used_[driver]; }
+    int nitros_used(int driver) const { return nitros_used_[driver]; }  // the computer's too
+    // The last finished race: driver d's place, 1-4 (0 unknown).
+    int place(int driver) const { return place_[driver]; }
 
 private:
     RaceView prev_, now_;
@@ -84,6 +88,7 @@ private:
     int nitros_used_[ram::kDrivers] = {};
     int result_in_ = 0;  // frames until the last race's results are reported; 0 when none
     int finish_place_[ram::kDrivers] = {};  // 1-4 for players' drivers, 0 for the others
+    int place_[ram::kDrivers] = {};
 };
 
 // The race clock in thousandths of a second.

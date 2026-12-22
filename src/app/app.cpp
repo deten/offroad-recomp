@@ -24,12 +24,22 @@ namespace offroad {
 namespace {
 
 std::ofstream g_log;
+std::string g_home;  // without its last separator
 SDL_LogOutputFunction g_default_log = nullptr;
 void* g_default_log_userdata = nullptr;
 
 void SDLCALL log_to_file(void* userdata, int category, SDL_LogPriority priority, const char* message) {
     (void)userdata;
-    if (g_log) g_log << message << "\n" << std::flush;
+    if (g_log) {
+        // Players send this file in: their home folder, which has their name in it, is just "~".
+        std::string line = message;
+        for (const char from : {'/', '\\'}) {  // Windows writes paths both ways
+            std::string home = g_home;
+            std::replace(home.begin(), home.end(), from == '/' ? '\\' : '/', from);
+            for (std::size_t at = 0; !home.empty() && (at = line.find(home, at)) != std::string::npos;) line.replace(at, home.size(), "~");
+        }
+        g_log << line << "\n" << std::flush;
+    }
     if (g_default_log) g_default_log(g_default_log_userdata, category, priority, message);
 }
 
@@ -61,6 +71,9 @@ void open_log(const std::filesystem::path& data_dir) {
     std::filesystem::remove(name(kKeep), ec);
     for (int n = kKeep - 1; n >= 0; --n)
         if (std::filesystem::exists(name(n), ec)) std::filesystem::rename(name(n), name(n + 1), ec);
+    if (const char* home = SDL_GetUserFolder(SDL_FOLDER_HOME)) g_home = home;
+    while (!g_home.empty() && (g_home.back() == '/' || g_home.back() == '\\')) g_home.pop_back();
+    if (g_home.size() < 4) g_home.clear();
     g_log.open(name(0), std::ios::trunc);
 }
 
@@ -95,22 +108,6 @@ std::string region_of(const std::string& title) {
     return at == std::string::npos || end == std::string::npos ? std::string() : title.substr(at + 1, end - at - 1);
 }
 
-// The game files in a folder that could be a cartridge dump, in name order.
-std::vector<std::filesystem::path> dump_files_in(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::vector<std::filesystem::path> files;
-    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto& e = *it;
-        std::error_code fec;
-        if (!e.is_regular_file(fec) || e.file_size(fec) > (8u << 20) || files.size() >= 500) continue;
-        std::string ext = path_to_utf8(e.path().extension());
-        for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (ext == ".zip" || ext == ".sfc" || ext == ".smc" || ext == ".nes") files.push_back(e.path());
-    }
-    std::sort(files.begin(), files.end());
-    return files;
-}
-
 // What --game names: an arcade romset, a cartridge dump, or a folder of either. Returns the
 // cartridge dumps (at most one for each console: one of `played`, the files played last, else
 // the USA release, else the best there is), and leaves anything else to the romset loader, in
@@ -123,7 +120,9 @@ std::vector<std::filesystem::path> console_dumps_in(const std::filesystem::path&
         *arcade = p;
         return {};
     }
-    const std::vector<std::filesystem::path> files = dump_files_in(p);
+    FolderScan scan;
+    const std::vector<std::filesystem::path> files = game_files_in(p, 3, &scan);
+    SDL_Log("Folder of games: %d files that could be one, %d of them passed over by name", scan.found, scan.skipped);
     std::vector<std::filesystem::path> zips, out;
     for (const auto& f : files) {
         std::string ext = path_to_utf8(f.extension());
@@ -142,7 +141,10 @@ std::vector<std::filesystem::path> console_dumps_in(const std::filesystem::path&
         zips.erase(std::remove(zips.begin(), zips.end(), f), zips.end());
     }
     for (const auto& b : best)
-        if (!b.empty()) out.push_back(b);
+        if (!b.empty()) {
+            SDL_Log("Folder of games: found %s", path_to_utf8(b.filename()).c_str());
+            out.push_back(b);
+        }
     // The arcade's: a zip under one of MAME's names, else another that holds it, else loose files.
     for (int v = 0; v < int(GameVersion::Count); ++v) {
         const auto named = p / (std::string(game_set(GameVersion(v)).id) + ".zip");
@@ -242,6 +244,7 @@ int App::run(int argc, char** argv) {
     if (env_set("RECOMPLAUNCHER")) SDL_Log("Started by RecompLauncher");
 
     load_settings(config_file_, &settings_);
+    for (const auto& line : settings_summary(settings_)) SDL_Log("%s", line.c_str());
     {
         std::error_code ec;
         std::filesystem::create_directories(mods_dir(), ec);  // there for the player to find
@@ -685,7 +688,7 @@ void App::open_file(const std::filesystem::path& p) {
         const auto dumps = console_dumps_in(p, &arcade, {settings_.snes_file, settings_.nes_file});
         if (dumps.empty()) {  // an arcade romset's loose files, or nothing
             if (load_romset_from(p)) set_edition(Edition::Arcade);
-            else if (machine_) show_toast("No version of this game in that folder");
+            else if (machine_) show_toast("No version of this game in that folder. Try dropping the game's own file");
             return;
         }
         std::string added;
@@ -838,7 +841,7 @@ void App::find_releases() {
     releases_.clear();
     if (!console_playing()) return;
     const std::filesystem::path playing = path_from_utf8(snes_playing() ? settings_.snes_file : settings_.nes_file);
-    std::vector<std::filesystem::path> files = dump_files_in(playing.parent_path());
+    std::vector<std::filesystem::path> files = game_files_in(playing.parent_path());
     files.insert(files.begin(), playing);
     std::vector<std::string> seen;
     for (const auto& f : files) {
@@ -2601,7 +2604,7 @@ void App::net_start(bool host, int port) {
     clock_.set_speed_percent(effective_speed());
     ach_.casual("netplay");
     if (host) SDL_Log("Online: hosting on port %u", unsigned(net_link_->port()));
-    else SDL_Log("Online: joining %s", settings_.net_address.c_str());
+    else SDL_Log("Online: joining a friend");  // the address stays out of a file that gets sent around
     save();
     if (page_ == Page::Online) {
         menu_sel_ = -1;
@@ -3013,12 +3016,36 @@ void App::poll_hd_art() {
     }
 }
 
+// Every truck's place and nitros, to answer "the computer's trucks race oddly" from the log.
+void App::log_race_result() const {
+    static constexpr const char* kSnes[] = {"red", "blue", "yellow", "grey"};
+    static constexpr const char* kOthers[] = {"red", "yellow", "blue", "grey"};
+    const bool snes = snes_playing(), nes = nes_playing();
+    std::string text;
+    for (int place = 1; place <= 4; ++place)
+        for (int t = 0; t < 4; ++t) {
+            const int at = snes ? snes_watcher_.place(t) : nes ? nes_watcher_.place(t) : watcher_.place(t);
+            if (at != place) continue;
+            const bool human = snes  ? snes_watcher_.view().driver[t].human
+                               : nes ? nes_watcher_.view().truck[t].human : watcher_.view().truck[t].human;
+            const int nitros = snes ? snes_watcher_.nitros_used(t) : nes ? nes_watcher_.nitros_used(t) : watcher_.nitros_used(t);
+            text += (text.empty() ? "" : ", ") + std::to_string(place) + " " + (snes ? kSnes : kOthers)[t] +
+                    (human ? " (player, " : " (computer, ") + std::to_string(nitros) + " nitros)";
+        }
+    SDL_Log("Race result: %s: %s", race_track_.empty() ? "unknown track" : race_track_.c_str(), text.c_str());
+}
+
 // Events from each version's watcher. The SNES and NES versions' achievement events and
 // leaderboards are their own ("snes_" and "nes_" names, boards 2 and 3): a win there isn't an
 // arcade win.
 void App::on_game_event(const GameEvent& e) {
     using K = GameEventKind;
     const bool snes = snes_playing(), nes = nes_playing();
+    if (e.kind == K::RaceStart) result_logged_ = false;
+    if (e.kind == K::RaceResult && !result_logged_ && trial_ == TrialStage::Off) {
+        result_logged_ = true;
+        log_race_result();
+    }
     if (e.truck >= machine_->players()) return;
     // Online, this player's truck only: the others' are felt, and won with, on their own
     // computers. Its controller here is the first.

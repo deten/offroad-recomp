@@ -137,14 +137,17 @@ public:
     // After a jump in time (state loaded, rewind): take the new state as it is, no events.
     void resync() { have_prev_ = false; }
     const GameView& view() const { return now_; }
-    // Nitros used by a player's truck in the current (or last) race.
+    // Nitros used by a truck, the computer's too, in the current (or last) race.
     int nitros_used(int truck) const { return nitros_used_[truck]; }
+    // The last finished race: truck t's place, 1-4 (0 unknown).
+    int place(int truck) const { return place_[truck]; }
 
 private:
     const RamMap* map_ = &rev4_map();
     GameView prev_, now_;
     bool have_prev_ = false;
     int nitros_used_[ram::kTrucks] = {};
+    int place_[ram::kTrucks] = {};
 };
 
 // One line for rich presence, e.g. "Fandango, lap 2 of 4, 1st place".

@@ -64,8 +64,8 @@ public:
 
     // A player's controls as pad bits (see Nes::set_pad). Gas is A and nitro is B; nitro
     // presses A too, since A is also the game's confirm button and nitro is the arcade's
-    // pick button. Coin presses Start.
-    static std::uint8_t pad_bits(const PlayerInput& p, bool coin);
+    // pick button. Not in a race, where A is only the gas. Coin presses Start.
+    static std::uint8_t pad_bits(const PlayerInput& p, bool coin, bool racing = false);
 
     // Time Trial: the console from power-on to the start line of a new game's first race, run
     // on `layout` (0-7) that way round, red alone. trial_begin switches the console off and on

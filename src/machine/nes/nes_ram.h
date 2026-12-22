@@ -92,7 +92,9 @@ public:
     // After a jump in time (state loaded, rewind): take the new state as it is, no events.
     void resync();
     const RaceView& view() const { return now_; }
-    int nitros_used(int truck) const { return nitros_used_[truck]; }
+    int nitros_used(int truck) const { return nitros_used_[truck]; }  // the computer's too
+    // The last finished race: truck t's place, 1-4 (0 unknown).
+    int place(int truck) const { return place_[truck]; }
     // Place in the running order, 0 = leading; -1 until a checkpoint has been passed. Trucks
     // between the same two checkpoints keep the order they came in.
     int position(int truck) const;
@@ -104,6 +106,7 @@ private:
     RaceView prev_, now_;
     bool have_prev_ = false;
     int nitros_used_[ram::kTrucks] = {};
+    int place_[ram::kTrucks] = {};
     int air_[ram::kTrucks] = {};  // frames since each truck left the ground
     int order_[ram::kTrucks] = {0, 1, 2, 3};
     bool order_known_ = false;

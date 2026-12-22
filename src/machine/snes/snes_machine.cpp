@@ -26,6 +26,10 @@ void SnesMachine::read_marks(const std::vector<std::uint8_t>& rom) {
     auto found = [&](Place p) { return at[std::size_t(p)]; };
     const std::int64_t table = found(Place::RaceTable) < 0 ? -1 : lorom_offset(std::uint32_t(found(Place::RaceTable)), rom.size());
     if (table > 0 && std::size_t(table) + ram::kRaceTableSize <= rom.size()) race_table_ = std::size_t(table);
+    // The routine that makes the game's random numbers: its five bytes are found by its code,
+    // the same in all three cartridges.
+    static constexpr std::uint8_t kRandom[] = {0x66, 0x51, 0xa5, 0x50, 0x48, 0x6a, 0x85, 0x51, 0xa5, 0x4f, 0xaa};
+    random_known_ = std::search(rom.begin(), rom.end(), std::begin(kRandom), std::end(kRandom)) != rom.end();
     map_known_ = race_table_ != 0 &&
                  std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const auto& p) { return found(p.place) == p.at; });
 }
@@ -38,6 +42,7 @@ SnesMachine::SnesMachine(Cartridge cart) {
     ranked_ = cart.ranked;
     read_marks(cart.rom);
     snes_ = std::make_unique<Snes>(std::move(cart));
+    wake_random();
     fb_.width = kScreenWidth;
     fb_.height = kScreenHeight;
     fb_.direct = true;
@@ -45,9 +50,24 @@ SnesMachine::SnesMachine(Cartridge cart) {
     fb_.xrgb.assign(std::size_t(kScreenWidth) * kScreenHeight, 0);
 }
 
-std::uint16_t SnesMachine::pad_bits(const PlayerInput& p, bool coin) {
+// Each random number is worked out from the last few, so from all zeros they stay zero: the
+// computer's trucks then never use a nitro or get faster. The game never sets them, and counts
+// on what a console's memory happens to hold when it is switched on; here that is all zeros.
+void SnesMachine::wake_random() {
+    if (!random_known_ || in_trial_) return;
+    const auto& w = snes_->wram();
+    if (w[ram::kRandom] | w[ram::kRandom + 1] | w[ram::kRandom + 2] | w[ram::kRandom + 3] | (w[ram::kRandom + 4] & 1)) return;
+    for (int i = 0; i < ram::kRandomBytes; ++i) snes_->poke_wram(std::uint32_t(ram::kRandom + i), 0x55);
+}
+
+bool SnesMachine::racing() const {
+    const auto& w = snes_->wram();
+    return map_known_ && w[ram::kPlayers] != 0 && w[ram::kMode] == ram::kRacing;
+}
+
+std::uint16_t SnesMachine::pad_bits(const PlayerInput& p, bool coin, bool racing) {
     std::uint16_t b = 0;
-    if (p.pedal >= 128 || p.nitro) b |= 0x8000;  // B
+    if (p.pedal >= 128 || (p.nitro && !racing)) b |= 0x8000;  // B
     if (p.nitro) b |= 0x4000;                    // Y
     if (coin) b |= 0x3000;                       // Select, Start
     if (p.vertical < 0) b |= 0x0800;
@@ -58,7 +78,8 @@ std::uint16_t SnesMachine::pad_bits(const PlayerInput& p, bool coin) {
 }
 
 void SnesMachine::run_frame(const MachineInputs& in) {
-    for (int port = 0; port < 2; ++port) snes_->set_pad(port, pad_bits(in.player[port], in.coin[port]));
+    const bool race = racing();
+    for (int port = 0; port < 2; ++port) snes_->set_pad(port, pad_bits(in.player[port], in.coin[port], race));
     started_ = started_ || in.coin[0] || in.coin[1];
     snes_->run_frame();
     snes_->drain_audio(pcm_);
@@ -69,6 +90,10 @@ void SnesMachine::trial_begin(int layout, bool reverse, bool autopilot) {
     trial_end();
     trial_ = Trial{};
     trial_.autopilot = autopilot;
+    // Every trial is the same race: no luck in it, as in the releases the best times come from.
+    in_trial_ = true;
+    if (random_known_)
+        for (int i = 0; i < ram::kRandomBytes; ++i) snes_->poke_wram(std::uint32_t(ram::kRandom + i), 0);
     if (race_table_) {
         trial_.table_byte = snes_->rom()[race_table_];
         snes_->patch_rom(race_table_, std::uint8_t((layout & 0x0f) | (reverse ? 0x80 : 0)));
@@ -426,6 +451,7 @@ bool SnesMachine::load_state(const std::uint8_t* data, std::size_t size) {
         update_frame();
         return false;
     }
+    wake_random();  // a state from a release where they were all zeros
     pcm_.clear();  // sound from before the load
     update_frame();
     return true;

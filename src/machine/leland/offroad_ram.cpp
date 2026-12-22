@@ -110,16 +110,16 @@ void GameWatcher::update(const std::uint8_t* master_ram, std::vector<GameEvent>&
     if (now_.attract) return;  // demo race, or nobody playing
     if (now_.racing && !prev_.racing) {
         std::fill(std::begin(nitros_used_), std::end(nitros_used_), 0);
+        std::fill(std::begin(place_), std::end(place_), 0);
         out.push_back({GameEventKind::RaceStart, -1, now_.track});
     }
     for (int t = 0; t < ram::kTrucks; ++t) {
         const auto &a = prev_.truck[t], &b = now_.truck[t];
+        if (now_.racing && b.nitro == a.nitro - 1) ++nitros_used_[t];
+        if (b.place >= 1 && b.place <= 4) place_[t] = b.place;
         if (!b.human) continue;
         if (now_.racing && b.laps == a.laps + 1) out.push_back({GameEventKind::Lap, t, b.laps});
-        if (now_.racing && b.nitro == a.nitro - 1) {
-            ++nitros_used_[t];
-            out.push_back({GameEventKind::Nitro, t, b.nitro});
-        }
+        if (now_.racing && b.nitro == a.nitro - 1) out.push_back({GameEventKind::Nitro, t, b.nitro});
         if (a.place == 0 && b.place >= 1 && b.place <= 4) out.push_back({GameEventKind::RaceResult, t, b.place});
         // Coming down hard, then bouncing back: the moment the game plays its landing thud.
         if (now_.racing && a.vertical_speed <= ram::kHardLanding && b.vertical_speed > a.vertical_speed + 32)

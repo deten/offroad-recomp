@@ -480,6 +480,8 @@ struct Table {
     }
 };
 
+constexpr std::uint8_t kNow = std::uint8_t(net::kWireProtocol);
+
 Bytes packet(std::uint8_t protocol, std::uint8_t type, std::initializer_list<std::uint64_t> longs = {}, const Bytes& more = {}) {
     Bytes b{'O', 'R', 'N', 'P', protocol, type};
     for (const std::uint64_t v : longs)
@@ -493,7 +495,7 @@ std::uint64_t long_at(const Bytes& b, std::size_t at) {
     return v;
 }
 Bytes hello(std::uint64_t nonce, std::uint64_t cookie, std::uint64_t ticket = 0, std::uint8_t game = 5) {
-    Bytes b{'O', 'R', 'N', 'P', 3, 1, game, 0, 0, 0};
+    Bytes b{'O', 'R', 'N', 'P', kNow, 1, game, 0, 0, 0};
     for (const std::uint64_t v : {nonce, cookie, ticket})
         for (int i = 0; i < 8; ++i) b.push_back(std::uint8_t(v >> (8 * i)));
     return b;
@@ -508,22 +510,22 @@ void test_versions() {
     t.wire.to[0].push_back({7, old_hello});
     t.run(15);
     CHECK(t.wire.to[7].size() == 1);
-    if (t.wire.to[7].size() == 1) CHECK(t.wire.to[7][0].second == (Bytes{'O', 'R', 'N', 'P', 3, 3, 2}));
+    if (t.wire.to[7].size() == 1) CHECK(t.wire.to[7][0].second == (Bytes{'O', 'R', 'N', 'P', kNow, 3, 2}));
     CHECK(t.wire.sent_to[7] <= old_hello.size() && host.session->state() == State::Connecting);
     // The same for a release to come, however its hello goes on.
-    t.wire.to[0].push_back({8, packet(4, 1, {1, 2, 3, 4})});
+    t.wire.to[0].push_back({8, packet(kNow + 1, 1, {1, 2, 3, 4})});
     t.run(15);
     CHECK(t.wire.to[8].size() == 1 && t.wire.sent_to[8] == 7);
     // Our guest and a host with protocol 2, whose refusal is seven bytes; or a later one.
-    for (const int version : {2, 4}) {
+    for (const int version : {2, 3, kNow + 1}) {
         Table g;
         auto& guest = g.add(1);
         g.run(15);
-        CHECK(g.wire.to[0].size() == 1 && g.wire.to[0][0].second.size() >= 10 && g.wire.to[0][0].second[4] == 3);
+        CHECK(g.wire.to[0].size() == 1 && g.wire.to[0][0].second.size() >= 10 && g.wire.to[0][0].second[4] == kNow);
         g.wire.to[1].push_back({0, Bytes{'O', 'R', 'N', 'P', std::uint8_t(version), 3, 2}});
         g.run(15);
         CHECK(guest.session->state() == State::Ended);
-        CHECK(guest.session->reason().find(version == 2 ? "older release" : "newer release") != std::string::npos);
+        CHECK(guest.session->reason().find(version < kNow ? "older release" : "newer release") != std::string::npos);
     }
 }
 
@@ -578,7 +580,7 @@ void test_strangers() {
     // game, a refusal. None is heard.
     const std::uint32_t at = host.session->frame();
     for (std::uint8_t type = 1; type < 14; ++type)
-        for (const int version : {2, 3, 4})
+        for (const int version : {kNow - 1, int(kNow), kNow + 1})
             for (int i = 0; i < 5; ++i) {
                 Bytes b(std::size_t(r() % 90));
                 for (auto& v : b) v = std::uint8_t(r() % 3);
@@ -609,13 +611,13 @@ void test_stuck_guest(bool crumbs) {
             if (p[5] == 12) cookie = long_at(p, 14);
             if (p[5] == 2) ticket = long_at(p, 6), epoch = p[26];
             if (p[5] == 3) ++full;
-            if (p[5] == 8) t.wire.to[0].push_back({9, packet(3, 9, {ticket, long_at(p, 14)})});  // its pings it does answer
+            if (p[5] == 8) t.wire.to[0].push_back({9, packet(kNow, 9, {ticket, long_at(p, 14)})});  // its pings it does answer
         }
         t.wire.to[9].clear();
         if (!ticket) return t.wire.to[0].push_back({9, hello(1234, cookie)});
         if (crumbs && t.now - acked > 3000 * kMs) {
             acked = t.now;
-            t.wire.to[0].push_back({9, packet(3, 5, {ticket}, {epoch, std::uint8_t(have++), 0, 0, 0})});
+            t.wire.to[0].push_back({9, packet(kNow, 5, {ticket}, {epoch, std::uint8_t(have++), 0, 0, 0})});
         }
     };
     t.run(300, bad);
@@ -746,7 +748,7 @@ void test_bad_host() {
         auto& g = t.add(1);
         t.run(15);
         const std::uint64_t nonce = long_at(t.wire.to[0].at(0).second, 10);
-        t.wire.to[1].push_back({0, packet(3, 12, {nonce, 99})});
+        t.wire.to[1].push_back({0, packet(kNow, 12, {nonce, 99})});
         t.run(15);
         t.wire.to[1].push_back({0, welcome(nonce)});
         t.run(15);
@@ -759,7 +761,7 @@ void test_bad_host() {
         for (const auto v : le(size)) more.push_back(v);
         for (const auto v : le((size + 1023) / 1024)) more.push_back(v);
         for (const int v : {2, seat, active}) more.push_back(std::uint8_t(v));
-        return packet(3, 2, {555, nonce}, more);
+        return packet(kNow, 2, {555, nonce}, more);
     };
     // The guest's own game is 32 KB: one of megabytes isn't the same game.
     for (const std::uint32_t size : {60u << 20, 4u << 20, 3u}) {
@@ -788,7 +790,7 @@ void test_bad_host() {
             Bytes more{1};
             for (const auto v : le(i)) more.push_back(v);
             more.insert(more.end(), blob.begin() + i * 1024, blob.begin() + std::min<std::ptrdiff_t>(i * 1024 + 1024, std::ptrdiff_t(blob.size())));
-            t.wire.to[1].push_back({0, packet(3, 4, {555}, more)});
+            t.wire.to[1].push_back({0, packet(kNow, 4, {555}, more)});
         }
         t.run(15);
         CHECK(g.session->state() == State::Ended && g.session->reason() == "couldn't load the host's game");
@@ -814,7 +816,7 @@ void test_bad_host() {
                 for (const auto b : le(i % 2 ? nan : 0x7f800000)) more.push_back(b);
                 for (const int b : {255, 255, 100, 156}) more.push_back(std::uint8_t(b));
             }
-            t.wire.to[0].push_back({1, packet(3, 7, {ticket}, more)});
+            t.wire.to[0].push_back({1, packet(kNow, 7, {ticket}, more)});
         });
         CHECK(!host.game->odd && !guest.game->odd);
     }
@@ -870,9 +872,9 @@ void test_socket() {
     CHECK(host.host(0, error, true));
     CHECK(host.reach().state == net::Reach::State::Unknown);
     const net::Address to_host = net::address_v4(0x7f000001, host.port());
-    Bytes big = packet(3, 1);
+    Bytes big = packet(kNow, 1);
     big.resize(1201);
-    const Bytes good = packet(3, 1);
+    const Bytes good = packet(kNow, 1);
     const auto stun = net::stun_request(net::random_stun_id());
     b.send_to(to_host, big.data(), big.size());
     b.send_to(to_host, one, 1);

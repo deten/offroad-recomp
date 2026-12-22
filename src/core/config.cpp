@@ -347,4 +347,28 @@ bool save_settings(const std::filesystem::path& file, const Settings& s) {
     return write_whole(file, f.str());
 }
 
+std::vector<std::string> settings_summary(const Settings& s) {
+    auto on = [](bool b) { return std::string(b ? "on" : "off"); };
+    auto num = [](int n) { return std::to_string(n); };
+    std::string keys, pads, wheel;
+    for (int i = 0; i < kBindCount; ++i) {
+        const auto at = std::size_t(i);
+        if (bind_on_keyboard(Bind(i))) keys += std::string(" ") + bind_id(Bind(i)) + "=" + s.keys[at];
+        if (bind_on_pad(Bind(i))) pads += std::string(" ") + bind_id(Bind(i)) + "=" + s.pad_buttons[at];
+    }
+    for (int i = 0; i < kWheelBindCount; ++i)
+        wheel += std::string(" ") + wheel_bind_id(WheelBind(i)) + "=" + s.wheel[std::size_t(i)];
+    return {
+        "Settings: speed " + num(int(s.speed_percent)) + "%, frame limit " + num(int(s.frame_limit)) + ", vsync " + on(s.vsync) +
+            ", run-ahead " + num(s.run_ahead) + ", rewind " + on(s.rewind) + ", recompile " + on(s.recompile) +
+            ", original view " + on(s.original_view) + ", HD pack " + on(!s.hd_pack.empty()) + ", shader " + on(!s.shader.empty()) +
+            ", mods " + on(!s.mods.empty()),
+        "Steering: " + std::string(steer_mode_name(s.steer_mode)) + ", sensitivity " + num(s.steer_sensitivity) + "%" +
+            (s.steer_invert ? ", inverted" : ""),
+        "Keys:" + keys,
+        "Controller buttons:" + pads,
+        "Wheel:" + wheel,
+    };
+}
+
 } // namespace offroad

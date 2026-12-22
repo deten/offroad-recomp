@@ -1,0 +1,66 @@
+name: Something is wrong
+description: The game misbehaves, looks wrong, or won't start
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Please **don't attach game files** (ROMs, dumps, romsets) or `retroachievements.json`, which holds your sign-in: everything here is public.
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Which version of the game?
+      options: [Arcade, SNES, NES, More than one, The game doesn't start]
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: Release
+      description: The number on the main menu, and whether you started it from RecompLauncher.
+      placeholder: 0.17.1, from RecompLauncher
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: If a race went oddly, say which track, and who finished where.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      placeholder: |
+        1. Start the SNES version, one player
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often?
+      options: [Every time, Sometimes, Once]
+  - type: input
+    id: computer
+    attributes:
+      label: Computer
+      description: Windows, Linux or Steam Deck, and the graphics card if the picture is wrong.
+  - type: input
+    id: controls
+    attributes:
+      label: Controller, keyboard or wheel
+      description: And whether it goes through Steam. In the game, F3 shows what each button does.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Close the game after it happens, then drag in `offroad-recomp.log` from the `logs` folder of the game's data folder. That is `recompdata` beside the game, unless you started it from RecompLauncher. The four runs before it are there as `offroad-recomp-1.log` to `-4.log`.
+        It lists your version, settings, buttons and race results. It can name folders on your computer: have a look before you send it.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A screenshot or a short video says a lot.

@@ -8,7 +8,7 @@ namespace offroad::net {
 // packet's type. This much, and the refusal of another protocol (see netplay.cpp), stays the
 // same in every release, so that releases can tell each other apart.
 constexpr std::uint8_t kMagic[4] = {'O', 'R', 'N', 'P'};
-constexpr std::uint32_t kWireProtocol = 3;
+constexpr std::uint32_t kWireProtocol = 4;
 constexpr std::size_t kHeaderBytes = 6;
 
 // The largest packet any side sends; anything larger isn't the game's.

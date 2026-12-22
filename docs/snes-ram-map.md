@@ -31,6 +31,20 @@ The demo cycles through Fandango, Huevos Grande, Sidewinder and Big Dukes with i
 
 The names are read off the screen in each race. The first seven are the arcade's tracks.
 
+## Random numbers
+
+004D–0051 hold the game's random numbers: the routine at $00:99C2 shifts the five bytes along and mixes two of them into 004D. Nothing in the game ever sets them, so they start as whatever a console's memory held when it was switched on. From all zeros every number is 0 for good, and the port's memory starts as zeros, so it puts $55 in the five bytes at power-on (and after loading a state from a release that didn't).
+
+What they decide, at each checkpoint a computer's truck passes ($00:A5FB):
+
+- **Its speed.** 0627 + d goes up or down a step towards its target, 0797 + d. The targets are set from the players' upgrades ($00:A58B): Ironman's is two above the best player's, up to 7, and the others' are one below the players'.
+- **A nitro.** At the target, there is a chance of pressing every button for a frame ($00:A664), Y with them. The faster the truck, the likelier, and most of all with just one player ahead of it; with none ahead it only happens on the last lap.
+- **How far it strays** from the line it follows (04D9 + d, $00:8A37).
+
+How it was confirmed: in twelve races each way against the same scripted player, no computer truck used a nitro from zeros and the grey one won one and came last in three; with the bytes set they all did, and it won all twelve. `offroad_tests --snes` checks that they do.
+
+In Time Trial the port leaves the bytes at zero, so that every run is the same race and earlier best times stay comparable.
+
 ## Drivers
 
 Four drivers: red, blue, yellow and grey. Players drive the first two (pad 1 the red, pad 2 the blue); the others are the computer's.

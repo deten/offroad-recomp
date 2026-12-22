@@ -90,19 +90,19 @@ void Watcher::update(const std::uint8_t* wram, std::vector<GameEvent>& out) {
     }
     if (prev_.racing && !now_.racing && !now_.attract) {
         // The race is over: the running order is the finishing order.
-        for (int d = 0; d < ram::kDrivers; ++d)
-            finish_place_[d] = prev_.driver[d].human && prev_.driver[d].position >= 0 ? prev_.driver[d].position + 1 : 0;
+        for (int d = 0; d < ram::kDrivers; ++d) {
+            place_[d] = prev_.driver[d].position + 1;
+            finish_place_[d] = prev_.driver[d].human ? place_[d] : 0;
+        }
         result_in_ = ram::kResultDelay;
     }
     if (!now_.racing || !prev_.racing) return;
     for (int d = 0; d < ram::kDrivers; ++d) {
         const auto &a = prev_.driver[d], &b = now_.driver[d];
+        if (b.nitro == a.nitro - 1) ++nitros_used_[d];
         if (!b.human) continue;
         if (b.laps == a.laps + 1) out.push_back({GameEventKind::Lap, d, b.laps});
-        if (b.nitro == a.nitro - 1) {
-            ++nitros_used_[d];
-            out.push_back({GameEventKind::Nitro, d, b.nitro});
-        }
+        if (b.nitro == a.nitro - 1) out.push_back({GameEventKind::Nitro, d, b.nitro});
     }
 }
 

@@ -156,6 +156,8 @@ private:
     // events and rich presence.
     void watch_game();
     void on_game_event(const GameEvent& e);
+    void log_race_result() const;
+    bool result_logged_ = false;  // this race's, once however many players it has
     void resync_watchers() { watcher_.resync(); snes_watcher_.resync(); nes_watcher_.resync(); }
 
     // Pause menu, Options and the title-screen buttons.

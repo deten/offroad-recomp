@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <iterator>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -135,6 +136,54 @@ std::optional<std::filesystem::path> find_romset_nearby() {
     return std::nullopt;
 }
 
+// "Super Off Road", "offroad", "Off-Road"...
+static bool named_like_the_game(const std::filesystem::path& p) {
+    std::string s;
+    for (const char c : path_to_utf8(p.stem()))
+        if (const auto u = static_cast<unsigned char>(c); std::isalnum(u)) s += char(std::tolower(u));
+    return s.find("offroad") != std::string::npos;
+}
+
+// Of a large collection, the files worth reading.
+static void keep_likely(std::vector<std::filesystem::path>& files) {
+    constexpr std::size_t kFew = 200, kMost = 500;
+    std::sort(files.begin(), files.end());
+    if (files.size() <= kFew) return;
+    std::vector<std::filesystem::path> named;
+    std::copy_if(files.begin(), files.end(), std::back_inserter(named), named_like_the_game);
+    if (!named.empty()) files = std::move(named);
+    else if (files.size() > kMost) files.resize(kMost);
+}
+
+std::vector<std::filesystem::path> game_files_in(const std::filesystem::path& dir, int depth, FolderScan* scan) {
+    std::vector<std::filesystem::path> files, folders{dir};
+    int looked = 0, found = 0;
+    for (int level = 0; level <= depth && !folders.empty(); ++level) {
+        std::vector<std::filesystem::path> next;
+        for (const auto& folder : folders) {
+            std::error_code ec;
+            for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+                if (++looked > 100000) break;  // somebody's whole disk
+                const auto& e = *it;
+                std::error_code fec;
+                if (e.is_directory(fec) && !e.is_symlink(fec)) {
+                    next.push_back(e.path());
+                    continue;
+                }
+                const std::string ext = lower_ext(e.path());
+                if (ext != ".zip" && ext != ".sfc" && ext != ".smc" && ext != ".nes") continue;
+                if (!e.is_regular_file(fec) || e.file_size(fec) > (8u << 20)) continue;
+                ++found;
+                if (level == 0 || named_like_the_game(e.path())) files.push_back(e.path());
+            }
+        }
+        folders = std::move(next);
+    }
+    keep_likely(files);
+    if (scan) *scan = {found, found - int(files.size())};
+    return files;
+}
+
 std::optional<std::filesystem::path> find_dump_in(const std::filesystem::path& dir,
                                                   std::initializer_list<const char*> extensions,
                                                   int (*rank)(const std::filesystem::path&)) {
@@ -156,7 +205,7 @@ std::optional<std::filesystem::path> find_dump_in(const std::filesystem::path& d
     std::optional<std::filesystem::path> best;
     int most = 0;
     for (auto* files : {&bare, &zipped}) {
-        std::sort(files->begin(), files->end());
+        keep_likely(*files);
         for (const auto& p : *files)
             if (const int r = rank(p); r > most) {
                 most = r;

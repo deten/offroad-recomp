@@ -63,9 +63,10 @@ public:
     bool map_known() const { return map_known_; }
 
     // A player's controls as SNES pad bits. Gas is B and nitro is Y; nitro presses B too,
-    // since B is also the game's confirm button and nitro is the arcade's pick button.
+    // since B is also the game's confirm button and nitro is the arcade's pick button. Not in a
+    // race, where B is only the gas.
     // Coin presses Start and Select: Start begins at the title and pauses, Select joins.
-    static std::uint16_t pad_bits(const PlayerInput& p, bool coin);
+    static std::uint16_t pad_bits(const PlayerInput& p, bool coin, bool racing = false);
 
     // Time Trial: the console from its reset button to the start line of a new game's first
     // race, run on `layout` (0-15) that way round, driver 1 alone. Only when map_known(). trial_begin
@@ -83,7 +84,9 @@ public:
     void trial_end();  // puts the table back if the start line wasn't reached
     void trial_reset() {  // out of a trial: the table put back, the reset button pressed
         trial_end();
+        in_trial_ = false;
         snes_->reset();
+        wake_random();
     }
     // The first race number that runs `layout` (0-15) that way round; -1 when none does
     // (Boulder Hill never runs in reverse).
@@ -103,6 +106,8 @@ private:
     void update_frame();
     void serialize_resampler(StateIO& s);
     void read_marks(const std::vector<std::uint8_t>& rom);
+    void wake_random();
+    bool racing() const;  // a player's race is on screen
 
     std::unique_ptr<Snes> snes_;
     struct Trial {
@@ -114,6 +119,8 @@ private:
     std::string sha1_, folder_;
     bool checked_ = false, ranked_ = false, map_known_ = false;
     std::size_t race_table_ = 0;  // the list of races, in the ROM; 0 when not found
+    bool random_known_ = false;  // the game keeps its random numbers at ram::kRandom
+    bool in_trial_ = false;      // from trial_begin to trial_reset
     bool started_ = false;  // Start has been pressed (for attract_mode without the map)
     bool recording_ = false;  // record_tiles: an HD pack is in use
     // Each truck as the last frame left it: the sprites on the screen are drawn from it, and

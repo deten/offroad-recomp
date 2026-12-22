@@ -1786,7 +1786,11 @@ static void test_snes_as_machine() {
         CHECK(SnesMachine::pad_bits(p, false) == 0x8000);  // B
         p.pedal = 100;
         p.nitro = true;
-        CHECK(SnesMachine::pad_bits(p, false) == 0xc000);  // B and Y
+        CHECK(SnesMachine::pad_bits(p, false) == 0xc000);        // B and Y: B picks in the menus
+        CHECK(SnesMachine::pad_bits(p, false, true) == 0x4000);  // in a race, Y alone
+        CHECK(nes::NesMachine::pad_bits(p, false) == 0x03 && nes::NesMachine::pad_bits(p, false, true) == 0x02);
+        p.pedal = 255;
+        CHECK(SnesMachine::pad_bits(p, false, true) == 0xc000 && nes::NesMachine::pad_bits(p, false, true) == 0x03);
         p = {};
         p.steer = -1;
         p.vertical = 1;
@@ -1808,6 +1812,25 @@ static void test_snes_as_machine() {
     put(0xa000, {0xe6, 0x10, 0xad, 0x19, 0x42, 0x18, 0x65, 0x12, 0x85, 0x12, 0x40});  // NMI: INC $10; $12 += JOY1H; RTI
     put(0xffea, {0x00, 0xa0});
     put(0xfffc, {0x00, 0x80});
+    // The game's random numbers, which it never sets: awake from the start, and after a state in
+    // which they were all zeros. A cartridge without its routine is left alone.
+    {
+        snes::Cartridge other = cart;
+        CHECK(SnesMachine(std::move(other)).wram(snes::ram::kRandom) == 0);
+        snes::Cartridge game = cart;
+        int at = 0x1000;
+        for (const int b : {0x66, 0x51, 0xa5, 0x50, 0x48, 0x6a, 0x85, 0x51, 0xa5, 0x4f, 0xaa}) game.rom[std::size_t(at++)] = std::uint8_t(b);
+        SnesMachine w(std::move(game));
+        CHECK(w.wram(snes::ram::kRandom) != 0 && (w.wram(snes::ram::kRandom + 4) & 1));
+        w.trial_begin(0, false);  // the same race every time
+        CHECK(w.wram(snes::ram::kRandom) == 0);
+        std::vector<std::uint8_t> asleep;
+        w.run_frame(MachineInputs{});
+        CHECK(w.save_state(asleep) && w.load_state(asleep.data(), asleep.size()) && w.wram(snes::ram::kRandom) == 0);
+        w.trial_reset();
+        CHECK(w.wram(snes::ram::kRandom) != 0);
+        CHECK(w.load_state(asleep.data(), asleep.size()) && w.wram(snes::ram::kRandom) != 0);
+    }
     SnesMachine m(std::move(cart));
     CHECK(m.audio_channels() == 2 && m.players() == 2);
     CHECK(m.frame_rate_hz() > 60.09 && m.frame_rate_hz() < 60.11);
@@ -4463,6 +4486,7 @@ static void test_snes_watcher() {
     w.update(m.data(), ev);
     CHECK(ev.size() == 2 && ev[0].kind == GameEventKind::RaceResult && ev[0].truck == 0 && ev[0].value == 2);
     CHECK(ev[1].truck == 1 && ev[1].value == 1);
+    CHECK(w.place(1) == 1 && w.place(0) == 2 && w.place(3) == 3 && w.place(2) == 4);  // the computer's too
     CHECK(w.view().driver[0].money == 200000 && w.view().driver[1].money == 250000);
     // A borrow in progress: a digit of -1 still reads right.
     set_money(0, "\x01\xff\0\0\0\0");
@@ -5270,6 +5294,40 @@ static bool time_trial_check(const Romset& r) {
     return ok;
 }
 
+// The computer's trucks on the SNES: they fire nitros, and grey, Ironman's, gets faster than the
+// others. With the game's random numbers all zeros they never do either. The same controls the
+// app would give, from the title into a first race the player sits out (with no player ahead
+// of them, they keep the nitros for the last lap).
+static bool snes_rivals_check(const snes::Cartridge& c) {
+    snes::SnesMachine m(c);
+    snes::Watcher w;
+    std::vector<GameEvent> events;
+    int start = -1, end = -1, level = 0;
+    for (int f = 0; f < 9000 && end < 0; ++f) {
+        MachineInputs in;
+        auto at = [&](std::initializer_list<int> frames) {
+            return std::any_of(frames.begin(), frames.end(), [&](int g) { return f >= g && f < g + 6; });
+        };
+        in.coin[0] = at({620, 700});
+        in.player[0].nitro = at({800, 840, 880, 1000, 1440});
+        in.player[0].steer = at({1300}) ? 1 : 0;
+        in.player[0].vertical = at({940}) ? -1 : at({1340, 1380}) ? 1 : 0;
+        m.run_frame(in);
+        events.clear();
+        w.update(m.console().wram().data(), events);
+        level = std::max(level, int(m.wram(0x0627 + 3)));  // how fast grey may go
+        for (const auto& e : events) {
+            if (e.kind == GameEventKind::RaceStart) start = f;
+            if (e.kind == GameEventKind::RaceResult) end = f;
+        }
+    }
+    const bool ok = start > 0 && end > start && w.nitros_used(1) + w.nitros_used(2) + w.nitros_used(3) > 0 && level > 0 && w.place(3) == 1;
+    std::printf("SNES computer trucks (nitros red %d, blue %d, yellow %d, grey %d; places %d %d %d %d; grey's level %d): %s\n", w.nitros_used(0),
+                w.nitros_used(1), w.nitros_used(2), w.nitros_used(3), w.place(0), w.place(1), w.place(2), w.place(3), level,
+                ok ? "as expected" : "WRONG");
+    return ok;
+}
+
 // Time Trial on the SNES: from the reset button to Wipeout's start line, the other trucks
 // parked off the track and red given to the computer; red finishes the race and the race
 // clock stops with it.
@@ -6074,6 +6132,32 @@ const std::filesystem::path& test_temp() {
     return dir.path;
 }
 
+// A folder with somebody's whole collection: the game is found wherever its name comes in it.
+static void test_game_files() {
+    const auto dir = test_temp() / "collection";
+    std::filesystem::create_directories(dir / "S" / "deep");
+    auto touch = [](const std::filesystem::path& p) { std::ofstream(p) << "x"; };
+    for (int i = 0; i < 900; ++i) touch(dir / ("A Game " + std::to_string(i) + ".sfc"));
+    touch(dir / "readme.txt");
+    FolderScan scan;
+    CHECK(game_files_in(dir, 0, &scan).size() == 500 && scan.found == 900 && scan.skipped == 400);  // none by its name
+    touch(dir / "Super Off Road (USA).zip");
+    touch(dir / "S" / "deep" / "Super Off-Road.nes");
+    touch(dir / "S" / "Something Else.sfc");
+    CHECK(game_files_in(dir, 0, &scan).size() == 1 && scan.found == 901);
+    CHECK(game_files_in(dir, 3, &scan).size() == 2 && scan.found == 903 && scan.skipped == 901);
+    CHECK(game_files_in(dir / "S", 3).size() == 2);  // a small one: the folder's own files whatever their names
+    CHECK(game_files_in(dir / "nowhere", 3, &scan).empty() && scan.found == 0);
+    // The log's lines hold no address or file name.
+    Settings s;
+    s.net_address = "203.0.113.9:47800";
+    s.romset = "C:/Users/Somebody/offroad.zip";
+    std::string all;
+    for (const auto& line : settings_summary(s)) all += line + "\n";
+    CHECK(all.find("203.0") == std::string::npos && all.find("Somebody") == std::string::npos);
+    CHECK(all.find("nitro=a") != std::string::npos && all.find("gas=righttrigger") != std::string::npos);
+}
+
 int main(int argc, char** argv) {
     if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--nes") {
         auto path = [&](int i) { return std::filesystem::path(std::u8string(argv[i], argv[i] + std::strlen(argv[i]))); };
@@ -6094,7 +6178,7 @@ int main(int argc, char** argv) {
         if (!snes::load_cart(file, &c, &err)) return 1;
         const bool hd_ok = snes_hd_check(c);
         const bool net_ok = netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600, 2);
-        const bool trial_ok = snes_time_trial_check(c);
+        const bool trial_ok = snes_time_trial_check(c) && snes_rivals_check(c);
         const bool split_ok = snes_sound_split_check(c) && state_snes_tests(c) == 0;
         const bool region_ok = !c.ranked || snes_other_region_check(c);  // made from the USA dump
         return hd_ok && net_ok && trial_ok && split_ok && region_ok ? 0 : 1;
@@ -6159,6 +6243,7 @@ int main(int argc, char** argv) {
     test_snes_hdma();
     test_z80_next_is_io();
     test_z80_interrupts();
+    test_game_files();
     test_z80_decode();
     test_codemap();
     test_tcc_semantics();

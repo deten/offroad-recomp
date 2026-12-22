@@ -2,6 +2,15 @@
 
 Notable changes, newest first.
 
+## [0.17.1] - 2026-12-22
+
+- Fixed: on the SNES version the computer's trucks never used a nitro, and Ironman's grey truck never got its extra speed, so he often came in last. The game makes its random numbers from whatever a console's memory holds when it is switched on, and the port's was all zeros. They now race as they do on a console, which is a good deal harder. Saved games from earlier releases are put right as they load. Time Trial is unchanged, so your best times still count
+- On the SNES and NES versions the nitro button no longer presses the gas as well during a race. In the menus it still picks
+- A folder with a large collection in it: the game is found by its name wherever it is, also in the folders inside. Before, only the first 500 files were looked at
+- The log now has your settings and buttons, and every truck's place and nitros after each race. Your home folder's name and the addresses of online games stay out of it
+- Reporting a problem on GitHub now has a form that asks for what helps
+- Online: all players need this release. Older ones are told so
+
 ## [0.17.0] - 2026-12-21
 
 - Online play without port forwarding in most homes. The host reads out a short code, such as `SC07-2190-450F`, and friends type it to join. The game asks the home router to let them in, and when it won't, the host types the friend's code too. [docs/online-play.md](docs/online-play.md) says what is asked of whom, and what to do on the networks that still keep friends out. It was tested with pretend routers and between copies on one computer, and has yet to meet two real homes: if a code doesn't work for you, the guide says what to try. All players need this release: older ones are told so

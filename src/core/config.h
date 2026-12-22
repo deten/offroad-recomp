@@ -2,6 +2,7 @@
 #include <array>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace offroad {
 
@@ -145,5 +146,8 @@ struct Settings {
 
 bool load_settings(const std::filesystem::path& file, Settings* s);
 bool save_settings(const std::filesystem::path& file, const Settings& s);
+// What a report of a problem needs to know of them, in lines for the log: no file names or
+// addresses, as the log gets sent around.
+std::vector<std::string> settings_summary(const Settings& s);
 
 } // namespace offroad

@@ -37,6 +37,15 @@ std::optional<std::filesystem::path> find_romset_nearby();
 // folders): a file with one of the extensions (".sfc") or a zip with "super off road" in its
 // name. `rank` says how good a find each is, 0 for another game's; the best is taken, a bare
 // file before a zip, then by name.
+// The files in a folder that could be a game: .zip, .sfc, .smc and .nes, by name, and in the
+// folders in it down to `depth` those named like this game. Each has to be read to be known, so
+// of a large collection only those named like it are given, or the first few hundred if none is.
+struct FolderScan {
+    int found = 0;    // files of those kinds
+    int skipped = 0;  // of them, not given
+};
+std::vector<std::filesystem::path> game_files_in(const std::filesystem::path& dir, int depth = 0, FolderScan* scan = nullptr);
+
 std::optional<std::filesystem::path> find_dump_nearby(std::initializer_list<const char*> extensions,
                                                       int (*rank)(const std::filesystem::path&));
 std::optional<std::filesystem::path> find_dump_in(const std::filesystem::path& dir,

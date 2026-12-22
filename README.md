@@ -150,7 +150,7 @@ The game starts on its main menu: **Play**, **Time Trial**, **Track Builder** (a
 
 Game speed is independent of your display: the arcade version always runs at its own 65.956 Hz, and the consoles at their 60.1 or 50, whether your screen is 60 Hz, 144 Hz or variable refresh.
 
-High scores and operator settings (EEPROM and battery RAM), settings and logs live in `recompdata/` next to the executable, in the folder given with `--data`, or in `RECOMPLAUNCHER_DATA` when RecompLauncher starts the game. Logs are in its `logs/` folder, with the last five runs kept.
+High scores and operator settings (EEPROM and battery RAM), settings and logs live in `recompdata/` next to the executable, in the folder given with `--data`, or in `RECOMPLAUNCHER_DATA` when RecompLauncher starts the game. Logs are in its `logs/` folder, with the last five runs kept: they list your settings, buttons and race results, so attach the newest when you [report a problem](https://github.com/deten/offroad-recomp/issues/new/choose).
 
 ## Building
 
