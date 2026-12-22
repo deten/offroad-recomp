@@ -36,6 +36,21 @@ void Pit8254::reset(std::uint64_t now) {
     }
 }
 
+bool Pit8254::state_ok(std::uint64_t now) const {
+    constexpr std::uint64_t kSlack = 1'000'000;  // several times the longest count
+    for (int i = 0; i < 3; ++i) {
+        const Counter& c = c_[i];
+        if (c.index != i || c.phase < 0 || c.phase > 3 || c.output < 0 || c.output > 2 || c.output_pin < 0 ||
+            c.output_pin > 2 || c.gate < 0 || c.gate > 1 || c.latched_count < 0 || c.latched_count > 2 ||
+            c.latched_status < 0 || c.latched_status > 1 || c.last_updated > now + kSlack)
+            return false;
+        const int mode = ctrl_mode(c.control);
+        const bool counting = c.next_update != kNever || ((mode == 2 || mode == 3) && c.gate && c.phase);
+        if (counting && c.last_updated + kSlack < now) return false;
+    }
+    return true;
+}
+
 std::uint32_t Pit8254::adjusted_count(const Counter& c) {
     const std::uint16_t val = c.value;
     if (!ctrl_bcd(c.control)) return val == 0 ? 0x10000u : val;

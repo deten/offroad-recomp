@@ -216,8 +216,9 @@ void Nes::serialize(StateIO& st) {
     apu_.serialize(st);
     st.mark(state_tag("NBUS"));
     st.io(ram_, bank_, quick_.data, pads_, serial_, strobe_, sprite_page_, nmi_was_, cycles_);
-    if (st.loading()) {
-        if (bank_ + 0x8000u > cart_.prg.size()) bank_ = 0;
+    st.check(bank_ % 0x8000u == 0 && bank_ < cart_.prg.size() && cart_.prg.size() - bank_ >= 0x8000u && sprite_page_ >= -1 &&
+             sprite_page_ <= 0xff && nmi_was_ <= 1 && strobe_ <= 1 && cycles_ < kStateMaxClock);
+    if (st.loading() && st.ok()) {
         quick_.rom = cart_.prg.data() + bank_;
         quick_.owed = 0;
         plan();

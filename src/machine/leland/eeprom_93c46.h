@@ -15,18 +15,28 @@ namespace offroad::leland {
 class Eeprom93C46 {
 public:
     static constexpr int kCells = 64;
+    static constexpr std::uint64_t kAllTime = 48000;  // the longest write, of every cell: 8 ms
 
     // Image layout matches the romset's eeprom-offroad.bin: big-endian 16-bit words.
     void load_image(const std::uint8_t* bytes128);
     void save_image(std::uint8_t* bytes128) const;
     bool take_dirty() { const bool d = dirty_; dirty_ = false; return d; }
 
+    // No command under way: nothing it has read or is about to write.
+    bool idle() const { return state_ == State::InReset; }
+    std::uint16_t cell(int i) const { return cells_[std::size_t(i)]; }
+    void set_dirty(bool d) { dirty_ = d; }
+
     void reset();
     // The cells and the serial state. dirty_ isn't state: after a load the cells count as changed.
     void serialize(StateIO& s) {
         s.io(cells_, state_, cmd_, cs_, clk_, di_, locked_, bits_, accum_, address_, shift_, cs_rise_time_, completion_);
+        s.check(state_ >= State::InReset && state_ <= State::WaitCompletion && cmd_ >= Cmd::Invalid && cmd_ <= Cmd::EraseAll &&
+                bits_ >= 0 && bits_ < (1 << 30) && address_ >= 0 && address_ < kCells);
         if (s.loading()) dirty_ = true;
     }
+    // Whether the times just loaded can be those of a board at `now`.
+    bool times_ok(std::uint64_t now) const { return cs_rise_time_ <= now && completion_ <= now + kAllTime; }
     void write_lines(bool di, bool clk, bool cs, std::uint64_t now);
     int read_do(std::uint64_t now) const;
 

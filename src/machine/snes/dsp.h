@@ -9,6 +9,7 @@
 // key-on, without the chip's few samples of delay.
 #include <array>
 #include <cstdint>
+#include <cstring>
 
 #include "core/state_io.h"
 
@@ -35,9 +36,22 @@ public:
     void serialize(StateIO& st) {
         st.io(reg_, counter_, noise_, kon_, echo_offset_, echo_length_, echo_hist_);
         for (Voice& v : voices_) st.one(v);
+        st.check(counter_ >= 0 && counter_ < kCounterRange && noise_ >= 0 && noise_ < 0x8000 && echo_offset_ >= 0 &&
+                 echo_offset_ <= 0x7800 && echo_length_ >= 0 && echo_length_ <= 0x7800);
+        if (st.loading() && st.ok())
+            for (const Voice& v : voices_) {
+                std::uint8_t ends[2];  // read as bytes: a bool can only be 0 or 1
+                std::memcpy(&ends[0], &v.block_end, 1);
+                std::memcpy(&ends[1], &v.block_loop, 1);
+                const auto sample = [](int s) { return s >= -32768 && s <= 32767; };
+                st.check((ends[0] | ends[1]) <= 1 && v.next >= 0 && v.next <= 16 && sample(v.p1) && sample(v.p2) &&
+                         sample(v.out) && v.counter >= 0 && v.counter < 0x1000 && v.env >= 0 && v.env <= 0x7ff &&
+                         sample(v.hidden_env) && v.mode >= Voice::Release && v.mode <= Voice::Sustain);
+            }
     }
 
 private:
+    static constexpr int kCounterRange = 2048 * 5 * 3;
     struct Voice {
         std::uint16_t addr = 0;       // the BRR block being played
         std::int16_t block[16] = {};  // its decoded samples
@@ -48,7 +62,7 @@ private:
         int counter = 0;              // pitch counter: 12 fraction bits
         int env = 0;
         int hidden_env = 0;           // the step worked out even when the rate doesn't tick
-        enum Mode { Release, Attack, Decay, Sustain } mode = Release;
+        enum Mode : int { Release, Attack, Decay, Sustain } mode = Release;
         int out = 0;                  // the voice's last output, for pitch modulation and OUTX
     };
 

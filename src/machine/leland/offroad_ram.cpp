@@ -14,17 +14,17 @@ constexpr const char* kPakTracks[kLayoutCount] = {"Cutoff Pass",     "Boulder Hi
 
 constexpr RamMap kRev4 = {
     ram::kRaceRoutine, ram::kTruckSetup, ram::kTruckRoutine, ram::kReturn, 0x54ca, ram::kRaceNext,
-    ram::kBumpPairs, ram::kBoardClock, ram::kWinnerTime, ram::kPoseWork,
+    ram::kBumpPairs, ram::kBoardClock, ram::kWinnerTime, ram::kPoseWork, 0x900,
     0, 0x4653, 0x4d8a, 0x4ef1, 0x508d, 0x4ffb, 0x5690, 0x4019, kTracks,
 };
 constexpr RamMap kRev3 = {
     0x77ff, 0x50e3, 0x51a1, 0x0310, 0x544e, ram::kRaceNext,
-    ram::kBumpPairs, ram::kBoardClock, ram::kWinnerTime, ram::kPoseWork,
+    ram::kBumpPairs, ram::kBoardClock, ram::kWinnerTime, ram::kPoseWork, 0x8ff,
     0, 0x45ed, 0x4d01, 0x4e68, 0x5004, 0x4f72, 0x560b, 0x3faf, kTracks,
 };
 constexpr RamMap kTrackPak = {
     0x7b39, 0x5355, 0x5413, 0x032b, 0x5710, 0x6e6,
-    0x679, 0x7f0, 0x687, 0x68b,
+    0x679, 0x7f0, 0x687, 0x68b, 0x900,
     0x5366, 0x320d, 0x3d7f, 0x3ee6, 0x4082, 0x3ff0, 0x4685, 0x2bc9, kPakTracks,
 };
 

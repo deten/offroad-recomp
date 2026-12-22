@@ -198,7 +198,7 @@ install(FILES packaging/recomplauncher.json THIRD_PARTY_NOTICES.md README.md DES
 # --- Tests -------------------------------------------------------------------------
 if(OFFROAD_BUILD_TESTS)
     enable_testing()
-    add_executable(offroad_tests tests/test_main.cpp tests/test_nes.cpp)
+    add_executable(offroad_tests tests/test_main.cpp tests/test_nes.cpp tests/test_state.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
     target_compile_definitions(offroad_tests PRIVATE OFFROAD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_dependencies(offroad_tests tcc)

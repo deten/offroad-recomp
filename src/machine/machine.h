@@ -183,6 +183,19 @@ public:
     // changes nothing, when the data isn't a state of this machine and build.
     virtual bool save_state(std::vector<std::uint8_t>& /*out*/) { return false; }
     virtual bool load_state(const std::uint8_t* /*data*/, std::size_t /*size*/) { return false; }
+    // For a saved game the player loads, which shouldn't take back records and settings made
+    // since: load_state, then the machine's own non-volatile memory as it was before it, where
+    // the game in the state can carry on with that. Rewind, run-ahead and netplay need
+    // everything as it was, so they use load_state.
+    enum class SlotLoad {
+        Refused,       // as load_state: nothing changed
+        RecordsKept,   // loaded, and no records were lost
+        StateRecords,  // loaded, but the records had to be the state's too: the game in it was
+                       // writing them, or has players in it whose places other players now hold
+    };
+    virtual SlotLoad load_state_keeping_records(const std::uint8_t* data, std::size_t size) {
+        return load_state(data, size) ? SlotLoad::RecordsKept : SlotLoad::Refused;  // a machine that keeps none
+    }
     // A hash of the game's working RAM, for netplay to check both sides hold the same game.
     // RAM only: sound filters and the like may round differently between compilers.
     virtual std::uint64_t sync_hash() const { return 0; }

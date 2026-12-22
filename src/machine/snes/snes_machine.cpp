@@ -11,7 +11,7 @@
 namespace offroad::snes {
 
 namespace {
-constexpr std::uint32_t kStateVersion = 1;
+constexpr std::uint32_t kStateVersion = 2;  // 2: where the sound's change to 48 kHz is
 }
 
 // Whether the cartridge's code uses the addresses in snes_ram.h, and where its race table is.
@@ -372,6 +372,20 @@ void SnesMachine::drain_audio(std::vector<float>& out) {
     pcm_.clear();
 }
 
+// The change to 48 kHz, as it is once the samples made so far are drained: whoever saves may
+// drain them after, and a load drops those it finds.
+void SnesMachine::serialize_resampler(StateIO& s) {
+    const int n = int(pcm_.size() / 2);
+    std::int16_t last[2] = {last_[0], last_[1]};
+    if (n > 0) std::copy(pcm_.end() - 2, pcm_.end(), last);
+    int phase = phase_ < n * 3 ? (n * 3 - phase_) & 1 : phase_ - n * 3;  // it steps by 2
+    s.io(last, phase);
+    s.check(phase >= 0 && phase < 3);
+    if (!s.loading() || !s.ok() || !s.at_end()) return;
+    std::copy(std::begin(last), std::end(last), last_);
+    phase_ = phase;
+}
+
 bool SnesMachine::save_state(std::vector<std::uint8_t>& out) {
     StateIO s = StateIO::saver();
     std::uint32_t magic = state_tag("SNST"), version = kStateVersion;
@@ -380,6 +394,7 @@ bool SnesMachine::save_state(std::vector<std::uint8_t>& out) {
     s.io(magic, version);
     s.bytes(id.data(), 40);
     snes_->serialize(s);
+    serialize_resampler(s);
     out = std::move(s.buffer());
     return true;
 }
@@ -392,7 +407,8 @@ bool SnesMachine::load_state(const std::uint8_t* data, std::size_t size) {
     check.bytes(id, 40);
     std::string want = sha1_;
     want.resize(40, ' ');
-    if (!check.ok() || magic != state_tag("SNST") || version != kStateVersion || std::memcmp(id, want.data(), 40) != 0)
+    if (!check.ok() || magic != state_tag("SNST") || version < 1 || version > kStateVersion ||
+        std::memcmp(id, want.data(), 40) != 0)
         return false;
 
     std::vector<std::uint8_t> undo;
@@ -401,6 +417,7 @@ bool SnesMachine::load_state(const std::uint8_t* data, std::size_t size) {
     s.io(magic, version);
     s.bytes(id, 40);
     snes_->serialize(s);
+    if (version >= 2) serialize_resampler(s);
     if (!s.ok() || s.position() != size) {
         StateIO back = StateIO::loader(undo.data(), undo.size());
         back.io(magic, version);
@@ -409,6 +426,7 @@ bool SnesMachine::load_state(const std::uint8_t* data, std::size_t size) {
         update_frame();
         return false;
     }
+    pcm_.clear();  // sound from before the load
     update_frame();
     return true;
 }

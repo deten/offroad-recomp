@@ -101,6 +101,7 @@ public:
 private:
     void fill_scene();
     void update_frame();
+    void serialize_resampler(StateIO& s);
     void read_marks(const std::vector<std::uint8_t>& rom);
 
     std::unique_ptr<Snes> snes_;

@@ -1,5 +1,6 @@
 #include "recomp/codemap.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <sstream>
@@ -75,13 +76,17 @@ void CodeMap::discover() {
             todo.pop_back();
             if (insns.count(pc) || !decodable(*place, pc)) continue;
             const std::uint32_t off = place->rom_start + std::uint32_t(pc - place->pc_start);
-            Insn in = decode(reg.data + off, pc);
+            Insn in = decode(reg.bytes() + off, pc);
             // An instruction running past the end of its placement reads another one's
             // bytes; leave it to the interpreter.
             if (std::uint32_t(pc - place->pc_start) + in.len > place->rom_end - place->rom_start) in.odd = true;
-            insns.emplace(pc, in);
+            const bool left = place->region == 0 && std::any_of(layout_.left.begin(), layout_.left.end(), [&](const auto& r) {
+                return r.first < off + in.len && off < r.second;
+            });
+            Insn& kept = insns.emplace(pc, in).first->second;
             known_.insert({place->region, off});
             if (in.odd) continue;
+            kept.odd = left;  // but what follows it is compiled
             const std::uint16_t next = std::uint16_t(pc + in.len);
             switch (in.flow) {
             case Flow::Next:

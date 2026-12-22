@@ -23,7 +23,10 @@ public:
     void data_w(std::uint8_t v);
     std::uint8_t data_r();
     const std::uint8_t* regs() const { return regs_; }
-    void serialize(StateIO& s) { s.io(regs_, latch_, active_, last_enable_); }
+    void serialize(StateIO& s) {
+        s.io(regs_, latch_, active_, last_enable_);
+        s.check(latch_ >= 0 && latch_ < 16);
+    }
 
 private:
     void write_reg(int r, std::uint8_t v);

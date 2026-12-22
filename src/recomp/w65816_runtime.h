@@ -20,8 +20,11 @@ const char* w65816_sem_source();
 
 class Runtime {
 public:
-    // `rom` must outlive the runtime.
-    Runtime(const std::uint8_t* rom, std::size_t size) : map_(rom, size), rom_(rom) {}
+    // Keeps a copy of the ROM: build() may run on another thread while the machine changes its
+    // own (Time Trial's order of races). Its code never changes.
+    Runtime(const std::uint8_t* rom, std::size_t size) : copy_(rom, rom + size), map_(copy_.data(), size), rom_(copy_.data()) {}
+    Runtime(const Runtime&) = delete;
+    Runtime& operator=(const Runtime&) = delete;
 
     // Discover code from the reset vector and `entries` (text from entries_text() of an
     // earlier run, may be empty), translate and compile it. On failure the runtime stays
@@ -49,6 +52,7 @@ private:
         std::uint32_t insn = 0;  // entry index within the unit
     };
 
+    std::vector<std::uint8_t> copy_;  // before map_, which reads it
     CodeMap map_;
     const std::uint8_t* rom_;
     std::unique_ptr<CompiledModule> module_;
