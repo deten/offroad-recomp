@@ -118,7 +118,13 @@ add_library(offroad_core STATIC
     src/present/hd_scene.cpp
     src/present/hd_screen.cpp
     src/net/http.cpp
+    src/net/join_code.cpp
+    src/net/reach.cpp
+    src/net/router.cpp
+    src/net/stun.cpp
+    src/net/tcp.cpp
     src/net/udp.cpp
+    src/net/udp_link.cpp
     src/net/netplay.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/z80_sem_text.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/gen/w65816_sem_text.cpp
@@ -148,7 +154,7 @@ add_custom_command(
 target_include_directories(offroad_core PUBLIC src)
 target_link_libraries(offroad_core PUBLIC SDL3::SDL3 miniz)
 if(WIN32)
-    target_link_libraries(offroad_core PUBLIC ws2_32 winhttp)
+    target_link_libraries(offroad_core PUBLIC ws2_32 iphlpapi winhttp)
 else()
     target_link_libraries(offroad_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
@@ -198,7 +204,7 @@ install(FILES packaging/recomplauncher.json THIRD_PARTY_NOTICES.md README.md DES
 # --- Tests -------------------------------------------------------------------------
 if(OFFROAD_BUILD_TESTS)
     enable_testing()
-    add_executable(offroad_tests tests/test_main.cpp tests/test_nes.cpp)
+    add_executable(offroad_tests tests/test_main.cpp tests/test_nes.cpp tests/test_net.cpp)
     target_link_libraries(offroad_tests PRIVATE offroad_core)
     target_compile_definitions(offroad_tests PRIVATE OFFROAD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_dependencies(offroad_tests tcc)

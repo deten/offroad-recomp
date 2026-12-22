@@ -1,17 +1,33 @@
 #include "net/udp.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <mutex>
+#include <system_error>
+#include <thread>
+
+#include "net/join_code.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
+#ifndef SIO_UDP_CONNRESET
+#define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
+#endif
 using socklen_t = int;
 using sock_t = SOCKET;
 #else
 #include <arpa/inet.h>
+#include <cerrno>
+#include <cstdio>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 using sock_t = int;
@@ -95,15 +111,109 @@ std::string Address::text() const {
     return "[" + std::string(host) + "]:" + std::to_string(port);
 }
 
-bool resolve(const std::string& text, std::uint16_t default_port, Address& out, std::string& error) {
-    if (!start_sockets()) {
-        error = "networking isn't available";
-        return false;
+std::string Address::bytes() const {
+    const Address a = unmapped(*this);
+    if (a.length <= 0) return {};
+    if (sa(a)->sa_family == AF_INET) {
+        sockaddr_in v4;
+        std::memcpy(&v4, a.storage, sizeof v4);
+        return host_bytes() + std::string(reinterpret_cast<const char*>(&v4.sin_port), 2);
     }
-    std::string host = text, port = std::to_string(default_port);
+    sockaddr_in6 v6;
+    std::memcpy(&v6, a.storage, sizeof v6);
+    return host_bytes() + std::string(reinterpret_cast<const char*>(&v6.sin6_port), 2);
+}
+
+std::string Address::host_bytes() const {
+    const Address a = unmapped(*this);
+    if (a.length <= 0) return {};
+    if (sa(a)->sa_family == AF_INET) {
+        sockaddr_in v4;
+        std::memcpy(&v4, a.storage, sizeof v4);
+        return std::string(reinterpret_cast<const char*>(&v4.sin_addr), 4);
+    }
+    sockaddr_in6 v6;
+    std::memcpy(&v6, a.storage, sizeof v6);
+    return std::string(reinterpret_cast<const char*>(&v6.sin6_addr), 16);
+}
+
+bool Address::v4(std::uint32_t& ip, std::uint16_t& port) const {
+    const Address a = unmapped(*this);
+    if (a.length <= 0 || sa(a)->sa_family != AF_INET) return false;
+    sockaddr_in in;
+    std::memcpy(&in, a.storage, sizeof in);
+    ip = ntohl(in.sin_addr.s_addr);
+    port = ntohs(in.sin_port);
+    return true;
+}
+
+Address address_v4(std::uint32_t ip, std::uint16_t port) {
+    sockaddr_in in{};
+    in.sin_family = AF_INET;
+    in.sin_addr.s_addr = htonl(ip);
+    in.sin_port = htons(port);
+    Address a;
+    std::memcpy(a.storage, &in, sizeof in);
+    a.length = int(sizeof in);
+    return a;
+}
+
+std::string text_v4(std::uint32_t ip) {
+    return std::to_string(ip >> 24) + "." + std::to_string(ip >> 16 & 255) + "." + std::to_string(ip >> 8 & 255) + "." +
+           std::to_string(ip & 255);
+}
+
+bool parse_v4(const std::string& text, std::uint32_t& ip) {
+    std::uint32_t v = 0, part = 0;
+    int parts = 0, digits = 0;
+    for (const char c : text + ".") {
+        if (c == '.') {
+            if (digits == 0 || ++parts > 4) return false;
+            v = v << 8 | part;
+            part = 0;
+            digits = 0;
+        } else {
+            if (c < '0' || c > '9' || ++digits > 3) return false;
+            part = part * 10 + std::uint32_t(c - '0');
+            if (part > 255) return false;
+        }
+    }
+    if (parts != 4) return false;
+    ip = v;
+    return true;
+}
+
+bool private_v4(std::uint32_t ip) {
+    return ip >> 24 == 10 || ip >> 20 == 0xac1 || ip >> 16 == 0xc0a8 || ip >> 16 == 0xa9fe || ip >> 24 == 127;
+}
+
+bool public_v4(std::uint32_t ip) {
+    const bool shared = ip >> 22 == (100u << 2 | 1);  // 100.64.0.0/10: a provider's own network
+    return ip >> 24 != 0 && ip >> 28 < 14 && !private_v4(ip) && !shared;
+}
+
+bool parse_place(const std::string& text, std::uint16_t default_port, Place& out, std::string& error) {
+    out = {};
+    std::string host = text;
     while (!host.empty() && host.back() == ' ') host.pop_back();
     while (!host.empty() && host.front() == ' ') host.erase(host.begin());
-    if (!host.empty() && host.front() == '[') {
+    if (host.empty()) {
+        error = "no address";
+        return false;
+    }
+    if (host.size() > 255) {
+        error = "that address is too long";
+        return false;
+    }
+    if (JoinCode code; decode_join(host, code)) {
+        out.at.push_back(address_v4(code.ip, code.port));
+        if (code.local_ip) out.at.push_back(address_v4(code.local_ip, code.local_port));
+        return true;
+    }
+    out.like_code = looks_like_join_code(host);
+    std::string port;
+    bool v6 = false;
+    if (host.front() == '[') {
         const auto close = host.find(']');
         if (close == std::string::npos) {
             error = "missing ] in the address";
@@ -111,20 +221,75 @@ bool resolve(const std::string& text, std::uint16_t default_port, Address& out, 
         }
         if (close + 1 < host.size() && host[close + 1] == ':') port = host.substr(close + 2);
         host = host.substr(1, close - 1);
-    } else if (host.find(':') != std::string::npos && host.find(':') == host.rfind(':')) {
-        port = host.substr(host.find(':') + 1);
-        host.resize(host.find(':'));
+        v6 = true;
+    } else if (host.find(':') != std::string::npos) {
+        if (host.find(':') == host.rfind(':')) {
+            port = host.substr(host.find(':') + 1);
+            host.resize(host.find(':'));
+        } else {
+            v6 = true;
+        }
     }
+    int number = default_port;
+    if (!port.empty()) {
+        number = port.size() > 5 ? 0 : 1;
+        if (number) {
+            number = 0;
+            for (const char c : port) number = c < '0' || c > '9' || number < 0 ? -1 : number * 10 + (c - '0');
+        }
+        if (number < 1 || number > 65535) {
+            error = "the port after : must be 1 to 65535";
+            return false;
+        }
+    }
+    out.port = std::uint16_t(number);
     if (host.empty()) {
         error = "no address";
         return false;
+    }
+    if (std::uint32_t ip = 0; !v6 && parse_v4(host, ip)) {
+        out.at.push_back(address_v4(ip, out.port));
+        return true;
+    }
+    if (v6) {
+        // As numbers only, so that nothing is asked of anyone; "%eth0" at the end may name a network.
+        addrinfo hints{};
+        hints.ai_family = AF_INET6;
+        hints.ai_socktype = SOCK_DGRAM;
+        hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
+        addrinfo* res = nullptr;
+        if (!start_sockets() || getaddrinfo(host.c_str(), std::to_string(number).c_str(), &hints, &res) != 0 || !res) {
+            error = "can't read that address";
+            return false;
+        }
+        Address a;
+        std::memcpy(a.storage, res->ai_addr, std::size_t(res->ai_addrlen));
+        a.length = int(res->ai_addrlen);
+        freeaddrinfo(res);
+        out.at.push_back(a);
+        return true;
+    }
+    out.name = host;
+    return true;
+}
+
+bool resolve(const std::string& text, std::uint16_t default_port, Address& out, std::string& error) {
+    if (!start_sockets()) {
+        error = "networking isn't available";
+        return false;
+    }
+    Place place;
+    if (!parse_place(text, default_port, place, error)) return false;
+    if (!place.at.empty()) {
+        out = place.at.front();
+        return true;
     }
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_DGRAM;
     addrinfo* res = nullptr;
-    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res) {
-        error = "can't find " + host;
+    if (getaddrinfo(place.name.c_str(), std::to_string(place.port).c_str(), &hints, &res) != 0 || !res) {
+        error = place.like_code ? "that code has a mistake in it" : "can't find " + place.name;
         return false;
     }
     // Prefer IPv4: it reaches through more home routers.
@@ -197,14 +362,55 @@ bool UdpSocket::open(std::uint16_t port, std::string& error, bool this_computer_
         }
         v6_ = false;
     }
+    return set_up(h);
+}
+
+bool UdpSocket::set_up(std::intptr_t h) {
 #ifdef _WIN32
     u_long nb = 1;
     ioctlsocket(SOCKET(h), FIONBIO, &nb);
+    // Without this, a packet to a program that has gone makes a later receive fail.
+    BOOL off = FALSE;
+    DWORD got = 0;
+    WSAIoctl(SOCKET(h), SIO_UDP_CONNRESET, &off, sizeof off, nullptr, 0, &got, nullptr, nullptr);
 #else
     fcntl(int(h), F_SETFL, fcntl(int(h), F_GETFL, 0) | O_NONBLOCK);
 #endif
     handle_ = h;
     return true;
+}
+
+bool UdpSocket::open_at(std::uint32_t ip) {
+    close();
+    if (!start_sockets()) return false;
+    const auto s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+#ifdef _WIN32
+    if (s == INVALID_SOCKET) return false;
+#else
+    if (s < 0) return false;
+#endif
+    v6_ = false;
+    set_up(std::intptr_t(s));
+    const Address a = address_v4(ip, 0);
+    if (bind(s, sa(a), socklen_t(a.length)) != 0) {
+        close();
+        return false;
+    }
+    in_addr out{};
+    out.s_addr = htonl(ip);
+    setsockopt(s, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char*>(&out), sizeof out);
+    return true;
+}
+
+bool UdpSocket::wait(int ms) const {
+    if (handle_ == kNone) return false;
+#ifdef _WIN32
+    WSAPOLLFD p{SOCKET(handle_), POLLRDNORM, 0};
+    return WSAPoll(&p, 1, ms) > 0;
+#else
+    pollfd p{int(handle_), POLLIN, 0};
+    return ::poll(&p, 1, ms) > 0;
+#endif
 }
 
 void UdpSocket::close() {
@@ -237,38 +443,178 @@ bool UdpSocket::send_to(const Address& to, const std::uint8_t* data, std::size_t
 
 int UdpSocket::receive(Address& from, std::uint8_t* buffer, std::size_t capacity) {
     if (handle_ == kNone) return -1;
-    sockaddr_storage a{};
-    socklen_t len = sizeof a;
-    const auto n = recvfrom(sock_t(handle_), reinterpret_cast<char*>(buffer), int(capacity), 0,
-                            reinterpret_cast<sockaddr*>(&a), &len);
-    if (n < 0) return -1;
-    Address got;
-    std::memcpy(got.storage, &a, std::size_t(len));
-    got.length = int(len);
-    from = unmapped(got);
-    return int(n);
+    // An error is about one datagram (too large, or one of ours that came back): the next may
+    // be fine. The count is only so that a socket that always fails can't hold the game.
+    for (int tries = 0; tries < 256; ++tries) {
+        sockaddr_storage a{};
+        socklen_t len = sizeof a;
+#ifdef _WIN32
+        const int n = recvfrom(sock_t(handle_), reinterpret_cast<char*>(buffer), int(capacity), 0,
+                               reinterpret_cast<sockaddr*>(&a), &len);
+        if (n == SOCKET_ERROR) {
+            if (WSAGetLastError() == WSAEWOULDBLOCK) return -1;
+            continue;
+        }
+#else
+        // MSG_TRUNC: the datagram's own size, also when it didn't fit.
+        const ssize_t n = recvfrom(sock_t(handle_), buffer, capacity, MSG_TRUNC, reinterpret_cast<sockaddr*>(&a), &len);
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return -1;
+            continue;
+        }
+        if (std::size_t(n) > capacity) continue;
+#endif
+        Address got;
+        std::memcpy(got.storage, &a, std::min(std::size_t(len), sizeof got.storage));
+        got.length = int(len);
+        from = unmapped(got);
+        return int(n);
+    }
+    return -1;
+}
+
+namespace {
+// A name a virtual machine or container program gives the network it makes. VPNs aren't
+// counted: friends do play over them.
+bool made_up_name(std::string name) {
+    for (char& c : name)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    for (const char* part : {"hyper-v", "vethernet", "virtualbox", "vboxnet", "vmware", "vmnet", "docker", "virbr", "npcap", "wsl"})
+        if (name.find(part) != std::string::npos) return true;
+    return name.rfind("br-", 0) == 0 || name.rfind("veth", 0) == 0;
+}
+} // namespace
+
+std::vector<Interface> read_interfaces() {
+    std::vector<Interface> out;
+#ifdef _WIN32
+    if (!start_sockets()) return out;
+    constexpr ULONG kFlags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
+    std::vector<std::uint64_t> room(32 * 1024 / 8);
+    ULONG size = 0, rc = ERROR_BUFFER_OVERFLOW;
+    for (int i = 0; i < 3 && rc == ERROR_BUFFER_OVERFLOW; ++i) {
+        if (size > room.size() * 8) room.resize(size / 8 + 512);
+        size = ULONG(room.size() * 8);
+        rc = GetAdaptersAddresses(AF_INET, kFlags, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(room.data()), &size);
+    }
+    if (rc != NO_ERROR) return out;
+    auto v4_of = [](const SOCKET_ADDRESS& s) -> std::uint32_t {
+        if (!s.lpSockaddr || s.lpSockaddr->sa_family != AF_INET) return 0;
+        sockaddr_in in;
+        std::memcpy(&in, s.lpSockaddr, sizeof in);
+        return ntohl(in.sin_addr.s_addr);
+    };
+    auto narrow = [](const wchar_t* w) {
+        std::string s;
+        for (; w && *w; ++w) s += *w < 128 ? char(*w) : '?';
+        return s;
+    };
+    for (const auto* a = reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(room.data()); a; a = a->Next) {
+        if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        Interface f;
+        f.metric = a->Ipv4Metric;
+        f.made_up = made_up_name(narrow(a->Description)) || made_up_name(narrow(a->FriendlyName));
+        for (const auto* g = a->FirstGatewayAddress; g && !f.gateway; g = g->Next) f.gateway = v4_of(g->Address);
+        for (const auto* u = a->FirstUnicastAddress; u; u = u->Next) {
+            f.ip = v4_of(u->Address);
+            if (f.ip) out.push_back(f);
+        }
+    }
+#else
+    // The routers: lines of "name destination gateway flags ... metric", in hex.
+    struct Route {
+        std::string name;
+        std::uint32_t gateway, metric;
+    };
+    std::vector<Route> routes;
+    if (std::FILE* f = std::fopen("/proc/net/route", "r")) {
+        char line[512], name[64];
+        unsigned dest = 0, gateway = 0, flags = 0, metric = 0;
+        while (std::fgets(line, sizeof line, f))
+            if (std::sscanf(line, "%63s %x %x %x %*s %*s %u", name, &dest, &gateway, &flags, &metric) == 5 && dest == 0 && (flags & 2))
+                routes.push_back({name, ntohl(gateway), metric});
+        std::fclose(f);
+    }
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) != 0) return out;
+    for (const ifaddrs* a = list; a; a = a->ifa_next) {
+        if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET) continue;
+        if (!(a->ifa_flags & IFF_UP) || !(a->ifa_flags & IFF_RUNNING) || (a->ifa_flags & IFF_LOOPBACK)) continue;
+        sockaddr_in in;
+        std::memcpy(&in, a->ifa_addr, sizeof in);
+        Interface f;
+        f.ip = ntohl(in.sin_addr.s_addr);
+        f.made_up = made_up_name(a->ifa_name);
+        f.metric = ~0u;
+        for (const auto& r : routes)
+            if (r.name == a->ifa_name && r.metric < f.metric) {
+                f.gateway = r.gateway;
+                f.metric = r.metric;
+            }
+        out.push_back(f);
+    }
+    freeifaddrs(list);
+#endif
+    // Those that made themselves an address, for want of a network, lead nowhere.
+    std::erase_if(out, [](const Interface& f) { return f.ip >> 16 == 0xa9fe || f.ip >> 24 == 127; });
+    std::stable_sort(out.begin(), out.end(), [](const Interface& a, const Interface& b) {
+        if (a.made_up != b.made_up) return b.made_up;
+        if ((a.gateway != 0) != (b.gateway != 0)) return a.gateway != 0;
+        return a.metric < b.metric;
+    });
+    return out;
+}
+
+namespace {
+// The interfaces as last read. Reading takes some milliseconds, so after the first time it is
+// done on the side, and what was known before does until then.
+std::vector<Interface> known_interfaces() {
+    using Clock = std::chrono::steady_clock;
+    struct Known {
+        std::mutex m;
+        std::vector<Interface> list;
+        Clock::time_point read;
+        bool any = false, reading = false;
+    };
+    static Known* const known = new Known;  // never destroyed: a thread may still be at it
+    std::unique_lock<std::mutex> lock(known->m);
+    if (!known->any) {
+        known->list = read_interfaces();
+        known->read = Clock::now();
+        known->any = true;
+    } else if (!known->reading && Clock::now() - known->read > std::chrono::seconds(10)) {
+        known->reading = true;
+        try {
+            std::thread([k = known] {
+                auto list = read_interfaces();
+                const std::lock_guard<std::mutex> done(k->m);
+                k->list = std::move(list);
+                k->read = Clock::now();
+                k->reading = false;
+            }).detach();
+        } catch (const std::system_error&) {
+            known->reading = false;
+        }
+    }
+    return known->list;
+}
+} // namespace
+
+Interface main_interface() {
+    const auto all = known_interfaces();
+    return all.empty() ? Interface{} : all.front();
 }
 
 std::vector<std::string> local_addresses() {
     std::vector<std::string> out;
-    if (!start_sockets()) return out;
-    char name[256] = {};
-    if (gethostname(name, sizeof name - 1) != 0) return out;
-    addrinfo hints{};
-    hints.ai_family = AF_INET;  // what a friend will type
-    hints.ai_socktype = SOCK_DGRAM;
-    addrinfo* res = nullptr;
-    if (getaddrinfo(name, nullptr, &hints, &res) != 0) return out;
-    for (const addrinfo* r = res; r; r = r->ai_next) {
-        char host[INET6_ADDRSTRLEN] = {};
-        inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(r->ai_addr)->sin_addr, host, sizeof host);
-        const std::string s = host;
-        if (s.rfind("127.", 0) == 0) continue;
-        bool dup = false;
-        for (const auto& o : out) dup = dup || o == s;
-        if (!dup) out.push_back(s);
+    const auto all = known_interfaces();
+    for (const bool made_up : {false, true}) {
+        for (const auto& f : all) {
+            const std::string s = text_v4(f.ip);
+            if (f.made_up == made_up && std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
+        }
+        if (!out.empty()) break;  // the made-up ones only when there is nothing else
     }
-    freeaddrinfo(res);
     return out;
 }
 
