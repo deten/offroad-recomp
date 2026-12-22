@@ -434,7 +434,7 @@ std::vector<std::string> Wheel::report() {
 
 void Wheel::begin_capture(WheelBind b) {
     capturing_ = b;
-    start_turn_ = turn();
+    centred_ = false;
     starts_.clear();
     for (const auto& d : devices_) {
         Start s;
@@ -448,7 +448,10 @@ void Wheel::begin_capture(WheelBind b) {
 }
 
 bool Wheel::capture_passed() {
-    if (!capturing_ || *capturing_ == WheelBind::Steer || std::fabs(turn() - start_turn_) < 0.25f) return false;
+    if (!capturing_ || *capturing_ == WheelBind::Steer) return false;
+    const float t = std::fabs(turn());
+    if (t < 0.08f) centred_ = true;  // let go after the last answer, which is no answer to this one
+    if (!centred_ || t < 0.25f) return false;
     capturing_.reset();
     return true;
 }

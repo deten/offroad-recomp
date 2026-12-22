@@ -1123,6 +1123,17 @@ static void test_wheel() {
         CHECK(got && wheel_control_text(*got) == "346e:0016/button12");
         if (got) bind_wheel(set, WheelBind::Coin, *got);
         w.configure(set);
+        // Turning the wheel passes over a question, but not while it comes back from the last answer.
+        button(b, 12, false);
+        axis(b, 0, 20000);
+        w.begin_capture(WheelBind::Rewind);
+        CHECK(!w.capture_passed() && !w.poll_capture());
+        axis(b, 0, 0);
+        CHECK(!w.capture_passed() && w.capturing());
+        axis(b, 0, -20000);
+        CHECK(!w.poll_capture() && w.capture_passed() && !w.capturing());
+        axis(b, 0, 0);
+        button(b, 12, true);
         CHECK(w.held(WheelBind::Coin) && !w.held(WheelBind::Nitro));  // taken off the paddles
         button(b, 12, false);
         // The brake can do something too: half way down is pressed.

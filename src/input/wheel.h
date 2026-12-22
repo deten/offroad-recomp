@@ -101,7 +101,7 @@ public:
     void cancel_capture() { capturing_.reset(); }
     bool capturing() const { return capturing_.has_value(); }
     std::optional<WheelControl> poll_capture();
-    // Turning the wheel well away, while a pedal or a button is asked for, passes over it.
+    // Turning the wheel well away from the middle, while a pedal or a button is asked for, passes over it.
     bool capture_passed();
 
     // Force feedback. Nothing is sent, and the wheel is left to its own settings, at 0.
@@ -135,7 +135,7 @@ private:
     std::optional<WheelBind> capturing_;
     struct Start { SDL_JoystickID id; std::vector<std::optional<Sint16>> axes; std::vector<bool> buttons; std::vector<Uint8> hats; };
     std::vector<Start> starts_;
-    float start_turn_ = 0;
+    bool centred_ = false;  // the wheel has been in the middle since the question
 
     bool active_ = false;
     SDL_Haptic* haptic_ = nullptr;

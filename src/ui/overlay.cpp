@@ -126,7 +126,8 @@ void Overlay::controller_test(const std::vector<PadInfo>& pads, SteerMode mode, 
     auto line = [&](const std::string& s, SDL_Color c = {255, 255, 255, 255}) { text(x, y, s, c); y += lh; };
 
     line("CONTROLLER TEST", {255, 220, 90, 255});
-    line(fmt("Steering mode: %s   (F4 or the right shoulder changes it)    Start, F3 or the right face button closes", steer_mode_name(mode)));
+    line(fmt("Steering mode: %s   (F4 or the right shoulder)", steer_mode_name(mode)));
+    line("F3, Start or the right face button closes this");
     y += lh * 0.5f;
     if (std::none_of(pads.begin(), pads.end(), [](const PadInfo& p) { return p.pad != nullptr; }) && wheels.empty()) line("No controllers detected.", {255, 140, 140, 255});
 
@@ -146,8 +147,9 @@ void Overlay::controller_test(const std::vector<PadInfo>& pads, SteerMode mode, 
             }
         auto axis = [&](SDL_GamepadAxis a) { return int(SDL_GetGamepadAxis(p.pad, a)) * 100 / 32767; };
         line("   pressed  " + (down.empty() ? std::string("-") : down));
-        line(fmt("   left stick %+4d %+4d   right stick %+4d %+4d   triggers %3d %3d", axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY),
-                 axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY), axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
+        line(fmt("   left stick %+4d %+4d   right stick %+4d %+4d", axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY),
+                 axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)));
+        line(fmt("   triggers %3d %3d", axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
         line(fmt("   gyro %-3s accel %-3s touchpads %d", p.has_gyro ? "yes" : "no", p.has_accel ? "yes" : "no", p.touchpads));
         if (p.has_gyro) line(fmt("   gyro  pitch %+6.2f  yaw %+6.2f  roll %+6.2f rad/s", p.gyro[0], p.gyro[1], p.gyro[2]));
         if (p.has_accel) line(fmt("   accel x %+6.2f  y %+6.2f  z %+6.2f m/s2", p.accel[0], p.accel[1], p.accel[2]));
