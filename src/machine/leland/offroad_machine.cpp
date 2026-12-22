@@ -4,11 +4,13 @@
 #include "recomp/runtime.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <system_error>
 
 #include "core/machine_timing.h"
+#include "core/paths.h"
 #include "machine/leland/leland_sound.h"
 
 namespace offroad::leland {
@@ -59,6 +61,8 @@ OffroadMachine::OffroadMachine(const Romset& roms, std::unique_ptr<SoundBoard> s
     rotate_memory(master_rom_);
     rotate_memory(slave_rom_);
     rotate_memory(slave_rom_);
+    master_original_ = std::make_shared<const std::vector<std::uint8_t>>(master_rom_);
+    slave_original_ = std::make_shared<const std::vector<std::uint8_t>>(slave_rom_);
 
     // Decode the 3-bitplane 8x8 background tiles once.
     const auto& gfx = roms.region(Region::BgGfx);
@@ -178,18 +182,6 @@ bool read_file(const std::filesystem::path& p, std::uint8_t* dst, std::size_t n)
     f.read(reinterpret_cast<char*>(dst), std::streamsize(n));
     return std::size_t(f.gcount()) == n;
 }
-void write_file_atomic(const std::filesystem::path& p, const std::uint8_t* src, std::size_t n) {
-    auto tmp = p;
-    tmp += ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return;
-        f.write(reinterpret_cast<const char*>(src), std::streamsize(n));
-        if (!f) return;
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, p, ec);
-}
 } // namespace
 
 void OffroadMachine::load_nvram(const std::filesystem::path& dir) {
@@ -202,17 +194,16 @@ void OffroadMachine::load_nvram(const std::filesystem::path& dir) {
     battery_dirty_ = false;
 }
 
-void OffroadMachine::save_nvram(const std::filesystem::path& dir) {
-    if (trial_) return;  // a time trial's records are thrown away
-    if (eeprom_.take_dirty()) {
+bool OffroadMachine::save_nvram(const std::filesystem::path& dir) {
+    if (trial_) return true;  // a time trial's records are thrown away
+    if (eeprom_.take_dirty()) eeprom_unsaved_ = true;
+    if (eeprom_unsaved_) {
         std::uint8_t e[128];
         eeprom_.save_image(e);
-        write_file_atomic(dir / "eeprom.bin", e, sizeof e);
+        eeprom_unsaved_ = !write_whole(dir / "eeprom.bin", e, sizeof e);
     }
-    if (battery_dirty_) {
-        battery_dirty_ = false;
-        write_file_atomic(dir / "battery.bin", battery_.data(), battery_.size());
-    }
+    if (battery_dirty_) battery_dirty_ = !write_whole(dir / "battery.bin", battery_.data(), battery_.size());
+    return !eeprom_unsaved_ && !battery_dirty_;
 }
 
 // --- memory maps ------------------------------------------------------------------------
@@ -603,14 +594,42 @@ void OffroadMachine::sprite_list_end() {
     sprite_list_.after = 0;
 }
 
+namespace {
+bool is_truck(const FrameSprite& s) {  // or its shadow, for the buggies
+    return s.posed || ((s.flags & 0x0f) == 1 && (s.id & 15) == 0xd && s.id >= kTruckShadows);
+}
+bool has_trucks(const std::vector<FrameSprite>& list) { return std::any_of(list.begin(), list.end(), is_truck); }
+}
+
+void OffroadMachine::sprite_list_show(SpriteList::Batch next) {
+    constexpr int kFixture = 40;  // lists, over a second: longer than any dust hangs in one place
+    SpriteList& l = sprite_list_;
+    auto at = [](const std::vector<FrameSprite>& list, const FrameSprite& s) {  // a flag's picture changes, its place doesn't
+        return std::size_t(std::find_if(list.begin(), list.end(), [&](const FrameSprite& o) { return o.x == s.x && o.y == s.y && o.flags == s.flags; }) - list.begin());
+    };
+    if (!l.shown) l.shown = std::make_shared<const std::vector<FrameSprite>>();
+    std::vector<std::uint8_t> lasted(next->size(), 0);
+    for (std::size_t i = 0; i < next->size(); ++i)
+        if (const std::size_t was = at(*l.shown, (*next)[i]); was < l.lasted.size()) lasted[i] = std::uint8_t(std::min(l.lasted[was] + 1, 255));
+    std::erase_if(l.left, [&](const FrameSprite& s) {
+        return at(*next, s) < next->size() || !(picture_of(s).block ? has_trucks(*next) : still_standing({s}));
+    });
+    for (std::size_t i = 0; i < l.shown->size() && i < l.lasted.size(); ++i)
+        if (const FrameSprite& s = (*l.shown)[i]; l.lasted[i] >= kFixture && !is_truck(s) && at(*next, s) == next->size()) l.left.push_back(s);
+    if (has_trucks(*next)) l.standing.reset();
+    else if (has_trucks(*l.shown)) l.standing = l.shown;
+    l.lasted = std::move(lasted);
+    l.older = std::move(l.before);
+    l.before = std::move(l.shown);
+    l.shown = std::move(next);
+    l.age = 0;
+}
+
 void OffroadMachine::sprite_list_tick() {
     ++sprite_list_.age;
     for (auto& w : sprite_list_.waiting)
         if (--w.first == 0) {
-            sprite_list_.older = std::move(sprite_list_.before);
-            sprite_list_.before = std::move(sprite_list_.shown);
-            sprite_list_.shown = w.second;
-            sprite_list_.age = 0;
+            sprite_list_show(w.second);
         }
     std::erase_if(sprite_list_.waiting, [](const auto& w) { return w.first <= 0; });
 }
@@ -642,10 +661,77 @@ void OffroadMachine::sprite_list_recall() {
     else sprite_list_ = {};
 }
 
-// The sprites on screen, and which of them each pixel belongs to, from their pictures in the
-// slave's ROM: a 16-byte header (type, x offset, the picture for even x and its width in
-// bytes, the same for odd x, y offset, height) in the bank the id's low 4 bits name, and
-// two pixels a byte, 0 transparent.
+// The slave's ROM has a 16-byte header for each picture (type, x offset, the picture for even
+// x and its width in bytes, the same for odd x, y offset, height) in the bank the id's low 4
+// bits name, and two pixels a byte, 0 transparent.
+OffroadMachine::Picture OffroadMachine::picture_of(const FrameSprite& s) const {
+    Picture p;
+    p.base = 0x10000 + 0x8000 * std::size_t(s.id & 15);
+    p.limit = std::min(p.base + 0x8000, slave_rom_.size());
+    auto rom = [&](int a) -> std::uint8_t {  // the bank shows at 4000
+        const std::size_t at = p.base + std::size_t(a & 0xffff) - 0x4000;
+        return (a & 0xffff) >= 0x4000 && at < p.limit ? slave_rom_[at] : std::uint8_t(0);
+    };
+    const int h = s.id & 0xfff0;
+    const int x = s.x - std::int8_t(rom(h + 1));
+    const bool odd = x & 1;
+    p.block = rom(h) == 2;
+    p.data = odd ? rom(h + 5) | rom(h + 6) << 8 : rom(h + 2) | rom(h + 3) << 8;
+    p.bytes = rom(h + (odd ? 7 : 4));
+    p.left = (x >> 1) * 2;
+    p.top = s.y - std::int8_t(rom(h + 8));
+    p.height = rom(h + 9);
+    return p;
+}
+
+template <typename Pixel>
+void OffroadMachine::each_pixel(const Picture& p, const Pixel& pixel) const {
+    for (int r = 0; r < p.height; ++r) {
+        const int y = p.top + r;
+        if (y < 0 || y >= FrameBuffer::kHeight) continue;
+        for (int c = 0; c < p.bytes; ++c) {
+            const int a = (p.data + r * p.bytes + c) & 0xffff;
+            const std::size_t from = p.base + std::size_t(a) - 0x4000;
+            const std::uint8_t v = a >= 0x4000 && from < p.limit ? slave_rom_[from] : std::uint8_t(0);
+            if (!v) continue;
+            for (int k = 0; k < 2; ++k)
+                if (const int px = p.left + c * 2 + k; (k ? v & 0x0f : v & 0xf0) && px >= 0 && px < FrameBuffer::kWidth)
+                    pixel(std::size_t(y) * FrameBuffer::kWidth + std::size_t(px), v << 1 | k);
+        }
+    }
+}
+
+// The foreground pen of a picture's pixel (v as each_pixel gives it), in the sprite's colour:
+// the slave has a table for each, byte for byte.
+int OffroadMachine::colour_of(const FrameSprite& s, int v) const {
+    const int colour = s.flags >> 4 & 7;
+    const int byte = colour ? slave_ram_[std::size_t(colour) * 256 + std::size_t(v >> 1)] : v >> 1;
+    return v & 1 ? byte & 15 : byte >> 4;
+}
+
+// Whether a list that is no longer shown is still on the screen: the game starts its lists
+// afresh without wiping (to announce a race, over the trucks on the grid).
+bool OffroadMachine::still_standing(const std::vector<FrameSprite>& list) const {
+    std::vector<std::uint8_t> want(std::size_t(FrameBuffer::kWidth) * FrameBuffer::kHeight, 0);
+    for (const FrameSprite& s : list) {
+        const Picture p = picture_of(s);
+        if (p.block) {  // over the others, with nothing to know it by
+            for (int y = std::max(p.top, 0); y < std::min(p.top + p.height, FrameBuffer::kHeight); ++y)
+                for (int x = std::max(p.left, 0); x < std::min(p.left + p.bytes * 2, FrameBuffer::kWidth); ++x) want[std::size_t(y) * FrameBuffer::kWidth + std::size_t(x)] = 0;
+            continue;
+        }
+        each_pixel(p, [&](std::size_t at, int v) { want[at] = std::uint8_t(colour_of(s, v)); });
+    }
+    int all = 0, there = 0;
+    for (std::size_t i = 0; i < want.size(); ++i)
+        if (want[i]) {
+            ++all;
+            there += fb_.pens[i] >> 6 == want[i];
+        }
+    return all && there * 3 >= all * 2;  // the new list's own sprites may cover some
+}
+
+// The sprites on screen, and which of them each pixel belongs to.
 void OffroadMachine::build_sprites() {
     fb_.sprites.clear();
     fb_.sprite_at.assign(std::size_t(FrameBuffer::kWidth) * FrameBuffer::kHeight, 0);
@@ -662,21 +748,24 @@ void OffroadMachine::build_sprites() {
         const std::uint8_t c = master_ram_[std::size_t((map_ ? map_->board_clock : ram::kBoardClock) + i)];
         fb_.board.clock[i] = c >= '0' && c <= '9' ? std::uint8_t(c - '0') : std::uint8_t(10);
     }
-    // The slave can still be painting as a new picture's first frame goes out, so that some of
-    // the one before shows: its sprites come first, under the new ones. The Track-Pak's slave,
-    // with more to paint, takes a frame or two over each picture and starts on the next as soon
-    // as it is handed over: any of the last two, the one shown and the next can show.
+    // The slave takes a frame or more over each picture and starts on the next as soon as it is
+    // handed over, so any of the last two, the one shown and the next can show. Those that
+    // aren't the one shown come first, under it.
     const std::vector<FrameSprite>* next = sprite_list_.waiting.empty() ? nullptr : sprite_list_.waiting.front().second.get();
-    const bool slow = version_ == GameVersion::TrackPak;
     auto gone = [this](const std::vector<FrameSprite>& list) {
         for (FrameSprite s : list) {
             s.gone = true;
             fb_.sprites.push_back(s);
         }
     };
-    if (sprite_list_.older && slow) gone(*sprite_list_.older);
-    if (sprite_list_.before && (slow || sprite_list_.age == 0)) gone(*sprite_list_.before);
-    if (next && slow) gone(*next);
+    if (sprite_list_.older) gone(*sprite_list_.older);
+    if (sprite_list_.before) gone(*sprite_list_.before);
+    if (next) gone(*next);
+    if (sprite_list_.standing && still_standing(*sprite_list_.standing))
+        fb_.sprites.insert(fb_.sprites.end(), sprite_list_.standing->begin(), sprite_list_.standing->end());
+    else
+        for (const FrameSprite& s : sprite_list_.left)
+            if (picture_of(s).block || still_standing({s})) fb_.sprites.push_back(s);
     fb_.sprites.insert(fb_.sprites.end(), sprite_list_.shown->begin(), sprite_list_.shown->end());
     if (fb_.sprites.size() > 255) fb_.sprites.erase(fb_.sprites.begin(), fb_.sprites.end() - 255);
     fb_.sprite_age = sprite_list_.age;
@@ -689,44 +778,22 @@ void OffroadMachine::build_sprites() {
                     s.next = n.pose;
                     s.has_next = true;
                 }
-        const std::size_t base = 0x10000 + 0x8000 * std::size_t(s.id & 15);
-        const std::size_t limit = std::min(base + 0x8000, slave_rom_.size());
-        auto rom = [&](int a) -> std::uint8_t {  // the bank shows at 4000
-            const std::size_t at = base + std::size_t(a & 0xffff) - 0x4000;
-            return (a & 0xffff) >= 0x4000 && at < limit ? slave_rom_[at] : std::uint8_t(0);
-        };
-        const int h = s.id & 0xfff0;
-        const int x = s.x - std::int8_t(rom(h + 1));
-        const bool odd = x & 1;
-        const int data = odd ? rom(h + 5) | rom(h + 6) << 8 : rom(h + 2) | rom(h + 3) << 8;
-        const int bytes = rom(h + (odd ? 7 : 4));
-        s.left = std::int16_t((x >> 1) * 2);
-        s.top = std::int16_t(s.y - std::int8_t(rom(h + 8)));
-        s.width = std::int16_t(bytes * 2);
-        s.height = rom(h + 9);
+        const Picture pic = picture_of(s);
+        s.left = std::int16_t(pic.left);
+        s.top = std::int16_t(pic.top);
+        s.width = std::int16_t(pic.bytes * 2);
+        s.height = std::int16_t(pic.height);
         // The Track-Pak's bank 7 holds rev 4's pictures but for two before its flags: past the
         // money bag, each is named by rev 4's number, so that HD scenes know them.
         if (version_ == GameVersion::TrackPak && (s.id & 15) == 7 && s.id > 0x4007) s.id = std::uint16_t(s.id + 0x20);
-        // A block (kind 2) has no picture of its own: the game copies the track's there, to
-        // stand over the trucks. Every foreground pixel of its box is its own.
-        if (rom(h) == 2) {
+        // A block stands over the trucks: every foreground pixel of its box is its own.
+        if (pic.block) {
             for (int y = std::max<int>(s.top, 0); y < std::min<int>(s.top + s.height, FrameBuffer::kHeight); ++y)
                 for (int px = std::max<int>(s.left, 0); px < std::min<int>(s.left + s.width, FrameBuffer::kWidth); ++px)
                     if (const std::size_t at = std::size_t(y) * FrameBuffer::kWidth + std::size_t(px); fb_.pens[at] >> 6) fb_.sprite_at[at] = std::uint8_t(i + 1);
             continue;
         }
-        for (int r = 0; r < s.height; ++r) {
-            const int y = s.top + r;
-            if (y < 0 || y >= FrameBuffer::kHeight) continue;
-            for (int c = 0; c < bytes; ++c) {
-                const std::uint8_t v = rom(data + r * bytes + c);
-                for (int k = 0; k < 2; ++k) {
-                    const int px = s.left + c * 2 + k;
-                    if ((k ? v & 0x0f : v & 0xf0) && px >= 0 && px < FrameBuffer::kWidth)
-                        fb_.sprite_at[std::size_t(y) * FrameBuffer::kWidth + std::size_t(px)] = std::uint8_t(i + 1);
-                }
-            }
-        }
+        each_pixel(pic, [&](std::size_t at, int) { fb_.sprite_at[at] = std::uint8_t(i + 1); });
     }
     // A custom track's scene has the whole picture, as wide as it is. The game's own pixels in
     // front of it keep only their foreground's colour: the background behind them is layout 7's,
@@ -851,14 +918,27 @@ bool OffroadMachine::set_custom_track(std::shared_ptr<const track::BuiltTrack> t
         }
         custom_ = std::move(t);
     }
-    if (runtime_[0]) runtime_[0]->set_changed_bytes(custom_ ? custom_->code_bytes : std::vector<std::uint32_t>{});
+    if (runtime_[0]) runtime_[0]->set_changed_bytes(changed_code());
     compose_custom_picture();
     return true;
 }
 
 void OffroadMachine::set_runtime(int cpu, recomp::Runtime* r) {
     runtime_[cpu & 1] = r;
-    if (r && (cpu & 1) == 0) r->set_changed_bytes(custom_ ? custom_->code_bytes : std::vector<std::uint32_t>{});
+    if (r && (cpu & 1) == 0) r->set_changed_bytes(changed_code());
+}
+
+// Where the custom track's master ROM isn't the one the code is compiled from: its new code,
+// all of it (some of its bytes are what the unused ROM there held), and any other byte that
+// differs. In the slave's ROM a track changes only data.
+std::vector<std::uint32_t> OffroadMachine::changed_code() const {
+    std::vector<std::uint32_t> out;
+    if (!custom_) return out;
+    out = custom_->code_bytes;
+    for (const track::RomPatch& p : custom_undo_)
+        for (std::uint32_t at = p.offset; !p.slave && at < p.offset + p.bytes.size(); ++at)
+            if (master_rom_[at] != (*master_original_)[at]) out.push_back(at);
+    return out;
 }
 
 bool OffroadMachine::custom_race_shown() const {
@@ -1017,7 +1097,17 @@ bool OffroadMachine::park_computer_trucks(bool keep_ironman) {
 recomp::CpuLayout OffroadMachine::code_layout(int cpu) const {
     recomp::CpuLayout l;
     if (cpu == 0) {
-        l.regions.push_back({master_rom_.data(), std::uint32_t(master_rom_.size())});
+        l.regions.push_back({master_rom_.data(), std::uint32_t(master_rom_.size()), master_original_});
+        // What a track writes over (track/custom_track.cpp): the calls to its walls' own code, the
+        // world's far edge, the race's tables, some of which are taken for code, and the unused
+        // ROM. One missing here would only make it slower.
+        if (version_ == GameVersion::Rev4)
+            l.left = {{0x3f14, 0x3f16}, {0x3f24, 0x3f26}, {0x4095, 0x4097}, {0x40a5, 0x40a7}, {0x41b2, 0x41b4}, {0x41c2, 0x41c4},
+                      {0x41d2, 0x41d4}, {0x41e2, 0x41e4}, {0x4d32, 0x4d8c}, {0x532c, 0x532e}, {0x533c, 0x533e}, {0x534c, 0x534e},
+                      {0x5364, 0x5366}, {0x5374, 0x5376}, {0x5404, 0x5406}, {0x5414, 0x5416}, {0x545c, 0x545e}, {0x546c, 0x546e},
+                      {0x54c9, 0x54ca}, {0x7b10, 0x7b12}, {0x7b20, 0x7b22}, {0x8ff4, 0xa000}, {0xa400, 0xa458}, {0xa902, 0xa904},
+                      {0xa912, 0xa914}, {0xb1ed, 0xb1ef}, {0xb1fd, 0xb1ff}, {0xb31b, 0xb31d}, {0xb32b, 0xb32d}, {0xb565, 0xb566},
+                      {0xb56b, 0xb56c}, {0xbc44, 0xbc47}, {0xbcad, 0xbcb0}, {0xd200, 0xe000}};
         l.placements.push_back({0, 0x0000, 0x2000, 0x0000});
         l.placements.push_back({0, 0x2000, 0xa000, 0x2000, true});  // bank list entries 0 and 1
         l.placements.push_back({0, 0xa000, 0xe000, 0xa000});  // unless the battery RAM is shown
@@ -1025,7 +1115,7 @@ recomp::CpuLayout OffroadMachine::code_layout(int cpu) const {
             l.placements.push_back({0, base, base + 0x8000, 0x2000});
         l.vectors = {0x0000, 0x0038, 0x0066};
     } else {
-        l.regions.push_back({slave_rom_.data(), std::uint32_t(slave_rom_.size())});
+        l.regions.push_back({slave_rom_.data(), std::uint32_t(slave_rom_.size()), slave_original_});
         l.placements.push_back({0, 0x0000, 0x2000, 0x0000});
         for (std::uint32_t base = 0x10000; base + 0x8000 <= slave_rom_.size(); base += 0x8000)
             l.placements.push_back({0, base, base + 0x8000, 0x4000, base == 0x10000});
@@ -1144,6 +1234,22 @@ void OffroadMachine::serialize(StateIO& s) {
     mixer_.serialize(s);
     sound_->serialize(s);
     s.mark(state_tag("END "));
+    if (s.loading() && s.ok()) s.check(state_ok());
+}
+
+// Each part has checked its own values (StateIO::check). These are the ones that go together:
+// clocks that are far apart would make one part run for ages to catch up with the others.
+bool OffroadMachine::state_ok() const {
+    constexpr std::uint64_t kSlack = 150'000;  // more than a frame of the Z80s
+    unsigned pens = 0;
+    for (const std::uint16_t p : fb_.pens) pens |= p;
+    for (const float f : dial_frac_)
+        if (!(std::abs(f) < 1.0f)) return false;
+    return pens < fb_.palette.size() && line_ >= 0 && line_ < kTotalLines && cycle_frac_ < kLineDenominator &&
+           line_start_cycle_ < kStateMaxClock && clock_near(master_.cycles, line_start_cycle_, kSlack) &&
+           clock_near(slave_.cycles, line_start_cycle_, kSlack) &&
+           clock_near(mixer_.now(), line_start_cycle_ * 4, kSlack * 4) && eeprom_.times_ok(master_.cycles) &&
+           sound_->state_ok(line_start_cycle_);
 }
 
 bool OffroadMachine::save_state(std::vector<std::uint8_t>& out) {
@@ -1168,6 +1274,7 @@ bool OffroadMachine::load_state(const std::uint8_t* data, std::size_t size) {
 
     std::vector<std::uint8_t> undo;
     save_state(undo);
+    const bool battery_was = battery_dirty_, eeprom_was = eeprom_.take_dirty();
     StateIO s = StateIO::loader(data, size);
     s.io(magic, version, rom_size);
     io_version_ = version;
@@ -1178,9 +1285,13 @@ bool OffroadMachine::load_state(const std::uint8_t* data, std::size_t size) {
         back.io(magic, version, rom_size);
         serialize(back);
         rebuild_maps();
+        battery_dirty_ = battery_was;
+        eeprom_.set_dirty(eeprom_was);
         if (record_tiles_) build_spans();  // the sprite list never changed
         return false;
     }
+    std::vector<float> stale;  // sound from before the load
+    mixer_.drain(stale);
     rebuild_maps();
     sprite_list_recall();
     if (record_tiles_) {
@@ -1188,6 +1299,49 @@ bool OffroadMachine::load_state(const std::uint8_t* data, std::size_t size) {
         build_sprites();
     }
     return true;
+}
+
+// Whether the game in the state just loaded can carry on with `battery` for its records.
+bool OffroadMachine::can_take_records(const std::vector<std::uint8_t>& battery) const {
+    // docs/ram-map.md, Player records: a mark, then 165 records, each known by its bytes 2-7.
+    constexpr std::size_t kRecords = 0x2c, kRecordSize = 99, kRecordCount = 165, kKey = 2, kKeySize = 6;
+    auto in_use = [](const std::vector<std::uint8_t>& b) { return b[0] == 0xa5 && b[1] == 0x5a; };
+    // Not on a version whose RAM isn't known, in the middle of a write, or while the game is
+    // still setting the battery RAM up. And new, empty records are no reason to lose any.
+    if (!map_ || !eeprom_.idle() || (alt_bank_ & 7) == 1 || !in_use(battery_) || !in_use(battery)) return false;
+    if (attract_mode()) return true;
+    // A player in the game has a place in the list from when they gave their initials, and
+    // their record goes back there when the game is over: it must still be theirs.
+    for (std::size_t r = 0; r < kRecordCount; ++r) {
+        const std::size_t key = kRecords + r * kRecordSize + kKey;
+        static constexpr std::uint8_t kNobody[kKeySize] = {'A', 'A', 'A', 0xff, 0, 0};
+        if (std::memcmp(&battery_[key], kNobody, kKeySize) != 0 && std::memcmp(&battery_[key], &battery[key], kKeySize) != 0) return false;
+    }
+    return true;
+}
+
+Machine::SlotLoad OffroadMachine::load_state_keeping_records(const std::uint8_t* data, std::size_t size) {
+    // A trial's records are thrown away; the player's are set aside, where no state reaches.
+    if (trial_) return load_state(data, size) ? SlotLoad::RecordsKept : SlotLoad::Refused;
+    const std::vector<std::uint8_t> battery = battery_;
+    std::uint8_t cells[128];
+    eeprom_.save_image(cells);
+    const bool battery_was = battery_dirty_, eeprom_was = eeprom_.take_dirty();
+    eeprom_.set_dirty(eeprom_was);
+    if (!load_state(data, size)) return SlotLoad::Refused;
+    if (!can_take_records(battery)) return SlotLoad::StateRecords;
+    std::copy(battery.begin(), battery.end(), battery_.begin());  // in place: the page table points at it
+    battery_dirty_ = battery_was;
+    eeprom_.load_image(cells);
+    eeprom_.set_dirty(eeprom_was);
+    // The game writes the EEPROM from its copy, which would bring the old counts back.
+    for (int i = 0; i < Eeprom93C46::kCells; ++i) {
+        const std::size_t at = std::size_t(map_->eeprom_copy + i * 2);
+        const std::uint16_t v = std::uint16_t(~eeprom_.cell(i));
+        master_ram_[at] = std::uint8_t(v);
+        master_ram_[at + 1] = std::uint8_t(v >> 8);
+    }
+    return SlotLoad::RecordsKept;
 }
 
 void OffroadMachine::rebuild_maps() {

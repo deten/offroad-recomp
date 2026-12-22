@@ -48,6 +48,7 @@ bool Runtime::build(Compiler& cc, const std::string& entries, std::string* error
 
 void Runtime::set_changed_bytes(const std::vector<std::uint32_t>& offsets) {
     changed_ = offsets;
+    std::sort(changed_.begin(), changed_.end());
     apply_changed();
 }
 
@@ -58,9 +59,10 @@ void Runtime::apply_changed() {
     for (std::size_t i = 0; i < units.size(); ++i) {
         if (units[i].place->region != 0) continue;
         for (const Insn& in : units[i].insns) {
+            if (in.odd) continue;  // the interpreter's already
             const std::uint32_t at = units[i].offset_of(in.pc);
-            for (const std::uint32_t c : changed_)
-                if (c >= at && c < at + in.len) unit_off_[i] = 1;
+            const auto c = std::lower_bound(changed_.begin(), changed_.end(), at);
+            if (c != changed_.end() && *c < at + in.len) unit_off_[i] = 1;
         }
     }
 }
@@ -109,7 +111,7 @@ void Runtime::run(z80::Cpu& c, std::uint64_t target, bool io) {
             } else if (map_.layout().key_at(c.bus->rd, c.pc, &key)) {
                 ++stats_.misses;
                 // A custom track's own code isn't the game's: not worth compiling next time.
-                const bool changed = !changed_.empty() && key.region == 0 && std::find(changed_.begin(), changed_.end(), std::uint32_t(key.offset)) != changed_.end();
+                const bool changed = !changed_.empty() && key.region == 0 && std::binary_search(changed_.begin(), changed_.end(), key.offset);
                 if (last_hit_ && !changed && !map_.contains(key)) recorded_.insert(key);
                 last_hit_ = false;
             }

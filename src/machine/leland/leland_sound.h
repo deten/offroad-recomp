@@ -31,6 +31,7 @@ public:
     std::uint8_t response_r() override { return response_; }
     void run_until(std::uint64_t master_cycles) override;
     void serialize(StateIO& s) override;
+    bool state_ok(std::uint64_t master_cycles) const override;
     bool splits_sound() const override { return program_ != 0; }
     void set_sound_mix(float music, float effects) override;
 

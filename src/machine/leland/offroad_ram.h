@@ -62,6 +62,7 @@ struct RamMap {
     std::uint32_t race_list;  // the order of races, in the master ROM
     int race_next;            // where RAM holds the race order's next entry
     int bump_pairs, board_clock, winner_time, pose_work;
+    int eeprom_copy;          // the EEPROM's 64 words as the game works on them, each inverted, low byte first
     // The entry screens and the Speed Shop, as each one's task's resume address.
     std::uint16_t vehicle;    // truck or dune buggy: the Track-Pak only, 0 elsewhere
     std::uint16_t initials, month, day, year, year_redraw, country, shop;

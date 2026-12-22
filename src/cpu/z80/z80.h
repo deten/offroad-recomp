@@ -44,6 +44,8 @@ struct Cpu : z80_regs {
     void serialize(StateIO& s) {
         s.io(a, f, b, c, d, e, h, l, ixh, ixl, iyh, iyl, sp, pc, wz, af_, bc_, de_, hl_, i, r, iff1, iff2, im,
              halted, ei_shadow, irq_level, irq_hold, nmi_line, nmi_pending, reset_line, irq_vector, cycles);
+        s.check(im <= 2 && (iff1 | iff2 | halted | ei_shadow | irq_level | irq_hold | nmi_line | nmi_pending | reset_line) <= 1 &&
+                cycles < kStateMaxClock);
     }
     void set_irq(bool asserted) { irq_level = asserted; }
     void hold_irq() { irq_hold = true; }

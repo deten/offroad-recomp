@@ -43,6 +43,7 @@ public:
     // isn't a plain sum, so effects are what the whole has over the music alone: at 1 and 1
     // the two make exactly the whole. Not part of the state.
     void set_sound_mix(float music, float effects) { music_ = music, effects_ = effects; }
+    void serialize_effects(StateIO& s) { s.io(effect_); s.check(effect_ <= 0x0f); }
     void set_effect(int channel, bool on) { effect_ = std::uint8_t(on ? effect_ | 1u << channel : effect_ & ~(1u << channel)); }
 
     // For tests and research: what each channel puts out now (pulse 1, pulse 2, triangle,

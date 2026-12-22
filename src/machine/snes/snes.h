@@ -102,6 +102,7 @@ private:
     void hdma_load(int channel);
     void auto_joypad();
     void sync_apu();                               // brings the sound unit up to now
+    std::uint64_t apu_time() const;                // now, in the sound unit's cycles
 
     Cartridge cart_;
     std::uint32_t master_hz_ = kMasterHz;

@@ -92,7 +92,13 @@ void LelandSoundBoard::serialize(StateIO& s) {
     cpu_.serialize(s);
     pit_[0].serialize(s);
     pit_[1].serialize(s);
-    if (s.loading()) map_memory();
+    s.check(peripheral_base_ <= 0xfffff && clock_active_ >= 0 && clock_active_ <= 0xff);
+    if (s.loading() && s.ok()) map_memory();
+}
+
+bool LelandSoundBoard::state_ok(std::uint64_t master_cycles) const {
+    return clock_near(cpu_.cycles, master_cycles * 4 / 3, 200'000) && pit_[0].state_ok(cpu_.cycles) &&
+           pit_[1].state_ok(cpu_.cycles);
 }
 
 void LelandSoundBoard::device_reset() {

@@ -39,6 +39,9 @@ public:
                  c.next_update);
         }
     }
+    // Whether counters just loaded can be those of a chip at `now`. One left counting in the
+    // distant past would go through every period since at once.
+    bool state_ok(std::uint64_t now) const;
 
 private:
     struct Counter {

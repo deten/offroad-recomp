@@ -268,6 +268,10 @@ void Apu::serialize(StateIO& st) {
     for (Timer& t : timers_) st.io(t.on, t.target, t.stage, t.counter, t.divider);
     st.io(control_, dsp_addr_, to_apu_, to_cpu_, cycle_, sample_phase_);
     st.io(loader_, address_, expected_, start_, uploaded_, uploads_, clear_left_);
+    for (int i = 0; i < 3; ++i)
+        st.check(timers_[i].counter <= 15 && timers_[i].divider > 0 && timers_[i].divider <= kTimerPeriod[i]);
+    st.check(sample_phase_ >= 0 && sample_phase_ < kCyclesPerSample && loader_ <= Loader::Byte && clear_left_ >= -kClearCycles &&
+             clear_left_ <= kClearCycles && cycle_ < kStateMaxClock);
 }
 
 } // namespace offroad::snes

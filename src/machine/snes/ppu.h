@@ -63,6 +63,8 @@ public:
         st.io(vram, cgram, oam, reg, reg16, scroll_latch_, mode7_latch_, m7_hofs_, m7_vofs_, vram_addr_,
               vram_prefetch_, cg_addr_, cg_latch_, oam_addr_, oam_reload_, oam_latch_, fixed_, hcount_latch_,
               vcount_latch_, latch_flip_h_, latch_flip_v_, counters_latched_, frame_);
+        st.check(oam_addr_ <= 0x3ff && oam_reload_ <= 0x3ff && cg_addr_ <= 0x1ff &&
+                 (latch_flip_h_ | latch_flip_v_ | counters_latched_) <= 1);
     }
 
 private:

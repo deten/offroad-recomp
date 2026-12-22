@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -50,6 +51,9 @@ public:
     void serialize(StateIO& s) {
         for (auto& src : src_) s.io(src.level);
         s.io(sum_, acc_, now_, next_sample_, dc_x_, dc_y_);
+        s.check(now_ < next_sample_ && next_sample_ - now_ <= kTicksPerSample && std::abs(acc_) < 1e6 &&
+                std::abs(dc_x_) < 1e6 && std::abs(dc_y_) < 1e6);
+        for (const auto& src : src_) s.check(std::abs(src.level) < 100.0f);
         if (s.loading()) sum_ = mixed_level();  // the gains may have changed since the save
     }
 

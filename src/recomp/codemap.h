@@ -6,8 +6,10 @@
 // each CPU's layout as placements: a ROM range and the address it appears at. A ROM
 // offset belongs to exactly one placement, which gives the address its code runs at.
 #include <cstdint>
+#include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "recomp/z80_decode.h"
@@ -15,8 +17,12 @@
 namespace offroad::recomp {
 
 struct CodeRegion {
-    const std::uint8_t* data = nullptr;
+    const std::uint8_t* data = nullptr;  // what the CPU's page table points into
     std::uint32_t size = 0;
+    // What to compile from, when the machine may change `data`: the same bytes as the ROM came,
+    // which nothing changes, so that another thread can read them. nullptr: `data` itself.
+    std::shared_ptr<const std::vector<std::uint8_t>> original{};
+    const std::uint8_t* bytes() const { return original ? original->data() : data; }
 };
 
 struct Placement {
@@ -40,6 +46,10 @@ struct CpuLayout {
     std::vector<CodeRegion> regions;
     std::vector<Placement> placements;
     std::vector<std::uint16_t> vectors;  // addresses execution can start at in fixed code
+    // The places in region 0 that a custom track writes to, [from, to) each. An instruction on
+    // one is always left to the interpreter, so that the code around it stays compiled with a
+    // track on.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> left;
 
     const Placement* placement_of(CodeKey k) const;
     // The only placement showing `pc`, or nullptr when none or several (banked) do.

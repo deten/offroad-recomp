@@ -3134,15 +3134,18 @@ void App::load_slot(int slot) {
     std::ifstream f(slot_path(slot), std::ios::binary);
     const std::vector<std::uint8_t> state((std::istreambuf_iterator<char>(f)), {});
     if (!machine_ || state.empty()) { show_toast("Slot " + std::to_string(slot) + " is empty"); return; }
-    if (!machine_->load_state(state.data(), state.size())) {
-        show_toast("Slot " + std::to_string(slot) + " is from another version or romset");
+    // The high scores and settings stay as they are now, not as they were when it was saved.
+    const Machine::SlotLoad loaded = machine_->load_state_keeping_records(state.data(), state.size());
+    if (loaded == Machine::SlotLoad::Refused) {
+        show_toast("Slot " + std::to_string(slot) + " is damaged, or from another version or romset");
         return;
     }
     presenter_->submit(machine_->frame());
     resync_watchers();
     ach_.casual("save_state");
     ach_.save_loaded();
-    show_toast("Loaded slot " + std::to_string(slot));
+    show_toast("Loaded slot " + std::to_string(slot) +
+               (loaded == Machine::SlotLoad::StateRecords ? ", with the high scores and settings of that time" : ""));
     close_menu();
 }
 
@@ -4520,7 +4523,9 @@ void App::tick() {
     // The game writes high scores and settings at its own pace; flush them every few seconds.
     // A guest's machine holds the host's game: its scores aren't this player's to keep.
     if (machine_ && now - nvram_saved_ns_ >= 3'000'000'000ull && !(net_ && !net_host_)) {
-        machine_->save_nvram(game_dir_);
+        const bool saved = machine_->save_nvram(game_dir_);
+        if (!saved && !nvram_failed_) show_toast("Couldn't save the high scores: is the disk full? Trying again");
+        nvram_failed_ = !saved;
         nvram_saved_ns_ = now;
         // Code found while playing: keep it, and compile it in the background.
         const bool found = nes_playing()    ? nes_runtime_ && nes_runtime_->has_new_entries()

@@ -513,6 +513,7 @@ private:
     bool show_pads_ = false;
     Uint64 last_ns_ = 0;
     Uint64 view_toggled_ns_ = 0;
+    bool nvram_failed_ = false;  // the high scores couldn't be written: said once
     Uint64 nvram_saved_ns_ = 0;
 
     // stats

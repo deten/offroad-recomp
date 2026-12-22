@@ -19,8 +19,11 @@ const char* m6502_sem_source();
 
 class Runtime {
 public:
-    // `rom` must outlive the runtime; `size` is a whole number of 32 KB banks.
-    Runtime(const std::uint8_t* rom, std::size_t size) : map_(rom, size), rom_(rom) {}
+    // Keeps a copy of the ROM: build() may run on another thread while the machine changes its
+    // own (Time Trial's order of races). `size` is a whole number of 32 KB banks.
+    Runtime(const std::uint8_t* rom, std::size_t size) : copy_(rom, rom + size), map_(copy_.data(), size), rom_(copy_.data()) {}
+    Runtime(const Runtime&) = delete;
+    Runtime& operator=(const Runtime&) = delete;
 
     // Discover code from the vectors and `entries` (text from entries_text() of an earlier
     // run, may be empty), translate and compile it. On failure the runtime stays usable and
@@ -45,6 +48,7 @@ public:
 private:
     using UnitFn = int (*)(m6502_regs*, std::uint32_t, const std::uint8_t*, const std::uint32_t*);
 
+    std::vector<std::uint8_t> copy_;  // before map_, which reads it
     CodeMap map_;
     const std::uint8_t* rom_;
     std::unique_ptr<CompiledModule> module_;

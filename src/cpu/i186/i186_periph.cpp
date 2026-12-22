@@ -748,9 +748,13 @@ void Cpu::internal_port_w(int offset, std::uint16_t data) {
             which = (offset - 0x65) / 8;
             update_dma_control(which, data);
             // MAME: an armed channel with no synchronisation and no timer request runs to
-            // completion immediately, inside the register write.
+            // completion immediately, inside the register write. Each transfer takes a clock,
+            // as a requested one does, so that a program can't do them for no time at all.
             if ((dma_[which].control & (SYNC_MASK | ST_STOP | TIMER_DRQ)) == ST_STOP) {
-                while (dma_[which].control & ST_STOP) drq_callback(which);
+                while (dma_[which].control & ST_STOP) {
+                    --icount_;
+                    drq_callback(which);
+                }
             }
             break;
 

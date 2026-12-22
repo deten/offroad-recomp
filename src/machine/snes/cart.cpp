@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 
+#include "core/paths.h"
 #include "core/sha1.h"
 
 namespace offroad::snes {
@@ -153,10 +154,10 @@ bool load_cart(const std::filesystem::path& file, Cartridge* out, std::string* e
         *error = "could not read the file";
         return false;
     }
-    const std::string ext = lower(file.extension().string());
+    const std::string ext = lower_ext(file);
     if (ext != ".zip") {
         if (!parse_cart(std::move(bytes), out, error)) return false;
-        out->source = file.filename().string();
+        out->source = path_to_utf8(file.filename());
         return true;
     }
     mz_zip_archive zip;

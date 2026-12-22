@@ -1335,6 +1335,8 @@ void HdScenes::keep_left_sprites(const Frame& f) {
             FrameSprite s = sprites_[o - 1];
             const Kind kind = kind_of(s);
             if (kind == Kind::Keep || kind == Kind::Truck || kind == Kind::Board || kind == Kind::Name) continue;
+            // The machine may list it still, or again: then once is enough.
+            if (std::any_of(now.begin(), now.end(), [&](const FrameSprite& n) { return n.x == s.x && n.y == s.y && kind_of(n) == kind; })) continue;
             s.gone = kind != Kind::Flag && kind != Kind::Money && kind != Kind::Nitro;  // a puff just goes
             now.push_back(s);
             becomes[o] = int(now.size());

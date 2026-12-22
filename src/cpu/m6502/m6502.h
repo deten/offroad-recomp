@@ -29,6 +29,7 @@ struct Cpu : m6502_regs {
 
     void serialize(StateIO& st) {
         st.io(instructions, pc, a, x, y, s, p, jammed, nmi_pending, irq_line, poll, poll_before);
+        st.check((jammed | nmi_pending | irq_line | poll | poll_before) <= 1);
     }
 
 private:

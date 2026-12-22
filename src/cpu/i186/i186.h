@@ -85,6 +85,11 @@ public:
         s.io(intr_.vector, intr_.pending, intr_.ack_mask, intr_.priority_mask, intr_.in_service, intr_.request,
              intr_.status, intr_.poll_status, intr_.timer, intr_.dma, intr_.ext, intr_.ext_state);
         s.io(mem_.lower, mem_.upper, mem_.middle, mem_.middle_size, mem_.peripheral, last_dma_, dma_latency_, reloc_);
+        s.check(prefix_seg_ >= 0 && prefix_seg_ < 4 && icount_ == 0 && budget_ == 0 && !in_timer_cb_ &&
+                intr_.priority_mask <= 7 && dma_latency_ >= 0 && dma_latency_ <= 8 && cycles < kStateMaxClock);
+        // A timer long overdue would run all it missed at once.
+        for (const auto& t : timer_) s.check(!t.active || t.expire + 100'000 >= cycles || t.expire > cycles);
+        if (s.loading() && s.ok()) update_next_event();
     }
     // One instruction (or DMA transfer, or interrupt entry plus the first handler instruction as
     // MAME does, or idle while halted/waiting/held in reset). Returns clocks.

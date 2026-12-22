@@ -57,6 +57,8 @@ public:
     // Music and effects volumes, for a sound driver that keeps a byte per channel in RAM, 4
     // apart from `effects_at`, that is set while an effect has the channel; see Apu.
     void set_effects_at(int addr) { effects_at_ = addr; }
+    // Which channels it last heard an effect on, after serialize(): RAM can already say otherwise.
+    void serialize_effects(StateIO& s) { apu_.serialize_effects(s); }
     void set_sound_mix(float music, float effects) { apu_.set_sound_mix(music, effects); }
     void serialize(StateIO& st);
 

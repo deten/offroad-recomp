@@ -16,6 +16,11 @@ Notable changes, newest first.
 - HD: far fewer white specks around the trucks, and no flash of the original picture after a state is loaded
 - The game goes on after a graphics driver restarts, and a shader that stops working says so and is let go
 - Your own tracks: a road that runs past where trucks can drive is refused, with the corner it is at. Changing to another track no longer waits for the last one's HD picture
+- Loading a saved game keeps the arcade's high scores and settings as they are now, instead of going back to those of the day it was saved. Where the saved game can't go on without its own, the message says so
+- A damaged save state is refused and the game stays as it was, instead of stopping or hanging. States from earlier releases still load; earlier releases can't load the new SNES and NES ones
+- Your own tracks run on recompiled code nearly throughout, as the game's own do
+- Fixed: with run-ahead on, the sound wasn't quite the same as without it, and a bit of the sound from before a load was heard after it
+- A disk too full for the arcade's high scores is reported, and they are written as soon as there is room
 - The controller test shows every button, stick and trigger, and goes back to the paused race it was opened from
 - Fixed: best times on your own tracks were lost the next time the game started
 - Fixed: a full disk could replace good saves, settings and best times with empty files

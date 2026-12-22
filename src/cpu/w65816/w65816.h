@@ -33,6 +33,7 @@ struct Cpu : w65816_regs {
 
     void serialize(StateIO& st) {
         st.io(instructions, a, x, y, s, d, pc, pb, db, p, e, stopped, waiting, nmi_pending, irq_line);
+        st.check((e | stopped | waiting | nmi_pending | irq_line) <= 1);
     }
 
 private:

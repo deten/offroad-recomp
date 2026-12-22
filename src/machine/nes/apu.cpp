@@ -459,6 +459,27 @@ void Apu::serialize(StateIO& st) {
     st.mark(state_tag("NAPU"));
     st.io(pulse_, tri_, noise_, dmc_, enabled_, five_step_, irq_off_, frame_irq_, odd_, frame_pos_, frame_reset_, changed_);
     st.io(level_, moment_, ahead_, sum_, high_in_, high_out_, low_);
+    if (!st.loading()) return;
+    const auto envelope = [](const Envelope& e) {
+        return e.divider <= 15 && e.decay <= 15 && e.volume <= 15 && (e.start | e.loop | e.constant) <= 1;
+    };
+    for (std::size_t i = 0; i < 2; ++i) {
+        const Pulse& p = pulse_[i];
+        st.check(envelope(p.env) && p.period <= 0x7ff && p.timer <= 0x7ff && p.duty <= 3 && p.step <= 7 &&
+                 p.sweep_period <= 7 && p.sweep_shift <= 7 && p.sweep_divider <= 7 && p.second == i &&
+                 (p.sweep_on | p.sweep_down | p.sweep_reload) <= 1);
+    }
+    st.check(tri_.period <= 0x7ff && tri_.timer <= 0x7ff && tri_.step <= 31 && (tri_.control | tri_.reload) <= 1);
+    st.check(envelope(noise_.env) && noise_.period >= 1 && noise_.period <= rates_->noise[15] &&
+             noise_.timer <= rates_->noise[15] && noise_.short_mode <= 1);
+    st.check(dmc_.period >= 1 && dmc_.period <= rates_->sample[0] && dmc_.timer <= rates_->sample[0] && dmc_.addr >= 0x8000 &&
+             dmc_.start >= 0xc000 && dmc_.left <= 0xff1 && dmc_.size <= 0xff1 && dmc_.level <= 127 && dmc_.bits >= 1 &&
+             dmc_.bits <= 8 && (dmc_.irq_on | dmc_.loop | dmc_.irq | dmc_.silent | dmc_.full) <= 1);
+    st.check(enabled_ <= 0x1f && (five_step_ | irq_off_ | frame_irq_ | odd_ | changed_) <= 1 &&
+             frame_pos_ <= rates_->step[7] && frame_reset_ <= 4 && moment_ < rates_->per_sample);
+    // Not a number, or a huge one, would stay in the filters.
+    for (const float f : {level_, sum_, high_in_, high_out_, low_}) st.check(std::abs(f) < 100.0f);
+    for (const float f : ahead_) st.check(std::abs(f) < 100.0f);
 }
 
 } // namespace offroad::nes

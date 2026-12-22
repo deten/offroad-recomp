@@ -15,6 +15,12 @@ constexpr std::uint8_t kDmaPattern[8][4] = {
 };
 constexpr int kDmaPatternLen[8] = {1, 2, 2, 4, 4, 4, 2, 4};
 constexpr int kIoClocks = 6;
+
+// DMA's side of the A bus can't reach the B bus or the registers that start and set up DMA.
+bool dma_reaches(std::uint32_t a) {
+    const std::uint32_t lo = a & 0xffff;
+    return (a >> 16 & 0x40) || !((lo >= 0x2100 && lo < 0x2200) || (lo >= 0x4300 && lo < 0x4380) || lo == 0x420b || lo == 0x420c);
+}
 constexpr int kHblankStart = 274 * 4;
 constexpr int kHdmaDot = 1104;  // HDMA runs as each visible line's drawing ends
 } // namespace
@@ -63,9 +69,11 @@ void Snes::run_frame() {
 
 // The sound unit runs on its own clock (1.024 MHz); it catches up whenever the CPU touches
 // its ports, and at the end of each frame.
-void Snes::sync_apu() {
+void Snes::sync_apu() { apu_.run_until(apu_time()); }
+
+std::uint64_t Snes::apu_time() const {
     const std::uint64_t whole = master_ / master_hz_, part = master_ % master_hz_;
-    apu_.run_until(whole * Apu::kClockHz + part * Apu::kClockHz / master_hz_);
+    return whole * Apu::kClockHz + part * Apu::kClockHz / master_hz_;
 }
 
 void Snes::serialize(StateIO& st) {
@@ -76,6 +84,12 @@ void Snes::serialize(StateIO& st) {
     st.io(master_, line_, dot_, frame_, frame_done_, nmi_count_, hdma_seen_, joy_busy_until_);
     ppu_.serialize(st);
     apu_.serialize(st);
+    if (!st.loading() || !st.ok()) return;
+    st.check(line_ >= 0 && line_ < lines_ && dot_ >= 0 && dot_ < kDotsPerLine && master_ < kStateMaxClock &&
+             wram_port_ < wram_.size() && htime_ <= 0x1ff && vtime_ <= 0x1ff && strobe_ <= 1 && memsel_ <= 1);
+    // The sound unit is caught up at the end of every frame; far behind, it would have it all to
+    // run at once.
+    if (st.ok()) st.check(clock_near(apu_.cycle(), apu_time(), Apu::kClockHz / 20));
 }
 
 std::uint8_t Snes::bus_read(void* ctx, std::uint32_t a) { return static_cast<Snes*>(ctx)->read(a); }
@@ -280,8 +294,13 @@ int Snes::hdma_line() {
                     r[9] = std::uint8_t((p + 1) >> 8);
                 }
                 const std::uint8_t b = std::uint8_t(r[1] + kDmaPattern[mode][i]);
-                if (r[0] & 0x80) poke_a(a, read_b(b));
-                else write_b(b, peek_a(a));
+                const bool a_ok = dma_reaches(a);
+                if (r[0] & 0x80) {
+                    const std::uint8_t v = read_b(b);
+                    if (a_ok) poke_a(a, v);
+                } else {
+                    write_b(b, a_ok ? peek_a(a) : mdr_);
+                }
                 clocks += 8;
             }
         }
@@ -393,9 +412,7 @@ void Snes::run_dma(std::uint8_t channels) {
             const std::uint8_t b = std::uint8_t(r[1] + kDmaPattern[mode][i % std::uint32_t(kDmaPatternLen[mode])]);
             const std::uint32_t a = std::uint32_t(r[4]) << 16 | addr;
             advance(8);
-            // The A bus can't reach the B bus or the DMA registers.
-            const std::uint16_t lo = std::uint16_t(a);
-            const bool a_ok = (a >> 16 & 0x40) || !((lo >= 0x2100 && lo < 0x2200) || (lo >= 0x4300 && lo < 0x4380));
+            const bool a_ok = dma_reaches(a);
             if (to_a) {
                 const std::uint8_t v = read_b(b);
                 if (a_ok) poke_a(a, v);

@@ -29,9 +29,9 @@ public:
     // The scheduler's `step()` of the I/O instruction it stopped at, followed by run().
     void run_after_io(z80::Cpu& c, std::uint64_t target) { run(c, target, true); }
 
-    // ROM bytes changed since the build (a custom track's code patches, in region 0): code
-    // that has an instruction on one of them runs on the interpreter until they are set again,
-    // which reads the ROM as it is. Empty: everything compiled runs again.
+    // The bytes of region 0 that differ from what the code is compiled from (a custom track's
+    // patches): code that has an instruction on one of them runs on the interpreter, which
+    // reads the ROM as it is, until they are set again. Empty: everything compiled runs.
     void set_changed_bytes(const std::vector<std::uint32_t>& offsets);
 
     // Entry points met at run time that discovery had not found.

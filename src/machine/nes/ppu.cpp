@@ -480,7 +480,14 @@ void Ppu::serialize(StateIO& st) {
     st.io(chr, vram, palette, oam, ctrl_, mask_, status_, oam_addr_, v_, t_, fine_x_, second_write_, buffer_, bus_,
           screen_, line_, dot_, frames_, odd_, hide_vblank_);
     st.io(shifters_, next_tile_, next_attr_, next_lo_, next_hi_, sprite_line_, any_sprites_, frame_);
-    if (st.loading()) {  // another picture than the one recorded
+    if (st.loading()) {
+        unsigned colours = 0;
+        for (const std::uint16_t c : frame_) colours |= c;
+        st.check((screen_ & ~0x400) == 0 && line_ >= 0 && line_ < lines_ && dot_ >= 0 && dot_ < kDotsPerLine &&
+                 v_ <= 0x7fff && t_ <= 0x7fff && fine_x_ <= 7 && next_attr_ <= 3 && colours < 512 &&
+                 (second_write_ | odd_ | hide_vblank_ | any_sprites_) <= 1);
+        for (const std::uint8_t c : palette) st.check(c <= 0x3f);
+  // another picture than the one recorded
         recording_ = nullptr;
         recorded_ = nullptr;
     }

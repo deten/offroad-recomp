@@ -46,9 +46,10 @@ public:
     void set_sound_mix(float music, float effects) override { sound_->set_sound_mix(music, effects); }
     bool save_state(std::vector<std::uint8_t>& out) override;
     bool load_state(const std::uint8_t* data, std::size_t size) override;
+    SlotLoad load_state_keeping_records(const std::uint8_t* data, std::size_t size) override;
     std::uint64_t sync_hash() const override;
     void load_nvram(const std::filesystem::path& dir) override;
-    void save_nvram(const std::filesystem::path& dir) override;
+    bool save_nvram(const std::filesystem::path& dir) override;
 
     // Non-volatile memory. Images use the romset's layouts.
     void load_eeprom(const std::uint8_t* bytes128) { eeprom_.load_image(bytes128); }
@@ -144,7 +145,10 @@ private:
     void update_palette_view();
     void set_slave_bank(std::uint8_t data);
     void serialize(StateIO& s);
+    bool state_ok() const;  // whether what serialize() just read can be a board's state
     void rebuild_maps();
+    bool can_take_records(const std::vector<std::uint8_t>& battery) const;
+    std::vector<std::uint32_t> changed_code() const;
 
     // bus handlers
     static std::uint8_t master_read(void* ctx, std::uint16_t a);
@@ -173,6 +177,8 @@ private:
     // ROM
     std::vector<std::uint8_t> master_rom_;   // 0x40000, rotated
     std::vector<std::uint8_t> slave_rom_;    // 0x80000 (Track-Pak 0x90000), rotated twice
+    // Both as they came, for the recompiler: tracks and Time Trial change the ones above.
+    std::shared_ptr<const std::vector<std::uint8_t>> master_original_, slave_original_;
     std::vector<std::uint8_t> bg_prom_;      // 0x20000 tilemap
     std::vector<std::uint8_t> tiles_;        // 4096 tiles x 64 pixels (0..7)
     bool record_tiles_ = false;
@@ -197,6 +203,11 @@ private:
         std::vector<FrameSprite> building;
         std::vector<std::pair<int, Batch>> waiting;  // frames until shown
         Batch shown, before, older;  // on screen, and on screen until then, and before that
+        // With no truck in the one shown: the last that had one, which may not have been wiped.
+        Batch standing;
+        // The flags, pickups and blocks it drops from its lists without wiping them, as a race is won.
+        std::vector<FrameSprite> left;
+        std::vector<std::uint8_t> lasted;  // for each sprite shown, how many lists it has been there
         int age = 0;
     };
     struct SpriteHistory {
@@ -209,9 +220,21 @@ private:
     void sprite_list_w(std::uint16_t addr, std::uint8_t v);
     void sprite_list_end();
     void sprite_list_tick();       // a new frame begins
+    void sprite_list_show(SpriteList::Batch next);
     void sprite_list_remember();   // this frame's list, for state loads
     void sprite_list_recall();
     void build_sprites();
+    // A sprite's picture in the slave's ROM, and where it goes. pixel(position in the frame,
+    // colour): only the pixels it has, on the screen.
+    struct Picture {
+        int left = 0, top = 0, bytes = 0, height = 0, data = 0;
+        std::size_t base = 0, limit = 0;
+        bool block = false;  // no picture of its own: the game copies the track's there
+    };
+    Picture picture_of(const FrameSprite& s) const;
+    template <typename Pixel> void each_pixel(const Picture& p, const Pixel& pixel) const;
+    int colour_of(const FrameSprite& s, int v) const;
+    bool still_standing(const std::vector<FrameSprite>& list) const;
 
     // RAM
     std::array<std::uint8_t, 0x1000> master_ram_{};
@@ -260,6 +283,7 @@ private:
     std::uint8_t dial_last_input_[3] = {};
     std::uint8_t dial_last_result_[3] = {};
     bool battery_dirty_ = false;
+    bool eeprom_unsaved_ = false;  // changed, and not on the disk yet
 
     // inputs as the ports see them
     std::uint8_t in0_ = 0xff, in1_ = 0xff, in3_base_ = 0xff;

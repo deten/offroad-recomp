@@ -2325,9 +2325,9 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
                 h.checksum_matches ? "matches" : "DOES NOT MATCH", h.reset, h.nmi, h.irq);
     if (c.id != snes::CartId::Known) return 1;
 
-    // OFFROAD_SNES_RECOMP=<entries file>: a second console runs on recompiled code beside
-    // the interpreted one, and the two must match after every frame. Entry points met along
-    // the way are compiled in as the app does it, and kept in the file for the next run.
+    // A second console runs on recompiled code beside the interpreted one, and the two must
+    // match after every frame. Entry points met along the way are compiled in as the app does
+    // it. OFFROAD_SNES_RECOMP=<entries file> starts with those in the file and keeps them there.
     const char* recomp_file = std::getenv("OFFROAD_SNES_RECOMP");
     std::unique_ptr<snes::Snes> twin;
     recomp::Compiler cc;
@@ -2348,14 +2348,16 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
         rt = std::move(next);
         return true;
     };
-    if (recomp_file) {
+    {
         if (!cc.load()) {
             std::printf("Embedded compiler: %s\n", cc.error().c_str());
             return 1;
         }
         twin = std::make_unique<snes::Snes>(c);
-        std::ifstream in(recomp_file, std::ios::binary);
-        entries.assign(std::istreambuf_iterator<char>(in), {});
+        if (recomp_file) {
+            std::ifstream in(recomp_file, std::ios::binary);
+            entries.assign(std::istreambuf_iterator<char>(in), {});
+        }
         if (!build()) return 1;
         std::printf("Recompiled: %zu instructions, %zu KB of C\n", rt->instruction_count(), rt->source_size() / 1024);
     }
@@ -2472,7 +2474,7 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
             for (const Poke& k : pokes)
                 if (k.frame == done) {
                     m.poke_wram(k.addr, std::uint8_t(k.value));
-                    if (twin) twin->poke_wram(k.addr, std::uint8_t(k.value));
+                    twin->poke_wram(k.addr, std::uint8_t(k.value));
                 }
             const auto t0 = std::chrono::steady_clock::now();
             rs.frame = done + 1;
@@ -2506,7 +2508,7 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
             }
             if (trace.is_open() && done >= trace_from && done <= trace_to)
                 trace.write(reinterpret_cast<const char*>(m.wram().data()), std::streamsize(trace_bytes));
-            if (twin) {
+            {
                 twin->set_pad(0, std::uint16_t(pad[0]));
                 twin->set_pad(1, std::uint16_t(pad[1]));
                 const auto t2 = std::chrono::steady_clock::now();
@@ -2567,14 +2569,13 @@ static int snes_dump_check(const std::filesystem::path& file, const std::filesys
                 static_cast<unsigned long long>(picture_hash), done, ms_interp);
     std::printf("Sound: %zu samples, peak %lld, mean level %.1f\n", sound.size() / 2, peak,
                 sound.empty() ? 0.0 : double(sum) / double(sound.size()));
-    if (twin) {
+    {
         const auto& st = rt->stats();
         std::printf("Recompiled run matched every frame. Code: %zu instructions compiled; %llu calls into it, %llu "
                     "instructions interpreted. Time: interpreter %.0f ms, recompiled %.0f ms, compiling %.0f ms\n",
                     rt->instruction_count(), static_cast<unsigned long long>(st.compiled_calls),
                     static_cast<unsigned long long>(st.interpreted_steps), ms_interp, ms_recomp, ms_build);
-        std::ofstream out(recomp_file, std::ios::binary | std::ios::trunc);
-        out << rt->entries_text();
+        if (recomp_file) std::ofstream(recomp_file, std::ios::binary | std::ios::trunc) << rt->entries_text();
     }
     if (!shots.empty()) write_wav(shots / "sound.wav", sound, snes::Apu::kSampleRate);
     return 0;
@@ -5644,6 +5645,10 @@ int nes_unit_tests();  // test_nes.cpp
 int input_unit_tests();  // test_input.cpp
 int net_unit_tests();  // test_net.cpp
 int hd_unit_tests();   // test_hd.cpp
+int state_unit_tests();  // test_state.cpp
+int state_romset_tests(const Romset& r);
+int state_snes_tests(const snes::Cartridge& c);
+int state_nes_tests(const nes::Cartridge& c);
 
 // The NES game on recompiled code beside the interpreter: everything in the console the same
 // after every frame. First what `input` does for its frames, then the controls at random, to
@@ -6046,7 +6051,7 @@ static int nes_dump_check(const std::filesystem::path& file, const std::filesyst
     if (!shots.empty()) write_wav(shots / "nes.wav", pcm, Machine::kAudioRate);
     const bool recompiled = nes_recompiled_check(c, input, 3000);
     const bool events = nes_events_check(c, input);
-    const bool split = nes_sound_split_check(c, input);
+    const bool split = nes_sound_split_check(c, input) && state_nes_tests(c) == 0;
     const bool hd = console_hd_check<nes::NesMachine>("NES", c, input) && nes_scene_sprites_check(c, input);
     const bool trial = nes_time_trial_check(c);
     const bool region = !c.ranked || nes_other_region_check(c, input);  // made from the USA dump
@@ -6090,7 +6095,7 @@ int main(int argc, char** argv) {
         const bool hd_ok = snes_hd_check(c);
         const bool net_ok = netplay_machine_check("SNES", [&] { return std::make_unique<snes::SnesMachine>(c); }, 600, 2);
         const bool trial_ok = snes_time_trial_check(c);
-        const bool split_ok = snes_sound_split_check(c);
+        const bool split_ok = snes_sound_split_check(c) && state_snes_tests(c) == 0;
         const bool region_ok = !c.ranked || snes_other_region_check(c);  // made from the USA dump
         return hd_ok && net_ok && trial_ok && split_ok && region_ok ? 0 : 1;
     }
@@ -6108,7 +6113,7 @@ int main(int argc, char** argv) {
         const bool lookup_ok = romset_lookup_check(std::filesystem::path(std::u8string(argv[2], argv[2] + std::strlen(argv[2]))), r.version);
         const bool hd_ok = hd_pack_check(r) && sprite_list_check(r) && track_view_check(r);
         const bool net_ok = netplay_romset_check(r);
-        const bool split_ok = arcade_sound_split_check(r);
+        const bool split_ok = arcade_sound_split_check(r) && state_romset_tests(r) == 0;
         return ok && rc_ok && ev_ok && lookup_ok && hd_ok && net_ok && split_ok ? 0 : 1;
     }
     test_sha1();
@@ -6180,6 +6185,7 @@ int main(int argc, char** argv) {
     g_failures += input_unit_tests();
     g_failures += net_unit_tests();
     g_failures += hd_unit_tests();
+    g_failures += state_unit_tests();
     if (g_failures == 0) std::printf("All tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }

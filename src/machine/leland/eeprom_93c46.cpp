@@ -8,7 +8,6 @@ constexpr int kDataBits = 16;
 // Internal cycle times (MAME eeprom_base_device defaults) in 6 MHz master cycles.
 constexpr std::uint64_t kWriteTime = 10500;     // 1.75 ms
 constexpr std::uint64_t kEraseTime = 6000;      // 1 ms
-constexpr std::uint64_t kAllTime = 48000;       // 8 ms
 } // namespace
 
 void Eeprom93C46::load_image(const std::uint8_t* b) {

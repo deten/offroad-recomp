@@ -11,7 +11,7 @@ namespace offroad::nes {
 
 namespace {
 
-constexpr std::uint32_t kStateVersion = 1;
+constexpr std::uint32_t kStateVersion = 2;  // 2: which channels play an effect
 
 // The picture chip makes no RGB: it sends a TV signal, which for a colour is a square wave
 // between two levels at one of twelve phases. This takes each colour's wave apart the way a
@@ -423,6 +423,7 @@ bool NesMachine::save_state(std::vector<std::uint8_t>& out) {
     s.io(magic, version);
     s.bytes(id.data(), 40);
     nes_->serialize(s);
+    nes_->serialize_effects(s);
     out = std::move(s.buffer());
     return true;
 }
@@ -435,18 +436,23 @@ bool NesMachine::load_state(const std::uint8_t* data, std::size_t size) {
     s.bytes(id, 40);
     std::string want = sha1_;
     want.resize(40, ' ');
-    if (!s.ok() || magic != state_tag("NEST") || version != kStateVersion || std::memcmp(id, want.data(), 40) != 0)
+    if (!s.ok() || magic != state_tag("NEST") || version < 1 || version > kStateVersion || std::memcmp(id, want.data(), 40) != 0)
         return false;
 
     std::vector<std::uint8_t> undo;
     save_state(undo);
     nes_->serialize(s);
+    if (version >= 2) nes_->serialize_effects(s);
     const bool ok = s.ok() && s.position() == size;
     if (!ok) {
         StateIO back = StateIO::loader(undo.data(), undo.size());
         back.io(magic, version);
         back.bytes(id, 40);
         nes_->serialize(back);
+        nes_->serialize_effects(back);
+    } else {
+        std::vector<float> stale;  // sound from before the load
+        nes_->drain_audio(stale);
     }
     update_frame();
     return ok;
