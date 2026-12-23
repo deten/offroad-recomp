@@ -20,6 +20,7 @@
 #include "app/track_builder.h"
 #include "core/sim_clock.h"
 #include "input/input.h"
+#include "input/touch_controls.h"
 #include "machine/machine.h"
 #include "core/best_times.h"
 #include "core/ghost.h"
@@ -51,6 +52,16 @@ public:
 
 private:
     bool init_video();
+    // Android may end an app in the background without another word: what is to be kept is
+    // saved as it goes there.
+    static bool SDLCALL on_app_event(void* self, SDL_Event* e);
+    void save_everything();
+    // The controls on a touch screen: Android, or OFFROAD_TOUCH=1 to try them with a mouse.
+    TouchControls touch_;
+    bool touch_enabled_ = false;
+    void configure_input();  // the settings, to the controllers and the screen
+    void touch_event(const SDL_Event& e);  // the screen or a controller: whichever was used last
+    void update_touch();
     void init_audio();
     void open_audio_output();  // the chosen output device, or the default if it is gone
     void audio_devices_changed(const SDL_Event& e);

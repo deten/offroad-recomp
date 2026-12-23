@@ -1,5 +1,7 @@
 #include "app/app.h"
+
 #include "core/machine_timing.h"
+#include "platform/android.h"
 
 #include <algorithm>
 #include <bit>
@@ -76,6 +78,12 @@ void open_log(const std::filesystem::path& data_dir) {
     if (g_home.size() < 4) g_home.clear();
     g_log.open(name(0), std::ios::trunc);
 }
+
+#ifdef __ANDROID__
+constexpr bool kAndroid = true;
+#else
+constexpr bool kAndroid = false;
+#endif
 
 constexpr double k60HzLockPercent = 60.0 / timing::kFrameRateHz * 100.0;
 
@@ -212,6 +220,8 @@ App::~App() {
     presenter_.reset();
     hd_scenes_.clear();  // its textures belong to the renderer
     overlay_.reset();
+    SDL_RemoveEventWatch(on_app_event, this);
+    touch_.close();
     if (renderer_) SDL_DestroyRenderer(renderer_);
     if (window_) SDL_DestroyWindow(window_);
     SDL_Quit();
@@ -274,14 +284,21 @@ int App::run(int argc, char** argv) {
     }
 
     Wheel::add_known_wheels();
+    if (kAndroid) {
+        SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+        SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");  // comes as a key: a page back, not out of the app
+    }
+    touch_enabled_ = kAndroid || env_set("OFFROAD_TOUCH");
+    if (touch_enabled_ && !kAndroid) SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return 1;
     }
     init_audio();  // optional: the game runs silently if there is no audio device
     if (!init_video()) return 1;
+    SDL_AddEventWatch(on_app_event, this);
 
-    input_.configure(settings_);
+    configure_input();
     // RetroAchievements reads the SNES's work RAM, at addresses 0 to 0x1ffff as it numbers it,
     // whenever a dump is loaded: it checks every address when the set loads, and one it can't
     // read turns its achievement off. While the arcade runs, ra_hold keeps the rules still.
@@ -362,7 +379,7 @@ bool App::init_video() {
     const char* rl_mode = std::getenv("RECOMPLAUNCHER_MODE");
     const bool big_picture = env_set("SteamTenfoot") || (rl_mode && std::string(rl_mode) == "bigpicture");
     big_screen_ = big_picture;
-    const bool fullscreen = args_.fullscreen.value_or(big_picture || settings_.fullscreen);
+    const bool fullscreen = kAndroid || args_.fullscreen.value_or(big_picture || settings_.fullscreen);
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
     window_ = SDL_CreateWindow("Offroad Recomp", 1280, 960, flags);
@@ -415,6 +432,50 @@ void App::shader_failed(const std::string& why) {
     std::string brief = shader_error_.substr(0, shader_error_.find('\n'));
     if (brief.size() > 70) brief = brief.substr(0, 67) + "...";
     show_toast("The shader stopped working: " + brief);
+}
+
+bool SDLCALL App::on_app_event(void* self, SDL_Event* e) {
+    // Sent while the main thread waits for events or shows a picture: between game frames.
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) static_cast<App*>(self)->save_everything();
+    return true;
+}
+
+void App::save_everything() {
+    if (machine_ && !(net_ && !net_host_)) machine_->save_nvram(game_dir_);
+    save_codemap();
+    save();
+}
+
+void App::configure_input() {
+    input_.configure(settings_);
+    touch_.configure(settings_);
+}
+
+void App::touch_event(const SDL_Event& e) {
+    if (!touch_enabled_) return;
+    if (e.type == SDL_EVENT_FINGER_DOWN && !touch_.pad()) {
+        touch_.plug_in();
+        input_.set_touch_pad(touch_.pad());
+    } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && touch_.pad() && e.gbutton.which != touch_.pad()) {
+        touch_.unplug();
+    }
+}
+
+void App::update_touch() {
+    if (!touch_enabled_) return;
+    if (!touch_.pad() && !input_.any_pad()) {
+        int n = 0;
+        SDL_free(SDL_GetTouchDevices(&n));
+        if (n > 0 || !kAndroid) {  // not on a TV
+            touch_.plug_in();
+            input_.set_touch_pad(touch_.pad());
+        }
+    }
+    touch_.show(machine_ && page_ == Page::Closed && !show_pads_ && !building() && !launch_screen() &&
+                trial_ != TrialStage::Loading);
+    if (!touch_.shown()) return;
+    touch_.place(window_, renderer_);
+    SDL_UpdateGamepads();  // what the fingers hold now, for the frame about to run
 }
 
 void App::init_audio() {
@@ -1048,6 +1109,9 @@ void SDLCALL App::on_dialog(void* self, const char* const* files, int) {
 }
 
 void App::open_romset_dialog() {
+#ifdef __ANDROID__
+    android::pick_games();  // what is chosen arrives as if it were dropped on the window
+#else
     {
         std::lock_guard<std::mutex> lock(dialog_mutex_);
         if (dialog_open_) return;
@@ -1060,6 +1124,7 @@ void App::open_romset_dialog() {
         {"NES dump (USA or Europe)", "nes;zip"}};
     if (std::getenv("OFFROAD_UI_SCRIPT")) return;  // a scripted check opens no windows on the desk it runs on
     SDL_ShowOpenFileDialog(on_dialog, this, window_, filters, int(std::size(filters)), nullptr, false);
+#endif
 }
 
 void App::save() {
@@ -1081,7 +1146,7 @@ void App::handle(Action a) {
     // Resting on the launch screen: the first press only brings the menu back.
     if (launch_resting_ && launch_screen() &&
         (a == Action::Confirm || a == Action::Back || a == Action::Up || a == Action::Down ||
-         a == Action::Left || a == Action::Right || a == Action::Menu)) {
+         a == Action::Left || a == Action::Right || a == Action::Menu || a == Action::SystemBack)) {
         launch_resting_ = false;
         return;
     }
@@ -1095,7 +1160,7 @@ void App::handle(Action a) {
         case Action::ToggleControllerTest: show_pads_ = !show_pads_; break;
         case Action::CycleSteerMode:
             settings_.steer_mode = SteerMode((int(settings_.steer_mode) + 1) % 3);
-            input_.configure(settings_);
+            configure_input();
             save();
             break;
         case Action::CycleScale:
@@ -1156,6 +1221,9 @@ void App::handle(Action a) {
             if (show_pads_) show_pads_ = false;
             else if (page_ != Page::Closed) menu_back();
             else if (launch_visible()) title_hover_ = int(launch_ids().size()) - 1;
+            break;
+        case Action::SystemBack:
+            handle(page_ != Page::Closed || launch_visible() ? Action::Back : Action::Menu);
             break;
         case Action::Up:
             if (page_ != Page::Closed) menu_move(-1);
@@ -1383,7 +1451,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             v.push_back({Item::HdPack, {"HD Pack (Enhanced)", pack, true}});
             v.push_back({Item::DumpTiles, {"Dump Tiles for Packs", on_off(dumper_ != nullptr), true}});
         }
-        {
+        if (!kAndroid) {  // no librashader there
             // A folder of presets, then a preset in it.
             const std::string& sh = settings_.shader;
             const std::size_t slash = sh.rfind('/');
@@ -1400,7 +1468,7 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
         const std::string game_rate = "Game Rate (" + std::to_string(int(std::lround(machine_ ? machine_->frame_rate_hz() : timing::kFrameRateHz))) + " Hz)";
         const std::string limits[] = {"Screen Rate", game_rate, "Off"};
         v.push_back({Item::FrameLimit, {"Frame Limit", limits[int(settings_.frame_limit)], true}});
-        v.push_back({Item::Fullscreen, {"Fullscreen", on_off((SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0), true}});
+        if (!kAndroid) v.push_back({Item::Fullscreen, {"Fullscreen", on_off((SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0), true}});
         v.push_back({Item::UiScale, {"Menu Size", pct(settings_.ui_scale), true}});
         v.push_back({Item::Hud, {"Stats Overlay", on_off(settings_.show_hud), true}});
         v.push_back({Item::Back, {"Back"}});
@@ -1557,9 +1625,9 @@ std::vector<std::pair<App::Item, MenuLine>> App::menu_items() const {
             }
         }
         for (std::size_t i = 0; i < mod_errors_.size() && i < 3; ++i) info("Not applied: " + mod_errors_[i]);
-        v.push_back({Item::AddMods, {"Add Mods...", "", false, !online()}});
+        if (!kAndroid) v.push_back({Item::AddMods, {"Add Mods...", "", false, !online()}});
         // In Steam's big-screen modes there's no file manager to open the folder in.
-        if (!big_screen_) v.push_back({Item::OpenModsFolder, {"Open Mods Folder"}});
+        if (!big_screen_ && !kAndroid) v.push_back({Item::OpenModsFolder, {"Open Mods Folder"}});
         v.push_back({Item::Back, {"Back"}});
     } else if (page_ == Page::AddMods) {
         auto info = [&](const std::string& text) {
@@ -2145,15 +2213,15 @@ void App::menu_activate(int dir) {
         case Item::EffectsVolume: settings_.effects_volume = std::clamp(settings_.effects_volume + step * 10, 0, 100); break;
         case Item::Steering:
             settings_.steer_mode = SteerMode(cycle(int(settings_.steer_mode), 3));
-            input_.configure(settings_);
+            configure_input();
             break;
         case Item::SteerSens:
             settings_.steer_sensitivity = std::clamp(settings_.steer_sensitivity + step * 10, 50, 200);
-            input_.configure(settings_);
+            configure_input();
             break;
         case Item::SteerInvert:
             settings_.steer_invert = !settings_.steer_invert;
-            input_.configure(settings_);
+            configure_input();
             break;
         case Item::Hud: settings_.show_hud = !settings_.show_hud; break;
         case Item::HdPack: {
@@ -2232,20 +2300,20 @@ void App::menu_activate(int dir) {
             return;
         case Item::WheelLock:
             settings_.wheel_lock = std::clamp(settings_.wheel_lock + step * 5, 5, 100);
-            input_.configure(settings_);
+            configure_input();
             break;
         case Item::WheelFeel:
             settings_.wheel_free_spin = !settings_.wheel_free_spin;
-            input_.configure(settings_);
+            configure_input();
             break;
         case Item::WheelForce:
             settings_.wheel_force = std::clamp(settings_.wheel_force + step * 10, 0, 100);
-            input_.configure(settings_);
+            configure_input();
             input_.wheel().shake(0.6f, 0.4f, 250);  // feel the new strength
             break;
         case Item::WheelPlayer:
             settings_.wheel_player = cycle(settings_.wheel_player, machine_ ? machine_->players() : 3);
-            input_.configure(settings_);
+            configure_input();
             break;
         case Item::WheelReset: {
             if (dir != 0) return;
@@ -2255,7 +2323,7 @@ void App::menu_activate(int dir) {
             settings_.wheel_free_spin = fresh.wheel_free_spin;
             settings_.wheel_force = fresh.wheel_force;
             settings_.wheel_player = fresh.wheel_player;
-            input_.configure(settings_);
+            configure_input();
             show_toast("Wheel and pedals reset");
             break;
         }
@@ -2270,12 +2338,12 @@ void App::menu_activate(int dir) {
             if (dir != 0) return;
             if (page_ == Page::Buttons) settings_.pad_buttons = default_pad_buttons();
             else settings_.keys = default_keys();
-            input_.configure(settings_);
+            configure_input();
             show_toast(page_ == Page::Buttons ? "Controller buttons reset" : "Keyboard keys reset");
             break;
         case Item::Rumble:
             settings_.rumble = cycle(settings_.rumble / 25, 5) * 25;
-            input_.configure(settings_);
+            configure_input();
             input_.rumble(0, 0.6f, 0.6f, 250);  // feel the new strength
             break;
         case Item::Rewind:
@@ -2808,7 +2876,7 @@ bool App::typing_action(Action a) {
     else if (a == Action::Left) typing_key_ = pad_key_next(typing_key_, -1, 0, keys);
     else if (a == Action::Right) typing_key_ = pad_key_next(typing_key_, 1, 0, keys);
     else if (a == Action::Confirm) press_text_key(typing_key_);
-    else if (a == Action::Back || a == Action::Menu) stop_typing();
+    else if (a == Action::Back || a == Action::SystemBack || a == Action::Menu) stop_typing();
     return true;
 }
 
@@ -2822,7 +2890,7 @@ void App::handle_address_typing(const SDL_Event& e) {
     } else if (e.type == SDL_EVENT_KEY_DOWN) {
         const SDL_Keycode k = e.key.key;
         if (k == SDLK_BACKSPACE && !a.empty()) a.pop_back();
-        else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_ESCAPE) stop_typing();
+        else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_ESCAPE || k == SDLK_AC_BACK) stop_typing();
         else if (k == SDLK_V && (e.key.mod & SDL_KMOD_CTRL)) {
             if (char* clip = SDL_GetClipboardText()) {
                 for (const char* c = clip; *c; ++c) type_letter(*c);
@@ -4278,7 +4346,9 @@ void App::handle_mouse(const SDL_Event& e) {
         if (const int i = hit(typing_rects_); i >= 0 && click) press_text_key(i);
         return;
     }
-    if (page_ != Page::Closed) {
+    if (!machine_ && page_ == Page::Closed && click && touch_enabled_) {
+        open_romset_dialog();  // "tap to choose"
+    } else if (page_ != Page::Closed) {
         const int i = hit(menu_rects_);
         if (i < 0) return;
         const auto items = menu_items();
@@ -4311,12 +4381,16 @@ void App::tick() {
             open_menu(Page::Pause);
         else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) open_file(path_from_utf8(e.drop.data));
         else if (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED || e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) audio_devices_changed(e);
-        else if (e.type == SDL_EVENT_RENDER_DEVICE_LOST) graphics_reset(true);
+        else if (e.type == SDL_EVENT_RENDER_DEVICE_LOST ||
+                 (kAndroid && e.type == SDL_EVENT_RENDER_DEVICE_RESET))  // there the OpenGL context itself is a new one
+            graphics_reset(true);
         else if (e.type == SDL_EVENT_RENDER_DEVICE_RESET || e.type == SDL_EVENT_RENDER_TARGETS_RESET) graphics_reset(false);
         if (editing_address_ && (e.type == SDL_EVENT_TEXT_INPUT || e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) {
             handle_address_typing(e);
             continue;
         }
+        touch_event(e);
+        if (touch_.handle_event(e, renderer_)) continue;
         input_.handle_event(e, &actions);
         if (in_builder) {
             const bool mouse = e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
@@ -4337,7 +4411,7 @@ void App::tick() {
         capture_wheel_ = -1;
         if (!c->cancelled && !c->skipped) {
             bind_wheel(settings_, WheelBind(asked), c->wheel);
-            input_.configure(settings_);
+            configure_input();
             save();
         }
         if (wheel_all_ && !c->cancelled) ask_wheel(asked + 1);
@@ -4346,7 +4420,7 @@ void App::tick() {
         if (!c->cancelled) {
             if (c->pad.empty()) bind_key(settings_, b, c->key);
             else bind_pad(settings_, b, c->pad);
-            input_.configure(settings_);
+            configure_input();
             save();
         }
         capture_bind_ = -1;
@@ -4374,13 +4448,14 @@ void App::tick() {
         input_.menu_directions(menus, !editing_address_, sides || (editing_address_ && typing_keys_), actions);
     }
     if (in_builder) {  // it has read the presses itself; these work everywhere
-        std::erase_if(actions, [](Action a) { return a != Action::ToggleFullscreen && a != Action::ToggleControllerTest; });
+        std::erase_if(actions, [](Action a) { return a != Action::ToggleFullscreen && a != Action::ToggleControllerTest && a != Action::SystemBack; });
         // In the background a controller's stick is left as it was: not followed.
         const bool here = (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) || ui_script_active();
         builder_->update(here ? input_.pads() : std::vector<PadInfo>{});
         builder_asks();
     }
     for (Action a : actions) handle(a);
+    update_touch();
     // The launch screen: Play is picked again whenever a game ends; a minute untouched rests it.
     if (!(machine_ && attract_mode())) {
         title_hover_ = 0;
@@ -4670,12 +4745,19 @@ void App::render() {
         lines.push_back("  SNES    USA, Europe or Japan (.sfc, .smc or .zip)");
         lines.push_back("  NES     USA or Europe (.nes or .zip)");
         lines.push_back("");
-        lines.push_back("Got more than one? Drop the whole folder in, and switch");
-        lines.push_back("between them from the main menu.");
+        if (kAndroid) {
+            lines.push_back("Got more than one? Hold a file to pick several, and");
+            lines.push_back("switch between them from the main menu.");
+        } else {
+            lines.push_back("Got more than one? Drop the whole folder in, and switch");
+            lines.push_back("between them from the main menu.");
+        }
         lines.push_back("");
         if (!snes_error_.empty()) lines.push_back("SNES file: " + snes_error_);
         if (!nes_error_.empty()) lines.push_back("NES file: " + nes_error_);
-        lines.push_back("Drop it onto this window, or press " + input_.button_symbols().confirm + " to choose.");
+        if (touch_.pad()) lines.push_back("Tap the screen to choose.");
+        else if (kAndroid) lines.push_back("Tap the screen or press " + input_.button_symbols().confirm + " to choose.");
+        else lines.push_back("Drop it onto this window, or press " + input_.button_symbols().confirm + " to choose.");
         overlay_->message_screen("Offroad Recomp: bring your game", lines);
     }
 
@@ -4684,7 +4766,7 @@ void App::render() {
     // Control hints along the bottom, for the screen the game is on (none while the launch
     // screen rests: the demo plays clean).
     float hint_h = 0;
-    if (page_ == Page::Closed && !show_pads_ && (settings_.control_hints || (net_ && !net_->running())) && !on_board && !building() && !(launch_screen() && launch_resting_)) {
+    if (page_ == Page::Closed && !show_pads_ && (settings_.control_hints || (net_ && !net_->running())) && !on_board && !touch_.shown() && !building() && !(launch_screen() && launch_resting_)) {
         const double race_s = double(SDL_GetTicksNS() - race_start_ns_) / 1e9;
         const bool racing = nes_playing()    ? nes_watcher_.view().racing
                             : snes_playing() ? snes_watcher_.view().racing
@@ -4699,6 +4781,7 @@ void App::render() {
         if (title) hint_h = h;
     }
     (void)hint_h;
+    if (touch_.shown()) overlay_->touch_controls(touch_.layout(), console_playing() ? "START" : "COIN");
     if (on_board) {
         auto rects = overlay_->board(board_view(page_ == Page::Closed ? std::vector<std::pair<Item, MenuLine>>{} : menu_items()));
         if (page_ == Page::Closed) {

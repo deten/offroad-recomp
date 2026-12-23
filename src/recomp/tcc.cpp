@@ -51,10 +51,12 @@ Compiler::~Compiler() {
 
 bool Compiler::load(const std::string& dir) {
     std::string path = dir;
+#ifndef __ANDROID__  // there libraries are found by name, often still inside the APK
     if (path.empty()) {
         const char* base = SDL_GetBasePath();
         if (base) path = base;
     }
+#endif
     path += kLibraryName;
     SDL_SharedObject* lib = SDL_LoadObject(path.c_str());
     if (!lib) {

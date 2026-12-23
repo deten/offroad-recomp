@@ -164,6 +164,8 @@ ctest --preset windows-release
 
 On Linux, install SDL3's build dependencies first (see `.github/workflows/build.yml`).
 
+For Android, see [docs/android.md](docs/android.md).
+
 ## License
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled libraries.

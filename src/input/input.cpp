@@ -143,9 +143,12 @@ void Input::add_pad(SDL_JoystickID id) {
     if (seat == pads_.end()) seat = std::find_if(pads_.begin(), pads_.end(), [](const PadInfo& s) { return !s.pad; });
     SDL_Log("Gamepad connected: %s (type %s, gyro %d, accel %d, touchpads %d, steam input %d) -> player %d",
             p.name.c_str(), p.type.c_str(), p.has_gyro, p.has_accel, p.touchpads, p.via_steam_input,
-            int(seat - pads_.begin()) + 1);
+            id == touch_pad_ ? 1 : int(seat - pads_.begin()) + 1);
     if (!key_used_ && last_pad_ == 0) last_pad_ = id;
-    if (seat != pads_.end()) *seat = std::move(p);
+    if (id == touch_pad_) {  // player 1's, whoever sits there
+        last_pad_ = id;
+        pads_.insert(pads_.begin(), std::move(p));
+    } else if (seat != pads_.end()) *seat = std::move(p);
     else pads_.push_back(std::move(p));
 }
 
@@ -154,6 +157,13 @@ void Input::remove_pad(SDL_JoystickID id) {
     if (it == pads_.end()) return;
     SDL_Log("Gamepad disconnected: %s", it->name.c_str());
     SDL_CloseGamepad(it->pad);
+    if (id == touch_pad_) {  // put away, not unplugged: no seat is kept, and nothing stops for it
+        pads_.erase(it);
+        if (last_pad_ == id) last_pad_ = 0;
+        for (const auto& p : pads_)
+            if (p.pad && !last_pad_) last_pad_ = p.id;
+        return;
+    }
     lost_ = Lost{int(it - pads_.begin()), it->name};
     // The others keep their seats, and so does this one: it may only be a flat battery.
     PadInfo gone;
@@ -172,7 +182,7 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
         // Rebinding: the press is the answer, and nothing else sees it.
         auto done = [&](Captured c) { captured_ = std::move(c); capture_ = Capture::None; wheel_.cancel_capture(); };
         if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-            if (e.key.scancode == SDL_SCANCODE_ESCAPE) done({true});
+            if (e.key.scancode == SDL_SCANCODE_ESCAPE || e.key.scancode == SDL_SCANCODE_AC_BACK) done({true});
             else if (capture_ == Capture::Wheel && e.key.scancode == SDL_SCANCODE_BACKSPACE) done({false, SDL_SCANCODE_UNKNOWN, {}, {}, true});
             else if (capture_ == Capture::Key && !key_reserved(e.key.scancode)) done({false, e.key.scancode, {}});
             return;
@@ -319,7 +329,7 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
             if (e.key.repeat) break;
             last_pad_ = 0;
             key_used_ = true;
-            if (claiming_ >= 0 && e.key.key == SDLK_ESCAPE) { claiming_ = -1; break; }
+            if (claiming_ >= 0 && (e.key.key == SDLK_ESCAPE || e.key.key == SDLK_AC_BACK)) { claiming_ = -1; break; }
             switch (e.key.key) {
                 case SDLK_F1: actions->push_back(Action::ToggleView); break;
                 case SDLK_F2: actions->push_back(Action::ToggleHud); break;
@@ -334,6 +344,7 @@ void Input::handle_event(const SDL_Event& e, std::vector<Action>* actions) {
                 case SDLK_F11: actions->push_back(Action::ToggleFullscreen); break;
                 case SDLK_ESCAPE: actions->push_back(Action::Menu); break;
                 case SDLK_BACKSPACE: actions->push_back(Action::Back); break;
+                case SDLK_AC_BACK: actions->push_back(Action::SystemBack); break;  // Android's back gesture or button
                 case SDLK_UP: actions->push_back(Action::Up); break;
                 case SDLK_DOWN: actions->push_back(Action::Down); break;
                 case SDLK_LEFT: actions->push_back(Action::Left); break;

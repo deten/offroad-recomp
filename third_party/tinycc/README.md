@@ -10,7 +10,8 @@ recompiled game code on the player's machine. Licensed under the GNU LGPL 2.1 (`
   `include/tccdefs.h` into C strings).
 - Left out: the `tcc` command-line driver, tests, examples, documentation, the Windows
   runtime library and headers, and the C67 and IL targets.
-- Files are unmodified. `CMakeLists.txt` and this file were added for this project.
+- Files are unmodified. `CMakeLists.txt`, `run_in_pages.h`, `prebuilt/tccdefs_.h` (made from
+  `include/tccdefs.h`) and this file were added for this project.
 
 It is built as a separate shared library (`libtcc.dll` / `libtcc.so`) next to the game.
 Replacing it with another build of the same version is supported; if it is missing, the

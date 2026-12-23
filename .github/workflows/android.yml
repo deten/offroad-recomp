@@ -1,0 +1,61 @@
+name: android
+
+# Builds the APK. Kept apart from build.yml, which makes the project's own releases.
+on:
+  push:
+    branches: [main, android-port]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android NDK and CMake
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.31.6"
+      - name: Signing key
+        # Without the secret a debug key signs it, a new one each run: Android then wants the
+        # old build uninstalled before the next goes on.
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "OFFROAD_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "OFFROAD_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "OFFROAD_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Check what is in it
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          unzip -l "$apk" > list.txt
+          for abi in arm64-v8a x86_64; do
+            for lib in libmain.so libSDL3.so libtcc.so; do
+              grep -q "lib/$abi/$lib" list.txt || { echo "missing: $abi/$lib"; exit 1; }
+            done
+          done
+          # Every library loads on devices with 16 KB pages.
+          unzip -q "$apk" 'lib/*' -d x
+          for so in x/lib/*/*.so; do
+            readelf -lW "$so" | awk -v so="$so" '$1=="LOAD" && strtonum($NF) < 16384 {print so ": " $NF; bad=1} END {exit bad}'
+          done
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          cp "$apk" OffroadRecomp-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OffroadRecomp-Android
+          path: OffroadRecomp-Android.apk

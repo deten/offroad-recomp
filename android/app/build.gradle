@@ -1,0 +1,84 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The version comes from the project's CMakeLists.txt: 0.15.0 -> versionCode 1500.
+def cmakeText = file('../../CMakeLists.txt').text
+def v = (cmakeText =~ /(?s)project\(OffroadRecomp\s+VERSION (\d+)\.(\d+)\.(\d+)/)
+if (!v.find()) throw new GradleException('No version in CMakeLists.txt')
+def versionParts = [v.group(1), v.group(2), v.group(3)]*.toInteger()
+
+// Signing for builds to give to others: set these, or a debug key signs it.
+def keyFile = System.getenv('OFFROAD_KEYSTORE')
+
+android {
+    namespace = 'com.offroadrecomp.android'
+    compileSdk = 35
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        applicationId = 'com.offroadrecomp.android'
+        minSdk = 26
+        targetSdk = 35
+        versionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+        versionName = versionParts.join('.')
+        ndk {
+            // Phones, and the emulator and Chromebooks. TinyCC has a backend for both.
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static'
+                targets 'offroad-recomp', 'SDL3-shared', 'tcc'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('../../CMakeLists.txt')
+            version = '3.31.6'
+        }
+    }
+
+    signingConfigs {
+        if (keyFile) {
+            given {
+                storeFile = file(keyFile)
+                storePassword = System.getenv('OFFROAD_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('OFFROAD_KEY_ALIAS')
+                keyPassword = System.getenv('OFFROAD_KEY_PASSWORD') ?: System.getenv('OFFROAD_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false  // SDL and the port call Java by name
+            signingConfig = keyFile ? signingConfigs.given : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    // The licenses travel in the APK, under assets/licenses.
+    sourceSets.main.assets.srcDirs += layout.buildDirectory.dir('licenses').get().asFile
+
+    lint {
+        abortOnError = false
+    }
+}
+
+def licenses = tasks.register('copyLicenses', Copy) {
+    into layout.buildDirectory.dir('licenses/licenses')
+    from('../../THIRD_PARTY_NOTICES.md')
+    from('../../third_party/tinycc/COPYING') { rename { 'LICENSE-TinyCC.txt' } }
+    from('../../third_party/rl-achievements/LICENSE') { rename { 'LICENSE-RecompAchievements.txt' } }
+    from('../../third_party/rl-achievements/sdk/third_party/rcheevos/LICENSE') { rename { 'LICENSE-rcheevos.txt' } }
+    from('../../third_party/rl-achievements/sdk/third_party/cjson/LICENSE') { rename { 'LICENSE-cJSON.txt' } }
+    from('src/main/java/org/libsdl/LICENSE.txt') { rename { 'LICENSE-SDL.txt' } }
+}
+tasks.named('preBuild') { dependsOn licenses }
