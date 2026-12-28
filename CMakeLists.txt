@@ -168,6 +168,10 @@ if(MSVC)
 else()
     target_compile_options(offroad_core PUBLIC -Wall -Wextra -Wpedantic)
 endif()
+if(APPLE)
+    # A fused multiply-add changes Fish Hook's track ID on arm64 (test_road_limits).
+    set_property(SOURCE src/track/track_field.cpp APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=off)
+endif()
 
 # --- Executable ------------------------------------------------------------------
 add_executable(offroad-recomp

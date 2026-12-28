@@ -112,10 +112,15 @@ std::filesystem::path resolve_data_dir(const std::optional<std::string>& cli_dat
         if (writable_dir(p)) return p;
         SDL_Log("RECOMPLAUNCHER_DATA is not writable: %s", env);
     }
+#ifdef __APPLE__
+    // The app bundle is signed. Save outside it, even when it is writable.
+    char* pref = SDL_GetPrefPath("", "Offroad Recomp");
+#else
     auto portable = exe_dir() / "recompdata";
     if (writable_dir(portable)) return portable;
-
-    if (char* pref = SDL_GetPrefPath("OffroadRecomp", "offroad-recomp")) {
+    char* pref = SDL_GetPrefPath("OffroadRecomp", "offroad-recomp");
+#endif
+    if (pref) {
         auto p = path_from_utf8(pref);
         SDL_free(pref);
         if (writable_dir(p)) return p;
