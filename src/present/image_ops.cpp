@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#if defined(__APPLE__) && defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 namespace offroad {
 
@@ -128,6 +131,21 @@ void box_average(const std::uint32_t* src, int w, int h, int block, std::uint32_
     const int bw = w / block, bh = h / block, n = block * block;
     for (int by = 0; by < bh; ++by) {
         for (int bx = 0; bx < bw; ++bx) {
+#if defined(__APPLE__) && defined(__aarch64__)
+            if (block == 16) {
+                uint16x8_t sums[3] = {};
+                for (int y = 0; y < 16; ++y) {
+                    const auto* row = src + std::size_t(by * 16 + y) * w + bx * 16;
+                    auto bgra = vld4q_u8(reinterpret_cast<const uint8_t*>(row));
+                    for (int c = 0; c < 3; c++)
+                        sums[c] = vpadalq_u8(sums[c], bgra.val[c]);
+                }
+                // Each channel totals at most 65280.
+                dst[std::size_t(by) * bw + bx] = (vaddvq_u16(sums[0]) >> 8) | (vaddvq_u16(sums[1]) & 0xff00u) |
+                                                 ((vaddvq_u16(sums[2]) & 0xff00u) << 8);
+                continue;
+            }
+#endif
             unsigned r = 0, g = 0, b = 0;
             for (int y = by * block; y < (by + 1) * block; ++y) {
                 const std::uint32_t* row = src + std::size_t(y) * std::size_t(w) + std::size_t(bx * block);

@@ -1,3 +1,6 @@
+#if defined(__APPLE__) && defined(__aarch64__) && !defined(OFFROAD_SCALAR_SCANLINE)
+#include "scanline_neon.h"
+#endif
 #include "machine/leland/offroad_machine.h"
 #include "machine/leland/offroad_ram.h"
 
@@ -1176,6 +1179,10 @@ void OffroadMachine::render_line(int line) {
     const int row_bits = ((row & 0x1f) << 8) | ((row & 0xe0) << 9);
     const std::uint8_t* fg = &vram_[std::size_t(line) << 8];
 
+#if defined(__APPLE__) && defined(__aarch64__) && !defined(OFFROAD_SCALAR_SCANLINE)
+    static_assert(FrameBuffer::kWidth == 320);
+    scanline_neon(dst, fg, bg_prom_.data(), tiles_.data(), xscroll_, row_bits, char_bank, prom_bank, ty);
+#else
     for (int x = 0; x < FrameBuffer::kWidth; ++x) {
         const int mx = (x + xscroll_) & 0x7ff;
         const int idx = ((mx >> 3) & 0xff) | row_bits;
@@ -1186,6 +1193,7 @@ void OffroadMachine::render_line(int line) {
         const int pen_fg = (x & 1) ? ((f & 0x0f) << 6) : ((f & 0xf0) << 2);
         dst[x] = std::uint16_t((pen_bg & 0x3f) | pen_fg);
     }
+#endif
 }
 
 std::uint64_t OffroadMachine::sync_hash() const {
