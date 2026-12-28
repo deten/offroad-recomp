@@ -6,6 +6,12 @@ An HD tile pack redraws the game's tiles (the track, the Speed Shop, the title s
 
 Packs work with every arcade romset (rev 4, rev 3 and the Track-Pak) and with the SNES and NES versions. In the arcade version a pack redraws the background; in the console versions it redraws the backgrounds and the sprites. One pack folder can hold tiles for all three: their names go by the tile's picture and colours.
 
+## Optional arcade colours
+
+Set the environment variable `OFFROAD_ARCADE_HD=1` before starting the game to try a different look for HD race scenes. Remove it and restart to restore the pack's usual colours.
+
+The renderer samples the original ground palette when uploading a track background. It uses a brown fallback when the palette is dark or has no suitable ground colour. Trucks get a darker inside edge and stronger contact shadows. Dust, splashes and nitro pickups also change slightly. The lap board, Original View and pack files are left alone. This requires a scene pack and does not apply to tile-only packs.
+
 ## The HD art
 
 The arcade version (revisions 4 and 3) and the SNES and NES versions offer their HD art before the first game, and have it under Options, **HD Art**: every track of each and the trucks. The other screens stay as the game draws them.

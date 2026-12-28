@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/paths.h"
+#include "present/arcade_hd.h"
 #include "present/hd_picture.h"
 #include "present/hd_scene.h"
 #include "present/presenter.h"
@@ -163,6 +164,36 @@ Box changed(const Pixels& a, const Pixels& b, int w, int h) {
 
 // Everything the scene draws keeps its place on the ground when the picture is stretched to the
 // window: it covers the same part of a picture of any shape.
+void test_arcade_colours() {
+    using namespace arcade_hd;
+    std::array<Pixel, 64> palette{};
+    std::array<std::uint16_t, 320> pens{};
+    CHECK(!sample(pens.data(), palette.data(), int(pens.size())).sampled);
+    palette[3] = 0xff914900;
+    pens.fill(0x3c3);  // truck and text bits must not affect the ground pen
+    const auto soil = sample(pens.data(), palette.data(), int(pens.size()));
+    CHECK(soil.sampled && soil.red == 145 && soil.green == 73 && soil.blue == 0);
+    CHECK(terrain(0xffffffff, soil) == 0xffffffff);
+    CHECK(terrain(0xff000000, soil) == 0xff000000);
+    CHECK(terrain(0x80daa96e, soil) == 0x80a4611c);
+
+    // Check an opaque interior and an edge bordering a transparent pixel.
+    Pixels patch(25, 0xff805050);
+    patch[10] = 0x00ffffff;
+    patch[13] = 0x80805050;
+    const auto before = patch;
+    truck(patch.data(), 5, 5);
+    CHECK(patch[10] == before[10]);
+    CHECK((patch[11] & 0xffffff) < (patch[12] & 0xffffff));
+    for (int i = 0; i < 25; ++i) {
+        CHECK((patch[i] >> 24) == (before[i] >> 24));
+        if (i < 5 || i >= 20 || i % 5 == 0 || i % 5 == 4) CHECK(patch[i] == before[i]);
+    }
+    const auto small = patch;
+    truck(patch.data(), 2, 5);
+    CHECK(patch == small);
+}
+
 void test_stretch() {
     struct View { const char* name; const char* more; int w, h; double shown_w; };
     static constexpr View kViews[] = {{"arcade", "", 320, 240, 320},
@@ -616,6 +647,7 @@ void test_road_limits() {
 } // namespace
 
 int hd_unit_tests() {
+    test_arcade_colours();
     test_stretch();
     test_scene_remake();
     test_loose_ink();

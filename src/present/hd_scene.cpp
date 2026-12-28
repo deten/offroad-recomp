@@ -1,4 +1,5 @@
 #include "present/hd_scene.h"
+#include "present/arcade_hd.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1431,6 +1432,10 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
     if (sw == FrameBuffer::kWidth && sh == FrameBuffer::kHeight && screens_.draw(r, {f.pens, f.palette, f.view, f.serial, adjust, adjust ? adjust_key : 0}, dst)) return true;
     Scene* scene = scene_for(scene_view(f.view));
     if (!scene || scene->cam.w != sw || scene->cam.h != sh) return false;
+    static const bool arcade = [] {
+        const auto* env = SDL_getenv("OFFROAD_ARCADE_HD");
+        return env && SDL_strcmp(env, "1") == 0;
+    }();
     if (!adjust) adjust_key = 0;
     auto tune = [&](std::uint32_t c) {
         return adjust ? (c & 0xff000000u) | (adjust[(c >> 6 & 0x3f000) | (c >> 4 & 0xfc0) | (c >> 2 & 0x3f)] & 0xffffffu) : c;
@@ -1445,9 +1450,17 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
         back_ = make_texture(r, p.w, p.h, SDL_TEXTUREACCESS_STATIC);
         if (!back_) return false;
         SDL_SetTextureBlendMode(back_, SDL_BLENDMODE_NONE);
-        if (adjust) {
+        if (adjust || arcade) {
             std::vector<std::uint32_t> px(p.px.size());
-            std::transform(p.px.begin(), p.px.end(), px.begin(), tune);
+            if (arcade) {
+                const auto soil = arcade_hd::sample(f.pens, f.palette, sw * sh);
+                SDL_Log("Arcade HD: terrain %d/%d/%d (%s), %dx%d", soil.red, soil.green, soil.blue, soil.sampled ? "palette" : "default", p.w, p.h);
+                if (!crew_) crew_ = std::make_unique<Crew>();
+                crew_->share((p.h + 15) / 16, [&](int block) {
+                    const auto end = std::size_t(std::min(p.h, block * 16 + 16)) * p.w;
+                    for (auto i = std::size_t(block * 16) * p.w; i < end; ++i) px[i] = tune(arcade_hd::terrain(p.px[i], soil));
+                });
+            } else std::transform(p.px.begin(), p.px.end(), px.begin(), tune);
             SDL_UpdateTexture(back_, nullptr, px.data(), p.w * 4);
         } else {
             SDL_UpdateTexture(back_, nullptr, p.px.data(), p.w * 4);
@@ -1566,7 +1579,7 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                     p.cover = o.cover;
                     o.turn = about(2, facing) * about(1, -pitch) * about(0, -roll);
                     o.ground = ground;
-                    o.contact = 0.42f * std::exp(-std::max(at.z - ground, 0.0f) / 2.5f);
+                    o.contact = (arcade ? 0.52f : 0.42f) * std::exp(-std::max(at.z - ground, 0.0f) / 2.5f);
                     p.turn = o.turn;
                     p.wheel.resize(m.wheel.size());
                     for (std::size_t w = 0; w < p.wheel.size(); ++w) p.wheel[w] = about(1, angle / m.wheel_radius[w]);
@@ -1610,6 +1623,8 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                     const float sx = (float(sp.left) + float(sp.width) / 2) * scene->cam.aspect, sy = float(sp.top + sp.height) - 1.5f;
                     p.at = scene->cam.unproject(sx, sy, scene->height_at(sx, sy));
                     p.sunlit = scene->sun_at(sx, sy);
+                    if (arcade && kind == Kind::Nitro)
+                        p.sunlit = std::max(p.sunlit, 0.68f + 0.08f * std::sin(seconds * 5.0f));
                     p.turn = about(2, seconds * 2.2f);
                     const float size = sp.height <= 8 ? 0.65f : 1.0f;  // the NES's are half the arcade's
                     const V3 at = p.at + V3{0, 0, 1.0f + 0.8f * std::sin(seconds * 3.0f)};
@@ -1673,9 +1688,13 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
                 for (std::uint32_t& c : p.px) c = tune(c);
             if (scaled) spread_colour(p.px, p.w, p.h);
         };
-        if (!todo.empty() && (scaled || adjust))
+        if (!todo.empty() && (scaled || adjust || arcade))
             crew_->share(int(todo.size()) * 2, [&](int i) {
                 Thing& o = *todo[std::size_t(i / 2)];
+                if (arcade && !(i & 1) && o.p.mesh == &scene->truck) {
+                    auto& body = o.body.patch;
+                    arcade_hd::truck(body.px.data(),body.w,body.h);
+                }
                 finish(i & 1 ? o.shade : o.body);
             });
         auto upload = [&](Thing::Piece& q) {
@@ -1746,6 +1765,14 @@ bool HdScenes::draw(SDL_Renderer* r, const Frame& shown, const SDL_FRect& dst, c
             l.angle = float(pick * 37 % 360);
             l.tint = kind == Kind::Dust ? scene->dust : kind == Kind::Smoke ? scene->smoke : scene->splash;
             l.alpha = kind == Kind::Dust ? 0.62f : 0.8f;
+            if (arcade && kind == Kind::Dust) {
+                l.tint = l.tint * V3{0.90f, 0.68f, 0.48f};
+                l.size *= 0.92f;
+                l.alpha = 0.54f;
+            } else if (arcade && kind == Kind::Splash) {
+                l.tint = l.tint * V3{0.85f, 1.04f, 1.16f};
+                l.alpha = 0.88f;
+            }
         }
 
         if (f.board) {
