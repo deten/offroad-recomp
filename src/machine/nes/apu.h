@@ -82,7 +82,9 @@ private:
     struct Dmc {
         std::uint16_t period, timer, addr, start, left, size;
         std::uint8_t irq_on, loop, irq, level, shift, bits, silent, buffer, full;
+        std::uint8_t reserved = 0;  // StateIO copies the entire struct, including its last byte.
     };
+    static_assert(sizeof(Dmc) == 22);
     std::uint32_t quiet() const;
     void quarter();
     void half();
