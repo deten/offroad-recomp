@@ -41,7 +41,7 @@ repository under `third_party/librashader/include`.
 GNU Lesser General Public License 2.1 (`LICENSE-TinyCC.txt`). Copyright (C) 2001-2004 Fabrice Bellard and the TinyCC contributors.
 https://repo.or.cz/tinycc.git
 
-Shipped as a separate library (`libtcc.dll` on Windows, `libtcc.so` on Linux) that the
+Shipped as a separate library (`libtcc.dll` on Windows, `libtcc.so` on Linux, `libtcc.dylib` on macOS) that the
 game loads at start-up to compile recompiled game code on your machine. Its complete
 source, the exact upstream commit and the build file are in this project's repository
 under `third_party/tinycc`. You may replace the library with your own build of it; if it

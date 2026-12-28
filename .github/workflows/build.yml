@@ -65,6 +65,30 @@ jobs:
           name: OffroadRecomp-Windows-x64
           path: OffroadRecomp-*-Windows-x64.zip
 
+  macos:
+    runs-on: macos-15
+    env:
+      SDL_VIDEO_DRIVER: dummy
+      SDL_AUDIO_DRIVER: dummy
+      SDL_RENDER_DRIVER: software
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test (Apple Silicon)
+        run: |
+          cmake --preset macos-release
+          cmake --build --preset macos-release
+          ctest --preset macos-release
+      - name: Package and start the app without game files
+        run: |
+          packaging/macos/make-app.sh build/macos-release
+          app="build/macos-release/Offroad Recomp.app"
+          bin="$app/Contents/MacOS/offroad-recomp"
+          test -f "$app/Contents/Resources/libtcc.dylib"
+          "$bin" --version
+          OFFROAD_UI_SCRIPT=15:quit "$bin" --data "$RUNNER_TEMP/offroad"
+          test -s "$RUNNER_TEMP/offroad/config.ini"
+          codesign --verify --deep --strict "$app"
+
   site:
     runs-on: ubuntu-24.04
     steps:

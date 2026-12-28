@@ -150,7 +150,7 @@ The game starts on its main menu: **Play**, **Time Trial**, **Track Builder** (a
 
 Game speed is independent of your display: the arcade version always runs at its own 65.956 Hz, and the consoles at their 60.1 or 50, whether your screen is 60 Hz, 144 Hz or variable refresh.
 
-High scores and operator settings (EEPROM and battery RAM), settings and logs live in `recompdata/` next to the executable, in the folder given with `--data`, or in `RECOMPLAUNCHER_DATA` when RecompLauncher starts the game. Logs are in its `logs/` folder, with the last five runs kept: they list your settings, buttons and race results, so attach the newest when you [report a problem](https://github.com/deten/offroad-recomp/issues/new/choose).
+High scores, operator settings (EEPROM and battery RAM), settings and logs live in `recompdata/` next to the executable on Windows and Linux, or in `~/Library/Application Support/Offroad Recomp/` on macOS. The folder given with `--data` or `RECOMPLAUNCHER_DATA` takes precedence. The `logs/` folder keeps the last five runs, including your settings, buttons and race results. Attach the newest log when you [report a problem](https://github.com/deten/offroad-recomp/issues/new/choose).
 
 ## Building
 
@@ -163,6 +163,19 @@ ctest --preset windows-release
 ```
 
 On Linux, install SDL3's build dependencies first (see `.github/workflows/build.yml`).
+
+### macOS on Apple Silicon
+
+Install the Xcode Command Line Tools, CMake 3.28 or later and Ninja. From the repository root, run
+
+```sh
+cmake --preset macos-release
+cmake --build --preset macos-release
+ctest --preset macos-release
+packaging/macos/make-app.sh build/macos-release
+```
+
+Open `build/macos-release/Offroad Recomp.app` or copy it to Applications. Drop your own game file or folder onto the window. The app is ad-hoc signed for local use. The command-line executable remains in `build/macos-release/`. Use `macos-debug` for a debug build.
 
 ## License
 

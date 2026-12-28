@@ -22,13 +22,14 @@ std::vector<std::filesystem::directory_entry> dir_entries(const std::filesystem:
 bool write_whole(const std::filesystem::path& file, const void* data, std::size_t size);
 bool write_whole(const std::filesystem::path& file, std::string_view text);
 
-// Folder containing the executable.
+// Folder containing the executable, or Contents/Resources for a macOS app.
 std::filesystem::path exe_dir();
 
 // Where everything we write lives (config, EEPROM, battery RAM, logs, caches).
 //  1. --data <dir> (RecompLauncher passes its {data} folder here)
-//  2. <exe dir>/recompdata, if writable (portable, same as RecompLauncher's layout)
-//  3. the per-user app data folder from SDL_GetPrefPath
+//  2. RECOMPLAUNCHER_DATA
+//  3. <exe dir>/recompdata, if writable (skipped on macOS to keep the bundle signed)
+//  4. the per-user app data folder from SDL_GetPrefPath
 std::filesystem::path resolve_data_dir(const std::optional<std::string>& cli_data_dir);
 
 // Places to look for a romset when none is given or remembered.
