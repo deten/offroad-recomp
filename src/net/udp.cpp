@@ -51,12 +51,17 @@ bool start_sockets() {
 
 const sockaddr* sa(const Address& a) { return reinterpret_cast<const sockaddr*>(a.storage); }
 
+// Address compares the sockaddr bytes. On macOS the kernel fills in the length byte,
+// so the addresses we construct need it too.
 // An IPv4 address as IPv6 (::ffff:a.b.c.d), for an IPv6 socket.
 Address mapped(const Address& a) {
     if (a.length <= 0 || sa(a)->sa_family != AF_INET) return a;
     sockaddr_in v4;
     std::memcpy(&v4, a.storage, sizeof v4);
     sockaddr_in6 v6{};
+#ifdef __APPLE__
+    v6.sin6_len = sizeof v6;
+#endif
     v6.sin6_family = AF_INET6;
     v6.sin6_port = v4.sin_port;
     v6.sin6_addr.s6_addr[10] = 0xff;
@@ -76,6 +81,9 @@ Address unmapped(const Address& a) {
     static const std::uint8_t prefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
     if (std::memcmp(v6.sin6_addr.s6_addr, prefix, 12) != 0) return a;
     sockaddr_in v4{};
+#ifdef __APPLE__
+    v4.sin_len = sizeof v4;
+#endif
     v4.sin_family = AF_INET;
     v4.sin_port = v6.sin6_port;
     std::memcpy(&v4.sin_addr, &v6.sin6_addr.s6_addr[12], 4);
@@ -149,6 +157,9 @@ bool Address::v4(std::uint32_t& ip, std::uint16_t& port) const {
 
 Address address_v4(std::uint32_t ip, std::uint16_t port) {
     sockaddr_in in{};
+#ifdef __APPLE__
+    in.sin_len = sizeof in;
+#endif
     in.sin_family = AF_INET;
     in.sin_addr.s_addr = htonl(ip);
     in.sin_port = htons(port);
@@ -455,6 +466,21 @@ int UdpSocket::receive(Address& from, std::uint8_t* buffer, std::size_t capacity
             if (WSAGetLastError() == WSAEWOULDBLOCK) return -1;
             continue;
         }
+#elif defined(__APPLE__)
+        // Darwin reports a truncated datagram in the output flags of recvmsg.
+        iovec buf{buffer, capacity};
+        msghdr msg{};
+        msg.msg_name = &a;
+        msg.msg_namelen = len;
+        msg.msg_iov = &buf;
+        msg.msg_iovlen = 1;
+        const ssize_t n = recvmsg(sock_t(handle_), &msg, 0);
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return -1;
+            continue;
+        }
+        if (msg.msg_flags & MSG_TRUNC) continue;
+        len = msg.msg_namelen;
 #else
         // MSG_TRUNC: the datagram's own size, also when it didn't fit.
         const ssize_t n = recvfrom(sock_t(handle_), buffer, capacity, MSG_TRUNC, reinterpret_cast<sockaddr*>(&a), &len);
