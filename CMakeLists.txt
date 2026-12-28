@@ -169,6 +169,12 @@ else()
     target_compile_options(offroad_core PUBLIC -Wall -Wextra -Wpedantic)
 endif()
 
+# Track IDs are shared across machines in save states. Fusing multiply-adds
+# changes the terrain rounding for Fish Hook on FMA-capable targets.
+if(CMAKE_CXX_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$" AND NOT MSVC)
+    set_property(SOURCE src/track/track_field.cpp APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=off)
+endif()
+
 # --- Executable ------------------------------------------------------------------
 add_executable(offroad-recomp
     src/main.cpp

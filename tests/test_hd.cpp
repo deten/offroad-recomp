@@ -588,9 +588,13 @@ void test_road_limits() {
         track::BuiltTrack b;
         std::string why;
         CHECK(track::build(t, b, &why) && why.empty());
-        if (i < std::size(kIds)) CHECK(b.id == kIds[i]);
+        if (i < std::size(kIds) && b.id != kIds[i]) {
+            std::fprintf(stderr, "%s: expected track ID %08x, got %08x\n", t.name.c_str(), unsigned(kIds[i]), unsigned(b.id));
+            CHECK(b.id == kIds[i]);
+        }
         ++i;
     }
+    CHECK(i >= std::size(kIds));
     // A plain oblong, its left side round x: trucks get no nearer the world's edge than 1.
     auto oblong = [](double left) {
         track::TrackDesc plain;

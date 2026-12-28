@@ -867,6 +867,15 @@ void test_socket() {
     for (std::uint8_t i = 1; i <= 3; ++i) CHECK(a.receive(from, buffer, sizeof buffer) == 1 && buffer[0] == i && from == to_b);
     CHECK(a.receive(from, buffer, sizeof buffer) == -1);
 
+    // A one-byte overflow must be dropped, but an exact fit is a valid datagram.
+    const std::uint8_t over[] = {7, 7, 7, 7, 7}, fit[] = {1, 2, 3, 4};
+    CHECK(b.send_to(to_a, over, sizeof over));
+    CHECK(b.send_to(to_a, fit, sizeof fit));
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK(a.receive(from, buffer, sizeof fit) == int(sizeof fit) && std::equal(fit, fit + sizeof fit, buffer));
+    CHECK(from == to_b);
+    CHECK(a.receive(from, buffer, sizeof fit) == -1);
+
     // The link gives the session only what may be the game's.
     net::UdpLink host;
     CHECK(host.host(0, error, true));
@@ -1226,14 +1235,20 @@ struct FakeRouter {
             std::snprintf(size, sizeof size, "%zx", body.size() - 5);
             a += "Transfer-Encoding: chunked\r\n\r\n5\r\n" + body.substr(0, 5) + "\r\n" + size + "\r\n" + body.substr(5) + "\r\n0\r\n\r\n";
         } else a += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+        // The client deliberately closes an unbounded reply while we are still writing.
+#ifdef MSG_NOSIGNAL
+        constexpr int flags = MSG_NOSIGNAL;
+#else
+        constexpr int flags = 0;
+#endif
         for (std::size_t at = 0; at < a.size();) {
-            const auto n = send(c, a.data() + at, int(a.size() - at), 0);
+            const auto n = send(c, a.data() + at, int(a.size() - at), flags);
             if (n <= 0) return;
             at += std::size_t(n);
         }
         const std::string junk(4096, 'x');
         for (int i = 0; never_ends && i < 1000 && !stop; ++i)
-            if (send(c, junk.data(), int(junk.size()), 0) <= 0) return;
+            if (send(c, junk.data(), int(junk.size()), flags) <= 0) return;
     }
 };
 
