@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "app/achievements.h"
+#include "app/frame_pacer.h"
 #include "audio/post.h"
 #include "core/args.h"
 #include "core/config.h"
@@ -314,7 +315,7 @@ private:
     // rclick=X/Y, wheel=N, and with pad=: button=NAME (as SDL names them), stick=X/Y (-100 to 100).
     void run_ui_script(std::vector<Action>& actions);
     void pace_frame(Uint64 frame_start);
-    Uint64 next_frame_ns_ = 0;
+    FramePacer pacer_;
     audio::Post post_;
     std::vector<float> stereo_buf_;
     bool ui_script_active() const { return !ui_script_.empty(); }

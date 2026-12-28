@@ -35,6 +35,7 @@
 #include "core/rewind.h"
 #include "core/romset.h"
 #include "core/sha1.h"
+#include "app/frame_pacer.h"
 #include "core/sim_clock.h"
 #include "audio/mixer.h"
 #include "audio/post.h"
@@ -103,6 +104,20 @@ static void test_crc32() {
 static void test_timing() {
     static_assert(timing::kFrameXtalTicks == 217088);
     static_assert(timing::kFrameRateHz > 65.95 && timing::kFrameRateHz < 65.96);
+}
+
+static void test_frame_pacer() {
+    offroad::FramePacer p;
+    CHECK(p.delay(100, 103, 10) == 7);   // first frame includes the render
+    CHECK(p.delay(111, 114, 10) == 6);   // waking late does not move the deadline
+    CHECK(p.delay(120, 132, 10) == 0);   // short overrun
+    CHECK(p.delay(132, 134, 10) == 6);
+    CHECK(p.delay(140, 142, 5) == 3);    // refresh rate changed
+    CHECK(p.delay(200, 201, 5) == 4);    // stall between frames
+    CHECK(p.delay(205, 250, 5) == 0);    // stall inside a frame
+    CHECK(p.delay(250, 251, 5) == 4);
+    p.reset();                            // vsync or uncapped in between
+    CHECK(p.delay(257, 258, 5) == 4);
 }
 
 static void test_sim_clock_long_run() {
@@ -6204,6 +6219,7 @@ int main(int argc, char** argv) {
     test_crc32();
     test_code_marks();
     test_timing();
+    test_frame_pacer();
     test_sim_clock_long_run();
     test_sim_clock_display_rates();
     test_sim_clock_stall_and_speed();

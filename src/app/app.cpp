@@ -512,8 +512,10 @@ void App::pump_audio() {
         queued = 0;
     }
     if (queued == 0) {  // starting, or run dry: the latency's worth of quiet first, or it would crackle until it had caught up
-        const std::vector<float> quiet(std::size_t(kTarget) * 2, 0.0f);
-        SDL_PutAudioStreamData(audio_, quiet.data(), int(quiet.size() * sizeof(float)));
+        // Reserve stereo silence for the largest latency setting once.
+        static constexpr int max_frames = Machine::kAudioRate * std::max({kLatencyMs[0], kLatencyMs[1], kLatencyMs[2]}) / 1000;
+        static constexpr float quiet[2 * max_frames] = {};
+        SDL_PutAudioStreamData(audio_, quiet, int(2 * kTarget * sizeof(float)));
         queued = kTarget;
     }
     SDL_PutAudioStreamData(audio_, stereo_buf_.data(), int(stereo_buf_.size() * sizeof(float)));
@@ -3738,7 +3740,11 @@ void App::start_trial(std::shared_ptr<const track::BuiltTrack> drive) {
 // loading (about 2,650 frames in all). The SNES: SnesMachine::trial_frame's presses (about
 // 1,400 frames). The NES: NesMachine::trial_frame's (about 2,550). Run in batches, a fraction of a second each.
 void App::trial_loading() {
+    // Yield to the window between batches on slower hosts. Keep the 500-frame
+    // cap on fast hosts and count coin/start events in emulated frames.
+    const Uint64 deadline = SDL_GetTicksNS() + 10'000'000;
     for (int k = 0; k < 500 && trial_ == TrialStage::Loading; ++k, ++trial_frames_) {
+        if (k && k % 8 == 0 && SDL_GetTicksNS() >= deadline) break;
         bool on_line;
         if (snes_playing()) {
             on_line = snes_->trial_frame();
@@ -4591,7 +4597,7 @@ void App::pace_frame(Uint64 frame_start) {
         period = Uint64(1e9 / (hz * std::max(10.0, effective_speed()) / 100.0));
     } else if (settings_.frame_limit == FrameLimit::Screen) {
         if (settings_.vsync) {
-            next_frame_ns_ = 0;
+            pacer_.reset();
             return;
         }
         float hz = 60.0f;
@@ -4599,18 +4605,16 @@ void App::pace_frame(Uint64 frame_start) {
             if (m->refresh_rate > 1.0f) hz = m->refresh_rate;
         period = Uint64(1e9 / double(hz));
     } else if (settings_.vsync) {
-        next_frame_ns_ = 0;
+        pacer_.reset();
         return;
     }
     const Uint64 t = SDL_GetTicksNS();
     if (settings_.frame_limit == FrameLimit::Off) {
+        pacer_.reset();
         if (t - frame_start < period) SDL_DelayPrecise(period - (t - frame_start));
         return;
     }
-    // Deadlines a period apart, so timing errors don't add up; start over after a stall.
-    if (next_frame_ns_ == 0 || t > next_frame_ns_ + period) next_frame_ns_ = t;
-    if (t < next_frame_ns_) SDL_DelayPrecise(next_frame_ns_ - t);
-    next_frame_ns_ += period;
+    if (const auto wait = pacer_.delay(frame_start, t, period)) SDL_DelayPrecise(wait);
 }
 
 void App::render() {
